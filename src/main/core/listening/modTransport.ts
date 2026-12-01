@@ -13,6 +13,10 @@ export class ListeningModTransport {
     onOpen = () => {}
     onLeave = async (_roomId: string): Promise<{ ok: boolean; error?: string }> => ({ ok: false, error: 'UNAVAILABLE' })
     onRoom = async (_roomId: string): Promise<ModListeningRoomResult> => ({ ok: false, error: 'UNAVAILABLE' })
+    onMember = async (_roomId: string, _userId: string, _action: 'transfer' | 'kick'): Promise<{ ok: boolean; error?: string }> => ({
+        ok: false,
+        error: 'UNAVAILABLE',
+    })
     onApplied = (_commandId: string, _ok: boolean) => {}
     get ready(): boolean {
         return this.selected?.connected === true
@@ -68,6 +72,23 @@ export class ListeningModTransport {
             const roomId = record(value).roomId
             if (socket !== this.selected || !listeningUuid(roomId)) return acknowledge({ ok: false, error: 'FORBIDDEN' })
             void this.onRoom(roomId)
+                .then(result => acknowledge(result))
+                .catch(() => acknowledge({ ok: false, error: 'UNAVAILABLE' }))
+        })
+        socket.on(LISTENING_MOD.member, (value: unknown, acknowledge: unknown) => {
+            if (typeof acknowledge !== 'function') return
+            const request = record(value)
+            if (
+                socket !== this.selected ||
+                !listeningUuid(request.roomId) ||
+                typeof request.userId !== 'string' ||
+                !request.userId.trim() ||
+                request.userId.trim() !== request.userId ||
+                request.userId.length > 128 ||
+                (request.action !== 'transfer' && request.action !== 'kick')
+            )
+                return acknowledge({ ok: false, error: 'FORBIDDEN' })
+            void this.onMember(request.roomId, request.userId, request.action as 'transfer' | 'kick')
                 .then(result => acknowledge(result))
                 .catch(() => acknowledge({ ok: false, error: 'UNAVAILABLE' }))
         })

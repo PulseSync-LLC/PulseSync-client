@@ -113,6 +113,8 @@ export class ListeningController {
             const profiles = await participantProfiles(room.participants.map(participant => participant.userId))
             const current = this.connection.room
             if (generation !== this.generation || current?.roomId !== roomId) return { ok: false, error: 'NOT_IN_ROOM' }
+            const canModerate =
+                this.connection.moderation && (current.ownerUserId === this.connection.userId || current.hostUserId === this.connection.userId)
             return {
                 ok: true,
                 room: {
@@ -125,9 +127,26 @@ export class ListeningController {
                         role: participant.role,
                         self: participant.userId === this.connection.userId,
                         connection: participant.connection,
+                        canTransfer: canModerate && participant.userId !== current.hostUserId,
+                        canKick: canModerate && participant.userId !== this.connection.userId && participant.userId !== current.ownerUserId,
                     })),
                 },
             }
+        }
+        this.mod.onMember = async (roomId, userId, action) => {
+            const room = this.connection.room
+            if (!this.enabled || room?.roomId !== roomId) return { ok: false, error: 'NOT_IN_ROOM' }
+            if (!this.connection.moderation || (room.ownerUserId !== this.connection.userId && room.hostUserId !== this.connection.userId))
+                return { ok: false, error: 'FORBIDDEN' }
+            const participant = room.participants.find(entry => entry.userId === userId)
+            if (!participant) return { ok: false, error: 'FORBIDDEN' }
+            if (
+                action === 'transfer'
+                    ? userId === room.hostUserId || participant.connection !== 'online'
+                    : userId === this.connection.userId || userId === room.ownerUserId
+            )
+                return { ok: false, error: 'FORBIDDEN' }
+            return this.run({ type: action, userId })
         }
     }
     bindWindow(window: BrowserWindow): void {

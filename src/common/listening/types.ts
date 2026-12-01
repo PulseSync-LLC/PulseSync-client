@@ -81,6 +81,7 @@ export const LISTENING_MOD = {
     open: 'LISTENING_OPEN',
     leave: 'LISTENING_LEAVE',
     room: 'LISTENING_ROOM',
+    member: 'LISTENING_MEMBER',
 } as const
 export interface ModListeningRoom {
     roomId: string
@@ -92,6 +93,8 @@ export interface ModListeningRoom {
         role: 'host' | 'listener'
         self: boolean
         connection: 'online' | 'reconnecting'
+        canTransfer?: boolean
+        canKick?: boolean
     }[]
 }
 export type ModListeningRoomResult = { ok: true; room: ModListeningRoom } | { ok: false; error: string }
