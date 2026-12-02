@@ -8,6 +8,7 @@ import trackInitials from '@common/player/trackInitials'
 
 import logger from '../shared/logger'
 import { currentAuthSessionId, getAuthToken } from './auth/session'
+import { getPulseSyncUserAgent } from './mod/network/userAgent'
 import { getState } from './state'
 import { listAddonMetadata } from './utils/addonRegistry'
 
@@ -63,6 +64,7 @@ class DesktopRealtime {
             reconnectionDelay: 1000,
             reconnectionDelayMax: 10000,
             transports: ['websocket'],
+            extraHeaders: { 'User-Agent': getPulseSyncUserAgent() },
             auth: send => {
                 const identity = this.configuration
                 void getAuthToken()
