@@ -357,6 +357,7 @@ export interface PulseSyncDesktopApi {
         downloadObs(): void
         removeObs(): void
         getObsPath(): Promise<string | null>
+        openObsPreview(): Promise<boolean>
         onDownloadProgress(listener: (payload: unknown) => void): DesktopUnsubscribe
         onDownloadSuccess(listener: () => void): DesktopUnsubscribe
         onDownloadFailure(listener: (payload: unknown) => void): DesktopUnsubscribe

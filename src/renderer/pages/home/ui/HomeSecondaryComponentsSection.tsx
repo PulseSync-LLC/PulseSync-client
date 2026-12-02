@@ -1,7 +1,7 @@
 import cn from 'clsx'
 import { useTranslation } from 'react-i18next'
 import { HiQuestionMarkCircle } from 'react-icons/hi'
-import { MdFolderOpen } from 'react-icons/md'
+import { MdFolderOpen, MdVisibility } from 'react-icons/md'
 
 import { staticAsset } from '@shared/lib/staticAssets'
 import ButtonV2 from '@shared/ui/buttonV2'
@@ -17,13 +17,21 @@ type Props = {
     isObsInstalling: boolean
     onInstallObsWidget: () => void
     onOpenObsWidgetFolder: () => void
+    onOpenObsWidgetPreview: () => void
 }
 
 const isMetadataBackedSubcomponent = (itemId: HomeSecondaryComponentId): boolean => {
     return itemId === 'ffmpeg' || itemId === 'ytdlp'
 }
 
-export default function HomeSecondaryComponentsSection({ items, isObsInstalled, isObsInstalling, onInstallObsWidget, onOpenObsWidgetFolder }: Props) {
+export default function HomeSecondaryComponentsSection({
+    items,
+    isObsInstalled,
+    isObsInstalling,
+    onInstallObsWidget,
+    onOpenObsWidgetFolder,
+    onOpenObsWidgetPreview,
+}: Props) {
     const { t } = useTranslation()
 
     return (
@@ -46,15 +54,26 @@ export default function HomeSecondaryComponentsSection({ items, isObsInstalled, 
                             {item.id === 'obs-widget' ? (
                                 <div className={styles.secondaryActions}>
                                     {isObsInstalled && (
-                                        <ButtonV2
-                                            type="button"
-                                            className={styles.secondaryFolderButton}
-                                            onClick={onOpenObsWidgetFolder}
-                                            aria-label={t('contextMenu.obsWidget.openFolder')}
-                                            title={t('contextMenu.obsWidget.openFolder')}
-                                        >
-                                            <MdFolderOpen aria-hidden="true" />
-                                        </ButtonV2>
+                                        <>
+                                            <ButtonV2
+                                                type="button"
+                                                className={styles.secondaryIconButton}
+                                                onClick={onOpenObsWidgetFolder}
+                                                aria-label={t('contextMenu.obsWidget.openFolder')}
+                                                title={t('contextMenu.obsWidget.openFolder')}
+                                            >
+                                                <MdFolderOpen aria-hidden="true" />
+                                            </ButtonV2>
+                                            <ButtonV2
+                                                type="button"
+                                                className={styles.secondaryIconButton}
+                                                onClick={onOpenObsWidgetPreview}
+                                                aria-label={t('contextMenu.obsWidget.openPreview')}
+                                                title={t('contextMenu.obsWidget.openPreview')}
+                                            >
+                                                <MdVisibility aria-hidden="true" />
+                                            </ButtonV2>
+                                        </>
                                     )}
                                     <ButtonV2
                                         type="button"

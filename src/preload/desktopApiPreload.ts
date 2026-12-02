@@ -512,6 +512,8 @@ const createPulseSyncDesktopApi = (): PulseSyncDesktopApi => ({
 
         getObsPath: () => ipcRenderer.invoke(MainEvents.GET_OBS_WIDGET_PATH),
 
+        openObsPreview: () => ipcRenderer.invoke(MainEvents.OPEN_OBS_WIDGET_PREVIEW),
+
         onDownloadProgress: listener => subscribePayload(RendererEvents.DOWNLOAD_OBS_WIDGET_PROGRESS, listener),
 
         onDownloadSuccess: listener => subscribeVoid(RendererEvents.DOWNLOAD_OBS_WIDGET_SUCCESS, listener),

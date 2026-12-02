@@ -232,6 +232,7 @@
             "copyPath": "Copy widget path",
             "download": "Download OBS widget ({{status}})",
             "openFolder": "Open OBS widget folder",
+            "openPreview": "Open OBS widget preview in browser",
             "remove": "Remove OBS widget",
             "title": "OBS widget"
         },
@@ -1104,6 +1105,7 @@
         "downloadError": "Failed to download widget: {{message}}",
         "downloading": "Downloading OBS widget…",
         "installSuccess": "OBS widget installed successfully",
+        "openPreviewError": "Could not open the OBS widget preview.",
         "pathCopied": "Path copied to clipboard",
         "pathCopyError": "Failed to copy path",
         "pathFetchError": "Failed to get widget path",

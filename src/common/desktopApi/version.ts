@@ -1,1 +1,1 @@
-export const DESKTOP_API_VERSION = '2.3.0'
+export const DESKTOP_API_VERSION = '2.4.0'

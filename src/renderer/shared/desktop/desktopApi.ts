@@ -205,6 +205,7 @@ export const desktopApi = {
         downloadObs: () => requireDesktopApi().widgets.downloadObs(),
         removeObs: () => requireDesktopApi().widgets.removeObs(),
         getObsPath: () => requireDesktopApi().widgets.getObsPath(),
+        openObsPreview: () => requireDesktopApi().widgets.openObsPreview(),
         onDownloadProgress: (listener: (payload: unknown) => void) => requireDesktopApi().widgets.onDownloadProgress(listener),
         onDownloadSuccess: (listener: () => void) => requireDesktopApi().widgets.onDownloadSuccess(listener),
         onDownloadFailure: (listener: (payload: unknown) => void) => requireDesktopApi().widgets.onDownloadFailure(listener),

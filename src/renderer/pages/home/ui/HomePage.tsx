@@ -447,6 +447,16 @@ export default function HomePage() {
         desktopApi.system.openObsWidgetDirectory()
     }, [widgetInstalled])
 
+    const openObsWidgetPreview = useCallback(async () => {
+        try {
+            if (await desktopApi.widgets.openObsPreview()) return
+        } catch (error) {
+            console.error('Failed to open OBS widget preview:', error)
+        }
+
+        toast.custom('error', t('common.errorTitle'), t('obsWidget.openPreviewError'))
+    }, [t])
+
     const handleWhatsNewClick = useCallback(
         (componentId: string) => {
             if (componentId === 'music') {
@@ -511,6 +521,7 @@ export default function HomePage() {
                             isObsInstalling={isObsInstalling}
                             onInstallObsWidget={installObsWidget}
                             onOpenObsWidgetFolder={openObsWidgetFolder}
+                            onOpenObsWidgetPreview={openObsWidgetPreview}
                         />
                     </div>
                 </div>
