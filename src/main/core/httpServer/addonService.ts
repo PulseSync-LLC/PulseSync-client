@@ -11,6 +11,7 @@ import { type Descriptor, sha256, throwModuleError } from '../addonModules/proto
 import { getAddonsRoot, resolveExistingFileInsideBase } from '../utils/addonPaths'
 import { resolveAddonDirectory, resolveAddonIdentity } from '../utils/addonRegistry'
 import { sanitizeLegacyScript } from '../utils/legacyScriptSanitizer'
+import { recoverWebHostStoreAddonIdentity } from '../utils/storeAddonIdentity'
 import { validateWebHostAddonRuntime } from '../utils/webHostAddonRuntime'
 import { readAddonSettings } from './addonSettings'
 
@@ -352,7 +353,7 @@ export const createAddonService = ({ state, logger, getIo, getAuthorized, getSel
             return []
         }
 
-        const addons: WebHostAddonPayload[] = []
+        const addons: Promise<WebHostAddonPayload>[] = []
         for (const folderName of dirs) {
             const metadataPath = path.join(addonsFolder, folderName, 'metadata.json')
             if (!fs.existsSync(metadataPath)) continue
@@ -360,8 +361,9 @@ export const createAddonService = ({ state, logger, getIo, getAuthorized, getSel
             try {
                 const meta = JSON.parse(fs.readFileSync(metadataPath, 'utf8'))
                 if (meta.type !== 'web-addon') continue
-                const id = typeof meta.id === 'string' && meta.id.trim() ? meta.id.trim() : folderName
-                if (requestedId !== undefined && id !== requestedId) continue
+                const storedId = typeof meta.id === 'string' && meta.id.trim() ? meta.id.trim() : folderName
+                if (requestedId !== undefined && storedId !== requestedId) continue
+                const addonRoot = path.join(addonsFolder, folderName)
                 if (meta.requirements !== undefined) {
                     const requirements = meta.requirements
                     if (
@@ -384,23 +386,21 @@ export const createAddonService = ({ state, logger, getIo, getAuthorized, getSel
                 const addonName = metaName || folderName
                 if (!scripts.includes(folderName) && !(metaName.length > 0 && scripts.includes(metaName))) continue
 
-                const addonRoot = path.join(addonsFolder, folderName)
                 const cssFile = typeof meta.css === 'string' ? resolveExistingFileInsideBase(addonRoot, meta.css) : null
                 const scriptFile = typeof meta.script === 'string' ? resolveExistingFileInsideBase(addonRoot, meta.script) : null
                 const css = cssFile && fs.existsSync(cssFile) && fs.statSync(cssFile).isFile() ? fs.readFileSync(cssFile, 'utf8') : ''
                 const rawCode = scriptFile && fs.existsSync(scriptFile) && fs.statSync(scriptFile).isFile() ? fs.readFileSync(scriptFile, 'utf8') : ''
                 const validation = await validateWebHostAddonRuntime(rawCode)
                 if (!validation.ok) {
-                    logger.http.warn(`[PulseSync Addons] Blocked isolated addon ${id}: ${validation.category}: ${validation.reason}`)
+                    logger.http.warn(`[PulseSync Addons] Blocked isolated addon ${storedId}: ${validation.category}: ${validation.reason}`)
                     continue
                 }
-
                 const local =
                     developmentAddons.has(folderName) && meta.installSource !== 'store' ? readLocalModules(addonRoot, meta.allowedUrls) : undefined
 
-                addons.push({
+                const payload: WebHostAddonPayload = {
                     type: 'web-addon',
-                    id,
+                    id: storedId,
                     name: addonName,
                     directoryName: folderName,
                     version: typeof meta.version === 'string' ? meta.version : undefined,
@@ -412,14 +412,19 @@ export const createAddonService = ({ state, logger, getIo, getAuthorized, getSel
                     ...(meta.requirements ? { requirements: meta.requirements } : {}),
                     ...(meta.cssScope === 'addon' || meta.cssScope === 'global' ? { cssScope: meta.cssScope } : {}),
                     ...(local
-                        ? { securityManifest: local.securityManifest, localModules: local.localModules, catalogAddonId: id }
+                        ? { securityManifest: local.securityManifest, localModules: local.localModules, catalogAddonId: storedId }
                         : meta.modules
                           ? {
                                 securityManifest: createModuleManifest(meta.modules, meta.allowedUrls),
-                                catalogAddonId: typeof meta.storeAddonId === 'string' ? meta.storeAddonId : id,
+                                catalogAddonId: typeof meta.storeAddonId === 'string' ? meta.storeAddonId : storedId,
                             }
                           : {}),
-                })
+                }
+                addons.push(
+                    requestedId === undefined
+                        ? recoverWebHostStoreAddonIdentity(addonRoot, meta).then(id => ({ ...payload, id: id || storedId }))
+                        : Promise.resolve(payload),
+                )
             } catch (error) {
                 logger.http.warn(
                     `[PulseSync Addons] Failed to read isolated addon ${folderName}: ${error instanceof Error ? error.message : String(error)}`,
@@ -427,7 +432,7 @@ export const createAddonService = ({ state, logger, getIo, getAuthorized, getSel
                 continue
             }
         }
-        return addons
+        return Promise.all(addons)
     }
 
     const readWebHostThemePayload = (): WebHostThemePayload | null => {

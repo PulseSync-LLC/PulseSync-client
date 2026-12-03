@@ -1,10 +1,6 @@
-import { type Readable, Transform } from 'node:stream'
-import { pipeline } from 'node:stream/promises'
-
 import { app, dialog, ipcMain, shell } from 'electron'
 
 import AdmZip from 'adm-zip'
-import axios from 'axios'
 import * as fsp from 'fs/promises'
 import fs from 'original-fs'
 import path from 'path'
@@ -17,7 +13,7 @@ import MainEvents from '@common/types/mainEvents'
 import { HandleErrorsElectron } from '../../shared/handlers/handleErrorsElectron'
 import { t } from '../../shared/i18n'
 import logger from '../../shared/logger'
-import { MAX_ADDON_ARCHIVE_BYTES } from '../addons/workerProtocol'
+import { downloadAddonArchive } from '../addons/download'
 import { getAuthToken, isCurrentAuthToken } from '../auth/session'
 import { assertCloudAddonRestoreAllowed } from '../cloudSettings'
 import mainHttpClient from '../http/client'
@@ -115,22 +111,6 @@ const ensureAddonTemplateDestination = async (targetPath: string): Promise<void>
 
         throw error
     }
-}
-
-const downloadAddonArchive = async (url: string, targetPath: string, timeout?: number): Promise<void> => {
-    const response = await axios.get<Readable>(url, { responseType: 'stream', timeout })
-    let received = 0
-    if (Number(response.headers['content-length']) > MAX_ADDON_ARCHIVE_BYTES) {
-        response.data.destroy()
-        throw new Error('Addon archive is too large')
-    }
-    const limit = new Transform({
-        transform(chunk: Buffer, _encoding, callback) {
-            received += chunk.length
-            callback(received > MAX_ADDON_ARCHIVE_BYTES ? new Error('Addon archive is too large') : null, chunk)
-        },
-    })
-    await pipeline(response.data, limit, fs.createWriteStream(targetPath, { flags: 'wx' }))
 }
 
 const extractAddonTemplateArchive = async (archivePath: string, targetPath: string): Promise<void> => {

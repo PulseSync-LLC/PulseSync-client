@@ -9,7 +9,7 @@ import { resolveAddonCanonicalId, resolveAddonDirectoryKey, resolveAddonPublicat
 import { getAddonsRoot, resolveExistingFileInsideBase } from './addonPaths'
 import { classifyAddonRuntime } from './addonRuntime'
 import { formatSizeUnits, getFolderSize } from './appUtils'
-import { recoverStoreAddonIdentities } from './storeAddonIdentity'
+import { recoverStoreAddonIdentities, recoverWebHostStoreAddonIdentity } from './storeAddonIdentity'
 
 import type Addon from '@entities/addon/model/addon.interface'
 
@@ -307,7 +307,14 @@ async function loadAddonsInternal(): Promise<Addon[]> {
         }
     }
 
-    await recoverStoreAddonIdentities(availableAddons)
+    await Promise.all([
+        recoverStoreAddonIdentities(availableAddons),
+        ...availableAddons
+            .filter(addon => addon.runtime === 'isolated')
+            .map(async addon => {
+                addon.id = await recoverWebHostStoreAddonIdentity(addon.path, addon)
+            }),
+    ])
     availableAddons.forEach(addon => setAlias(addon.id, addon.directoryName))
 
     const dedupedByCanonicalId = new Map<string, Addon>()
