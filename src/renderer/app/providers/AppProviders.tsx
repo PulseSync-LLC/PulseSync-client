@@ -39,15 +39,18 @@ function BackgroundPreferencesBridge() {
 
     useEffect(() => {
         const inspect = () => {
-            const dialog = document.querySelector('[role="dialog"], [role="alertdialog"], [aria-modal="true"]')
+            const dialog = document.querySelector('[role="dialog"], [role="alertdialog"], [aria-modal="true"], [data-tray-draft]')
             const fields = document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')
             const draft = [...fields].some(
-                field => !['hidden', 'checkbox', 'radio', 'range', 'button', 'submit', 'reset'].includes(field.type) && field.value.trim() !== '',
+                field =>
+                    !field.closest('[data-tray-search]') &&
+                    !['hidden', 'checkbox', 'radio', 'range', 'button', 'submit', 'reset'].includes(field.type) &&
+                    field.value.trim() !== '',
             )
             setHasDraftOrDialog(!!dialog || draft)
         }
         inspect()
-        const relevantSelector = 'input, textarea, [role="dialog"], [role="alertdialog"], [aria-modal="true"]'
+        const relevantSelector = 'input, textarea, [role="dialog"], [role="alertdialog"], [aria-modal="true"], [data-tray-draft]'
         const containsRelevantElement = (node: Node) =>
             node instanceof Element && (node.matches(relevantSelector) || node.querySelector(relevantSelector) !== null)
         const observer = new MutationObserver(records => {
@@ -65,7 +68,7 @@ function BackgroundPreferencesBridge() {
             childList: true,
             subtree: true,
             attributes: true,
-            attributeFilter: ['role', 'aria-modal', 'type', 'value'],
+            attributeFilter: ['role', 'aria-modal', 'type', 'value', 'data-tray-draft', 'data-tray-search'],
         })
         document.addEventListener('input', inspect)
         document.addEventListener('change', inspect)

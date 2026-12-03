@@ -90,6 +90,7 @@ export const applyCloudSnapshot = async (
     session: CloudSettingsSession,
     snapshot: CloudSettingsSnapshot,
     expected: CloudSettingsSnapshot,
+    onSettingsChanged?: () => void,
 ): Promise<CloudSettingsSnapshot> => {
     requireSession(session)
     requireSnapshot(snapshot)
@@ -101,8 +102,12 @@ export const applyCloudSnapshot = async (
     const skippedAddons: Record<string, string[]> = {}
     const previousAutoStart = getState().get('settings.autoStartApp')
     for (const [key, value] of Object.entries(settings)) {
-        if (stableJson(getState().get(`settings.${key}`)) !== stableJson(expected.settings[key])) skippedSettings.push(key)
-        else getState().set(`settings.${key}`, value)
+        const current = stableJson(getState().get(`settings.${key}`))
+        if (current !== stableJson(expected.settings[key])) skippedSettings.push(key)
+        else if (current !== stableJson(value)) {
+            getState().set(`settings.${key}`, value)
+            onSettingsChanged?.()
+        }
     }
     const nextAutoStart = getState().get('settings.autoStartApp')
     if (nextAutoStart !== previousAutoStart) setAutoStartEnabled(nextAutoStart)

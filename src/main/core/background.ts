@@ -1,6 +1,6 @@
 import { app, ipcMain } from 'electron'
 
-import { BACKGROUND_IPC } from '@common/background'
+import { BACKGROUND_IPC, MAX_TRAY_PAGE_STATE_LENGTH } from '@common/background'
 
 import { authSessionEvents, deleteAuthToken } from './auth/session'
 import { notifyBackgroundEvent, showBackgroundNotification, translateRenderer } from './backgroundNotifications'
@@ -12,7 +12,7 @@ import { isRendererSuspended, scheduleRendererSuspension } from './rendererMemor
 import { isAllowedRemoteRendererUrl } from './security/remoteRendererPolicy'
 import { isUiReady } from './uiReady'
 
-import type { BackgroundConfiguration, BackgroundEvent, BackgroundPreferences } from '@common/background'
+import type { BackgroundConfiguration, BackgroundEvent, BackgroundPreferences, TrayPage } from '@common/background'
 import type { BrowserWindow, IpcMainEvent, IpcMainInvokeEvent } from 'electron'
 
 let preferences: BackgroundPreferences | undefined
@@ -21,6 +21,7 @@ let owned = false
 export const canSuspendRenderer = (): boolean => owned && preferences?.suspendAllowed === true
 
 export function registerBackgroundEvents(window: BrowserWindow, options: { authorized(): boolean; clearAuthorization(): void }): void {
+    const trayPages = new Map<TrayPage, { userId: string; snapshot: string }>()
     const trusted = (event: IpcMainEvent | IpcMainInvokeEvent) => {
         if (
             window.isDestroyed() ||
@@ -46,6 +47,7 @@ export function registerBackgroundEvents(window: BrowserWindow, options: { autho
     }
     backgroundTasks.onNotice = publish
     const signedOut = () => {
+        trayPages.clear()
         preferences = undefined
         owned = false
         realtime.stop()
@@ -122,6 +124,41 @@ export function registerBackgroundEvents(window: BrowserWindow, options: { autho
         if (!options.authorized() || typeof userId !== 'string' || !userId || (enabled !== undefined && typeof enabled !== 'boolean'))
             throw new Error('CLOUD_SETTINGS_SESSION_CHANGED')
         return backgroundTasks.synchronizeCloud(userId, enabled as boolean | undefined)
+    })
+    ipcMain.handle(BACKGROUND_IPC.cloudState, (event, userId: unknown) => {
+        trusted(event)
+        if (!options.authorized() || typeof userId !== 'string' || userId.length > 128) return null
+        return backgroundTasks.getCloudState(userId)
+    })
+    ipcMain.on(BACKGROUND_IPC.trayPageState, (event, page: unknown, userId: unknown, snapshot: unknown) => {
+        try {
+            trusted(event)
+        } catch {
+            event.returnValue = null
+            return
+        }
+        if (
+            (page !== 'store' && page !== 'users') ||
+            !owned ||
+            !options.authorized() ||
+            typeof userId !== 'string' ||
+            preferences?.userId !== userId
+        ) {
+            event.returnValue = null
+            return
+        }
+        if (snapshot === undefined) {
+            const saved = trayPages.get(page)
+            event.returnValue = saved?.userId === userId ? saved.snapshot : null
+            return
+        }
+        if (snapshot === null) trayPages.delete(page)
+        else if (typeof snapshot === 'string' && snapshot.length <= MAX_TRAY_PAGE_STATE_LENGTH) trayPages.set(page, { userId, snapshot })
+        else {
+            event.returnValue = null
+            return
+        }
+        event.returnValue = ''
     })
     ipcMain.handle(BACKGROUND_IPC.checkAddons, event => {
         trusted(event)

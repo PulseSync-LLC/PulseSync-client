@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 
 import { Button } from '@pulsesync/uikit/actions'
 import { Badge } from '@pulsesync/uikit/data-display'
@@ -41,6 +41,7 @@ import UserContext from '@entities/user/model/context'
 import apolloClient from '@shared/api/apolloClient'
 import { desktopApi } from '@shared/desktop/desktopApi'
 import { staticAsset } from '@shared/lib/staticAssets'
+import { readTrayPageState, useCanPersistTraySearch, useTrayPageState } from '@shared/lib/trayPageState'
 import AddonRatingBadge from '@shared/ui/PSUI/AddonRatingBadge'
 import ExtensionCardStore from '@shared/ui/PSUI/ExtensionCardStore'
 import Scrollbar from '@shared/ui/PSUI/Scrollbar'
@@ -67,6 +68,31 @@ type OwnStoreAddonsQuery = {
 type CatalogTab = 'main' | 'owned' | 'moderation'
 type StoreSearchSort = 'downloads' | 'latestRelease' | 'name'
 type StoreSearchType = 'all' | StoreAddon['type']
+type StoreCatalogSection = 'addons' | 'newAddons' | 'popularAddons'
+type StoreCatalog = Partial<Record<StoreCatalogSection, StoreAddon[]>>
+const emptyAddons: StoreAddon[] = []
+
+type StoreTrayState = {
+    catalogTab: CatalogTab
+    searchQuery: string
+    isSearchOpen: boolean
+    searchSort: StoreSearchSort
+    searchSortOrder: 'asc' | 'desc'
+    searchType: StoreSearchType
+}
+
+function isStoreTrayState(value: unknown): value is StoreTrayState {
+    if (!value || typeof value !== 'object') return false
+    const state = value as Partial<StoreTrayState>
+    return (
+        (state.catalogTab === 'main' || state.catalogTab === 'owned' || state.catalogTab === 'moderation') &&
+        typeof state.searchQuery === 'string' &&
+        typeof state.isSearchOpen === 'boolean' &&
+        (state.searchSort === 'downloads' || state.searchSort === 'latestRelease' || state.searchSort === 'name') &&
+        (state.searchSortOrder === 'asc' || state.searchSortOrder === 'desc') &&
+        (state.searchType === 'all' || state.searchType === 'theme' || state.searchType === 'script' || state.searchType === 'web-addon')
+    )
+}
 
 type StoreRouteState = {
     openAddon?: StoreAddon
@@ -98,9 +124,9 @@ export default function StorePage() {
     const { addons: installedAddons, setAddons: setInstalledAddons, user } = useContext(UserContext)
     const { Modals, openModal, setModalState } = useModalContext()
     const { localOverrides } = useExperiments()
-    const [addons, setAddons] = useState<StoreAddon[]>([])
-    const [newAddons, setNewAddons] = useState<StoreAddon[]>([])
-    const [popularAddons, setPopularAddons] = useState<StoreAddon[]>([])
+    const [remembered] = useState(() => readTrayPageState('store', user.id, isStoreTrayState))
+    const [searchAddons, setSearchAddons] = useState<StoreAddon[]>([])
+    const [catalog, setCatalog] = useState<Record<'stable' | 'dev', StoreCatalog>>({ stable: {}, dev: {} })
     const [ownAddons, setOwnAddons] = useState<StoreAddon[]>([])
     const [pendingAddons, setPendingAddons] = useState<StoreAddon[]>([])
     const [releaseChannel, setReleaseChannel] = useStoreReleaseChannel()
@@ -108,16 +134,21 @@ export default function StorePage() {
     const [channelLoading, setChannelLoading] = useState(false)
     const [resolvedDetailRelease, setResolvedDetailRelease] = useState<string | null>(null)
     const detailRequestRef = useRef(0)
-    const [catalogTab, setCatalogTab] = useState<CatalogTab>('main')
+    const [catalogTab, setCatalogTab] = useState<CatalogTab>(
+        remembered?.state.catalogTab === 'moderation' && user.perms !== 'developer' ? 'main' : (remembered?.state.catalogTab ?? 'main'),
+    )
     const [featuredIndex, setFeaturedIndex] = useState(0)
     const [featuredDirection, setFeaturedDirection] = useState<-1 | 1>(1)
-    const [searchQuery, setSearchQuery] = useState('')
-    const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('')
-    const [isSearchOpen, setIsSearchOpen] = useState(false)
-    const [searchSort, setSearchSort] = useState<StoreSearchSort>('latestRelease')
-    const [searchSortOrder, setSearchSortOrder] = useState<'asc' | 'desc'>('desc')
-    const [searchType, setSearchType] = useState<StoreSearchType>('all')
-    const [loading, setLoading] = useState(true)
+    const [searchQuery, setSearchQuery] = useState(remembered?.state.searchQuery ?? '')
+    const canPersistTraySearch = useCanPersistTraySearch(searchQuery)
+    const [debouncedSearchQuery, setDebouncedSearchQuery] = useState(searchQuery.trim())
+    const [isSearchOpen, setIsSearchOpen] = useState(remembered?.state.isSearchOpen ?? false)
+    const [searchSort, setSearchSort] = useState<StoreSearchSort>(remembered?.state.searchSort ?? 'latestRelease')
+    const [searchSortOrder, setSearchSortOrder] = useState<'asc' | 'desc'>(remembered?.state.searchSortOrder ?? 'desc')
+    const [searchType, setSearchType] = useState<StoreSearchType>(remembered?.state.searchType ?? 'all')
+    const [searchLoading, setSearchLoading] = useState(true)
+    const [catalogLoading, setCatalogLoading] = useState(true)
+    const [catalogSectionsLoading, setCatalogSectionsLoading] = useState(true)
     const [ownAddonsLoading, setOwnAddonsLoading] = useState(true)
     const [installingAddonId, setInstallingAddonId] = useState<string | null>(null)
     const [selectedAddon, setSelectedAddon] = useState<StoreAddon | null>(null)
@@ -131,6 +162,22 @@ export default function StorePage() {
     const newAddonsRef = useRef<HTMLDivElement>(null)
     const isDeveloperUser = user?.perms === 'developer'
     const routeState = location.state as StoreRouteState | null
+    const isSearchMode = Boolean(isSearchOpen || searchQuery.trim() || debouncedSearchQuery)
+    const isSearchDebouncing = searchQuery.trim() !== debouncedSearchQuery
+    const queryType = isSearchMode && searchType !== 'all' ? searchType : undefined
+    const querySort = isSearchMode ? searchSort : 'latestRelease'
+    const querySortOrder = isSearchMode ? searchSortOrder : 'desc'
+    const currentCatalog = catalog[releaseChannel]
+    const addons = isSearchMode ? searchAddons : (currentCatalog.addons ?? emptyAddons)
+    const newAddons = currentCatalog.newAddons ?? emptyAddons
+    const popularAddons = currentCatalog.popularAddons ?? emptyAddons
+    const hasCatalogResults = Boolean(currentCatalog.addons)
+    const hasCatalogSections = Boolean(currentCatalog.newAddons && currentCatalog.popularAddons)
+    const loading = isSearchMode ? searchLoading : (!hasCatalogResults && catalogLoading) || (!hasCatalogSections && catalogSectionsLoading)
+    const readCatalog = useEffectEvent(() => currentCatalog)
+    const saveCatalogSection = useCallback((channel: 'stable' | 'dev', section: StoreCatalogSection, results: StoreAddon[]) => {
+        setCatalog(current => ({ ...current, [channel]: { ...current[channel], [section]: results } }))
+    }, [])
 
     useEffect(() => {
         if (selectedAddon) modalAddonRef.current = selectedAddon
@@ -158,9 +205,13 @@ export default function StorePage() {
                   }
                 : addon
 
-        setAddons(current => current.map(updateAddon))
-        setNewAddons(current => current.map(updateAddon))
-        setPopularAddons(current => current.map(updateAddon))
+        const updateCatalog = (sections: StoreCatalog) => ({
+            addons: sections.addons?.map(updateAddon),
+            newAddons: sections.newAddons?.map(updateAddon),
+            popularAddons: sections.popularAddons?.map(updateAddon),
+        })
+        setSearchAddons(current => current.map(updateAddon))
+        setCatalog(current => ({ stable: updateCatalog(current.stable), dev: updateCatalog(current.dev) }))
         setOwnAddons(current => current.map(updateAddon))
         setPendingAddons(current => current.map(updateAddon))
         setSelectedAddon(current => (current ? updateAddon(current) : current))
@@ -205,71 +256,32 @@ export default function StorePage() {
     useEffect(() => {
         let active = true
 
-        if (catalogTab !== 'main')
-            return () => {
-                active = false
-            }
+        if (catalogTab !== 'main' || isSearchDebouncing || (!isSearchMode && hasCatalogResults)) return
+        const setLoading = isSearchMode ? setSearchLoading : setCatalogLoading
 
         const loadAddons = async () => {
             setLoading(true)
             try {
-                const [response, newAddonsResponse, popularAddonsResponse] = await Promise.all([
-                    apolloClient.query<StoreAddonsQuery>({
-                        query: GetStoreAddonsQuery,
-                        variables: {
-                            page: 1,
-                            releaseChannel,
-                            pageSize: 50,
-                            search: debouncedSearchQuery || undefined,
-                            type: (isSearchOpen || debouncedSearchQuery) && searchType !== 'all' ? searchType : undefined,
-                            sortBy: isSearchOpen || debouncedSearchQuery ? searchSort : 'latestRelease',
-                            sortOrder: isSearchOpen || debouncedSearchQuery ? searchSortOrder : 'desc',
-                        },
-                        fetchPolicy: 'no-cache',
-                    }),
-                    apolloClient.query<StoreAddonsQuery>({
-                        query: GetNewStoreAddonsQuery,
-                        variables: {
-                            releaseChannel,
-                            pageSize: 12,
-                            search: debouncedSearchQuery || undefined,
-                        },
-                        fetchPolicy: 'no-cache',
-                    }),
-                    apolloClient.query<StoreAddonsQuery>({
-                        query: GetStoreAddonsQuery,
-                        variables: {
-                            page: 1,
-                            releaseChannel,
-                            pageSize: 5,
-                            search: debouncedSearchQuery || undefined,
-                            sortBy: 'downloads',
-                            sortOrder: 'desc',
-                        },
-                        fetchPolicy: 'no-cache',
-                    }),
-                ])
-
+                const response = await apolloClient.query<StoreAddonsQuery>({
+                    query: GetStoreAddonsQuery,
+                    variables: {
+                        page: 1,
+                        releaseChannel,
+                        pageSize: 50,
+                        search: debouncedSearchQuery || undefined,
+                        type: queryType,
+                        sortBy: querySort,
+                        sortOrder: querySortOrder,
+                    },
+                    fetchPolicy: 'no-cache',
+                })
+                const results = response.data?.getStoreAddons?.addons
                 if (!active) return
-                setAddons(Array.isArray(response.data?.getStoreAddons?.addons) ? response.data.getStoreAddons.addons : [])
-                setNewAddons(
-                    (Array.isArray(newAddonsResponse.data?.getStoreAddons?.addons) ? newAddonsResponse.data.getStoreAddons.addons : []).filter(
-                        addon => addon.currentRelease?.status === 'accepted',
-                    ),
-                )
-                setPopularAddons(
-                    (Array.isArray(popularAddonsResponse.data?.getStoreAddons?.addons)
-                        ? popularAddonsResponse.data.getStoreAddons.addons
-                        : []
-                    ).filter(addon => addon.currentRelease?.status === 'accepted'),
-                )
+                if (isSearchMode) setSearchAddons(Array.isArray(results) ? results : [])
+                else saveCatalogSection(releaseChannel, 'addons', Array.isArray(results) ? results : [])
             } catch (error) {
                 console.error('[Store] failed to load addons', error)
-                if (active) {
-                    setAddons([])
-                    setNewAddons([])
-                    setPopularAddons([])
-                }
+                if (active && isSearchMode) setSearchAddons([])
             } finally {
                 if (active) setLoading(false)
             }
@@ -279,7 +291,70 @@ export default function StorePage() {
         return () => {
             active = false
         }
-    }, [catalogTab, debouncedSearchQuery, isSearchOpen, searchSort, searchSortOrder, searchType, releaseChannel])
+    }, [
+        catalogTab,
+        debouncedSearchQuery,
+        hasCatalogResults,
+        isSearchDebouncing,
+        isSearchMode,
+        querySort,
+        querySortOrder,
+        queryType,
+        releaseChannel,
+        saveCatalogSection,
+    ])
+
+    useEffect(() => {
+        if (catalogTab !== 'main' || isSearchMode) return
+        const cached = readCatalog()
+        if (cached.newAddons && cached.popularAddons) return
+        let active = true
+
+        const loadSection = async (result: Promise<{ data?: StoreAddonsQuery }>, section: StoreCatalogSection) => {
+            try {
+                const response = await result
+                const results = response.data?.getStoreAddons?.addons
+                if (active) {
+                    saveCatalogSection(
+                        releaseChannel,
+                        section,
+                        (Array.isArray(results) ? results : []).filter(addon => addon.currentRelease?.status === 'accepted'),
+                    )
+                }
+            } catch (error) {
+                console.error('[Store] failed to load catalog section', error)
+            }
+        }
+
+        setCatalogSectionsLoading(true)
+        const newSection = cached.newAddons
+            ? null
+            : loadSection(
+                  apolloClient.query<StoreAddonsQuery>({
+                      query: GetNewStoreAddonsQuery,
+                      variables: { releaseChannel, pageSize: 12 },
+                      fetchPolicy: 'no-cache',
+                  }),
+                  'newAddons',
+              )
+        const popularSection = cached.popularAddons
+            ? null
+            : loadSection(
+                  apolloClient.query<StoreAddonsQuery>({
+                      query: GetStoreAddonsQuery,
+                      variables: { page: 1, releaseChannel, pageSize: 5, sortBy: 'downloads', sortOrder: 'desc' },
+                      fetchPolicy: 'no-cache',
+                  }),
+                  'popularAddons',
+              )
+        void Promise.all([newSection, popularSection]).then(() => {
+            if (active) setCatalogSectionsLoading(false)
+        })
+
+        return () => {
+            active = false
+        }
+    }, [catalogTab, isSearchMode, releaseChannel, saveCatalogSection])
 
     useEffect(() => {
         let active = true
@@ -399,9 +474,15 @@ export default function StorePage() {
     const featuredRightColor = featuredAddon?.currentRelease?.bannerRightColor?.trim() || ''
     const shouldRenderCards = visibleAddons.length > 0
     const hasSearchOrFilter = Boolean(debouncedSearchQuery)
-    const isSearchMode = Boolean(isSearchOpen || searchQuery.trim() || debouncedSearchQuery)
-    const isSearchDebouncing = searchQuery.trim() !== debouncedSearchQuery
     const activeLoading = catalogTab === 'main' ? loading : ownAddonsLoading
+    const cancelTrayRestore = useTrayPageState('store', user.id, scrollContainerRef, remembered, !activeLoading && !isSearchDebouncing, () => ({
+        catalogTab,
+        searchQuery,
+        isSearchOpen,
+        searchSort,
+        searchSortOrder,
+        searchType,
+    }))
 
     const searchFilterItems: DropdownMenuItem[] = [
         {
@@ -803,7 +884,7 @@ export default function StorePage() {
                     </div>
                 </div>
                 <DropdownMenu items={searchFilterItems} menuClassName={st.searchFilterMenu} placement="left-start" closeOnSelect={false}>
-                    <button type="button" className={st.searchFilterButton} aria-label={t('store.catalog.openFilters')}>
+                    <button type="button" className={st.searchFilterButton} aria-label={t('store.catalog.openFilters')} data-tray-focus="filters">
                         <MdFilterAlt aria-hidden="true" />
                     </button>
                 </DropdownMenu>
@@ -1010,7 +1091,7 @@ export default function StorePage() {
                         animationsEnabledRef.current = true
                     }}
                 >
-                    <main className={st.store}>
+                    <main className={st.store} data-tray-draft={installingAddonId ? '' : undefined}>
                         <div className={st.catalogToolbar}>
                             <Tabs
                                 key={isSearchMode ? 'search' : 'catalog'}
@@ -1019,9 +1100,17 @@ export default function StorePage() {
                                 className={st.catalogTabsRoot}
                             >
                                 <TabList className={st.catalogTabs}>
-                                    <Tab value="main">{t('store.catalog.main')}</Tab>
-                                    <Tab value="owned">{t('store.catalog.myAddons')}</Tab>
-                                    {isDeveloperUser && <Tab value="moderation">{t('store.catalog.moderation')}</Tab>}
+                                    <Tab value="main" data-tray-focus="tab:main">
+                                        {t('store.catalog.main')}
+                                    </Tab>
+                                    <Tab value="owned" data-tray-focus="tab:owned">
+                                        {t('store.catalog.myAddons')}
+                                    </Tab>
+                                    {isDeveloperUser && (
+                                        <Tab value="moderation" data-tray-focus="tab:moderation">
+                                            {t('store.catalog.moderation')}
+                                        </Tab>
+                                    )}
                                 </TabList>
                             </Tabs>
                             <div className={st.catalogControls}>
@@ -1043,18 +1132,28 @@ export default function StorePage() {
                                         icon={<MdKeyboardArrowDown />}
                                         iconPosition="right"
                                         aria-label={`${t('extensions.publication.channelLabel')}: ${t(`store.catalog.channel.${releaseChannel}`)}`}
+                                        data-tray-focus="release-channel"
                                     >
                                         {t(`store.catalog.channel.${releaseChannel}`)}
                                     </Button>
                                 </DropdownMenu>
-                                <div className={st.catalogSearchSlot}>
+                                <div
+                                    className={st.catalogSearchSlot}
+                                    data-tray-focus="search"
+                                    data-tray-search={canPersistTraySearch ? '' : undefined}
+                                >
                                     <img className={st.catalogSearchIcon} src={staticAsset('assets/icons/package_search.svg')} alt="" />
                                     <SearchBox
                                         value={searchQuery}
-                                        onChange={setSearchQuery as never}
+                                        onChange={value => {
+                                            if (typeof value !== 'string') return
+                                            cancelTrayRestore()
+                                            setSearchQuery(value)
+                                        }}
                                         onFocus={() => setIsSearchOpen(true)}
                                         onKeyDown={event => {
                                             if (event.key !== 'Escape') return
+                                            cancelTrayRestore()
                                             closeSearch()
                                             if (event.target instanceof HTMLElement) event.target.blur()
                                         }}

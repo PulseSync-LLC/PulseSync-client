@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 import cn from 'clsx'
 import debounce from 'lodash.debounce'
@@ -10,7 +10,9 @@ import { getUserGridMetrics, SORT_FIELDS, sortUsers, USER_CARD_HEIGHT, USER_CARD
 import UsersVirtualGrid from '@pages/users/ui/UsersVirtualGrid'
 import PageLayout from '@widgets/layout/PageLayout'
 import { getUsersPage } from '@entities/user/api/getUsersPage'
+import UserContext from '@entities/user/model/context'
 import { getBannerMediaUrls } from '@shared/lib/mediaVariants'
+import { readTrayPageState, useCanPersistTraySearch, useTrayPageState } from '@shared/lib/trayPageState'
 import { Banner } from '@shared/ui/PSUI/Image'
 import Scrollbar from '@shared/ui/PSUI/Scrollbar'
 import UsersShimmer from '@shared/ui/PSUI/Shimmer/variants/UsersShimmer'
@@ -21,8 +23,25 @@ import * as s from '@pages/users/users.module.scss'
 import type UserInterface from '@entities/user/model/user.interface'
 import type { SortState, UserGridMetrics } from '@pages/users/model/userList'
 
+type UsersTrayState = { search: string; sorting: SortState }
+
+function isUsersTrayState(value: unknown): value is UsersTrayState {
+    if (!value || typeof value !== 'object') return false
+    const { search, sorting } = value as Partial<UsersTrayState>
+    return (
+        typeof search === 'string' &&
+        Array.isArray(sorting) &&
+        sorting.length === 1 &&
+        SORT_FIELDS.includes(sorting[0]?.id) &&
+        typeof sorting[0].desc === 'boolean'
+    )
+}
+
 export default function UsersPage() {
     const INITIAL_SHIMMER_FADE_MS = 180
+    const { user } = useContext(UserContext)
+    const [remembered] = useState(() => readTrayPageState('users', user.id, isUsersTrayState))
+    const [restoringScroll, setRestoringScroll] = useState(Boolean(remembered?.scrollTop))
 
     const [loading, setLoading] = useState(true)
     const [isFetchingMore, setIsFetchingMore] = useState(false)
@@ -31,9 +50,10 @@ export default function UsersPage() {
     const [page, setPage] = useState(1)
     const [maxPages, setMaxPages] = useState(1)
     const [hasMore, setHasMore] = useState(false)
-    const [sorting, setSorting] = useState<SortState>([{ id: 'level', desc: true }])
-    const [search, setSearch] = useState('')
-    const [debouncedSearch, setDebouncedSearch] = useState('')
+    const [sorting, setSorting] = useState<SortState>(remembered?.state.sorting ?? [{ id: 'level', desc: true }])
+    const [search, setSearch] = useState(remembered?.state.search ?? '')
+    const canPersistTraySearch = useCanPersistTraySearch(search)
+    const [debouncedSearch, setDebouncedSearch] = useState(search)
     const [indicatorStyle, setIndicatorStyle] = useState({ left: 0, width: 0 })
     const [isHeaderHovered, setIsHeaderHovered] = useState(false)
     const [isInitialShimmerVisible, setIsInitialShimmerVisible] = useState(true)
@@ -63,6 +83,7 @@ export default function UsersPage() {
     const { Modals, openModal } = useModalContext()
     const [gridMetrics, setGridMetrics] = useState<UserGridMetrics | null>(null)
     const [gridScrollMargin, setGridScrollMargin] = useState(0)
+    const cancelTrayRestore = useTrayPageState('users', user.id, containerRef, remembered, !loading && !restoringScroll, () => ({ search, sorting }))
 
     const openProfile = useCallback(
         (profileName: string) => {
@@ -335,10 +356,24 @@ export default function UsersPage() {
     }, [calculateIndicator, sorting])
 
     useEffect(() => {
+        const container = containerRef.current
+        if (!restoringScroll || !remembered || !container || loading || isFetchingMore || nextPagePendingRef.current) return
+
+        if (!hasMore || hasLoadMoreError || container.scrollHeight - container.clientHeight >= remembered.scrollTop) {
+            setRestoringScroll(false)
+            return
+        }
+
+        nextPagePendingRef.current = true
+        const { perPage, sorting, search } = queryParamsRef.current
+        void fetchUsers(page + 1, perPage, sorting, search, 'append', queryKeyRef.current)
+    }, [fetchUsers, hasLoadMoreError, hasMore, isFetchingMore, loading, page, remembered, restoringScroll])
+
+    useEffect(() => {
         const root = containerRef.current
         const target = loadMoreRef.current
 
-        if (!root || !target || loading || isFetchingMore || hasLoadMoreError || !hasMore) return
+        if (!root || !target || restoringScroll || loading || isFetchingMore || hasLoadMoreError || !hasMore) return
 
         const queryKey = queryKeyRef.current
         let active = true
@@ -365,11 +400,16 @@ export default function UsersPage() {
             active = false
             observer.disconnect()
         }
-    }, [effectiveGridMetrics.prefetchOffsetPx, fetchUsers, hasLoadMoreError, hasMore, isFetchingMore, loading, page])
+    }, [effectiveGridMetrics.prefetchOffsetPx, fetchUsers, hasLoadMoreError, hasMore, isFetchingMore, loading, page, restoringScroll])
 
-    const handleSort = useCallback((field: string) => {
-        setSorting(prev => (prev[0].id === field ? [{ id: field as any, desc: !prev[0].desc }] : [{ id: field as any, desc: true }]))
-    }, [])
+    const handleSort = useCallback(
+        (field: string) => {
+            cancelTrayRestore()
+            setRestoringScroll(false)
+            setSorting(prev => (prev[0].id === field ? [{ id: field as any, desc: !prev[0].desc }] : [{ id: field as any, desc: true }]))
+        },
+        [cancelTrayRestore],
+    )
 
     const getSortIcon = useCallback(
         (field: string) => {
@@ -497,10 +537,14 @@ export default function UsersPage() {
                         <div className={s.searchContainer} onClick={() => inputRef.current?.focus()}>
                             <input
                                 ref={inputRef}
+                                data-tray-focus="search"
+                                data-tray-search={canPersistTraySearch ? '' : undefined}
                                 type="text"
                                 placeholder={t('users.searchPlaceholder')}
                                 value={search}
                                 onChange={e => {
+                                    cancelTrayRestore()
+                                    setRestoringScroll(false)
                                     setSearch(e.target.value)
                                 }}
                                 className={s.searchInput}

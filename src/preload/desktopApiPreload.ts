@@ -136,6 +136,8 @@ const createPulseSyncDesktopApi = (): PulseSyncDesktopApi => ({
         setPreferences: preferences => ipcRenderer.invoke(BACKGROUND_IPC.preferences, preferences),
         send: (event, payload) => ipcRenderer.send(BACKGROUND_IPC.send, event, payload),
         synchronizeCloud: (userId, enabled) => ipcRenderer.invoke(BACKGROUND_IPC.syncCloud, userId, enabled),
+        getCloudState: userId => ipcRenderer.invoke(BACKGROUND_IPC.cloudState, userId),
+        trayPageState: (page, userId, snapshot) => ipcRenderer.sendSync(BACKGROUND_IPC.trayPageState, page, userId, snapshot),
         checkAddonUpdates: () => ipcRenderer.invoke(BACKGROUND_IPC.checkAddons),
         onChange: listener => subscribePayload(BACKGROUND_IPC.changed, listener),
     },

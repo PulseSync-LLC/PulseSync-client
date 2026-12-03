@@ -19,8 +19,8 @@ import { listAddonMetadata } from './utils/addonRegistry'
 import { classifyAddonRuntime } from './utils/addonRuntime'
 import { isYandexMusicRunning } from './utils/appUtils'
 
-import type { BackgroundEvent } from '@common/background'
-import type { CloudSettingsState } from '@common/cloudSettings'
+import type { BackgroundCloudState, BackgroundEvent } from '@common/background'
+import type { CloudSettingsState, CloudSettingsStatus } from '@common/cloudSettings'
 import type { DesktopInstallStoreAddonRequest } from '@common/desktopApi/contract'
 
 type StoreUpdate = {
@@ -46,6 +46,11 @@ class BackgroundTasks {
     private userId = ''
     private timer?: NodeJS.Timeout
     private syncing = false
+    private cloudState: BackgroundCloudState | null = null
+    private cloudRevision = 0
+    private settingsRevision = 0
+    private publishedSettingsRevision = 0
+    private userGeneration = 0
     private checkingAddons?: Promise<void>
     private addonCheckAt = 0
     onNotice: (event: BackgroundEvent) => void = () => {}
@@ -60,7 +65,7 @@ class BackgroundTasks {
         return result
     }
 
-    synchronizeCloud = createCloudSettingsSynchronizer({
+    private syncCloud = createCloudSettingsSynchronizer({
         desktopApi: {
             auth: { getToken: getAuthToken },
             settings: {
@@ -71,7 +76,10 @@ class BackgroundTasks {
                 rememberCloudBaseline: async (session, snapshot) => {
                     rememberCloudBaseline(session, snapshot)
                 },
-                applyCloudSnapshot,
+                applyCloudSnapshot: (session, snapshot, expected) =>
+                    applyCloudSnapshot(session, snapshot, expected, () => {
+                        this.settingsRevision++
+                    }),
             },
             addons: { installStore: this.install },
         },
@@ -92,8 +100,45 @@ class BackgroundTasks {
         },
     })
 
+    getCloudState(userId: string): BackgroundCloudState | null {
+        return this.cloudState?.userId === userId ? this.cloudState : null
+    }
+
+    async synchronizeCloud(userId: string, enabled?: boolean): Promise<CloudSettingsStatus> {
+        const generation = this.userGeneration
+        const publish = (status: CloudSettingsStatus | null, error: boolean) => {
+            if (userId !== this.userId || generation !== this.userGeneration) return
+            const previous = this.cloudState
+            if (
+                previous &&
+                previous.error === error &&
+                JSON.stringify(previous.status) === JSON.stringify(status) &&
+                this.publishedSettingsRevision === this.settingsRevision
+            )
+                return
+            this.publishedSettingsRevision = this.settingsRevision
+            this.cloudState = { userId, revision: ++this.cloudRevision, status, error }
+            this.onNotice({ type: 'cloud-settings-changed', state: this.cloudState })
+        }
+
+        try {
+            const status = await this.syncCloud(userId, enabled)
+            // Add-on installation already publishes its own event to the renderer.
+            const { addonsChanged: _addonsChanged, ...state } = status
+            publish(state, state.offline === true)
+            return status
+        } catch (error) {
+            publish(this.getCloudState(userId)?.status ?? null, true)
+            throw error
+        }
+    }
+
     setUser(userId: string): void {
-        if (this.userId !== userId) this.addonCheckAt = 0
+        if (this.userId !== userId) {
+            this.addonCheckAt = 0
+            this.cloudState = null
+            this.userGeneration++
+        }
         this.userId = userId
         if (!userId) {
             clearInterval(this.timer)
