@@ -17,12 +17,18 @@ const ExtensionPage = lazy(() => import('@pages/extension'))
 const JointPage = lazy(() => import('@pages/joint'))
 const StorePage = lazy(() => import('@pages/store'))
 
-function withErrorBoundary(node: React.ReactNode) {
+function withErrorBoundary(node: React.ReactNode, waitForAuthorization = true) {
+    const route = waitForAuthorization ? <WaitForAuthorization>{node}</WaitForAuthorization> : node
     return (
         <ErrorBoundary>
-            <Suspense fallback={<Preloader />}>{node}</Suspense>
+            <Suspense fallback={<Preloader />}>{route}</Suspense>
         </ErrorBoundary>
     )
+}
+
+function WaitForAuthorization({ children }: { children: React.ReactNode }) {
+    const { loading } = useContext(UserContext)
+    return loading ? <Preloader /> : children
 }
 
 function RequireAuthorized({ children }: { children: React.ReactNode }) {
@@ -78,7 +84,7 @@ function JointRoute() {
 export function createAppRouter() {
     return createHashRouter([
         { path: '/', element: <Navigate to="/home" replace /> },
-        { path: '/home', element: withErrorBoundary(<HomePage />) },
+        { path: '/home', element: withErrorBoundary(<HomePage />, false) },
         {
             path: '/extensions',
             element: withErrorBoundary(

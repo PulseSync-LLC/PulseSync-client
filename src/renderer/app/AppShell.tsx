@@ -51,10 +51,10 @@ function App() {
     const [navigateTo, setNavigateTo] = useState<string | null>(null)
     const [navigateState, setNavigateState] = useState<Addon | null>(null)
     const [loading, setLoading] = useState(true)
+    const [localSettingsReady, setLocalSettingsReady] = useState(false)
     const [musicInstalled, setMusicInstalled] = useState<boolean | null>(null)
     const [musicVersion, setMusicVersion] = useState<string | null>(null)
-    const [modInfoFetched, setModInfoFetched] = useState(false)
-    const [widgetInstalled, setWidgetInstalled] = useState(false)
+    const [widgetInstalled, setWidgetInstalled] = useState<boolean | null>(null)
     const [isAppDeprecated, setIsAppDeprecated] = useState(false)
     const [legacyAddonRestrictions, setLegacyAddonRestrictions] = useState<LegacyAddonRestrictionsState>({ enabled: false, loading: true })
     const toastReference = useRef<string | null>(null)
@@ -65,6 +65,7 @@ function App() {
     const [appInfo] = useState<AppInfoInterface[]>([])
     const appRef = useRef(app)
     const isAutonomousMode = user.id === '-1'
+    const backgroundOwnsAddonUpdates = typeof desktopApi.background?.checkAddonUpdates === 'function'
 
     useEffect(() => {
         tRef.current = t
@@ -87,6 +88,7 @@ function App() {
     const { notificationsValue, handleNotificationCreated, handleNotificationRead, handleNotificationsReadAll } = useNotificationsController(user.id)
 
     const router = useMemo(() => createAppRouter(), [])
+    const restoredAuthCallback = useRef(router.state.location.pathname === '/auth/callback')
     const { authorize } = useAppAuthorization({
         router,
         setIsAppDeprecated,
@@ -96,24 +98,32 @@ function App() {
         userId: user.id,
     })
 
+    useEffect(() => {
+        if (loading || !restoredAuthCallback.current) return
+        restoredAuthCallback.current = false
+        if (isAutonomousMode && router.state.location.pathname === '/auth/callback') void router.navigate('/home', { replace: true })
+    }, [isAutonomousMode, loading, router])
+
     const refreshInstalledMod = useCallback(async () => {
-        const snapshot = await desktopApi.settings.getSnapshot()
-        const mod = { ...settingsInitials.mod, ...snapshot.mod }
-        appRef.current = { ...appRef.current, mod }
-        setApp(previous => ({ ...previous, mod }))
+        const mod = { ...settingsInitials.mod, ...(await desktopApi.mods.getInstalledState()) }
+        if (JSON.stringify(appRef.current.mod) !== JSON.stringify(mod)) {
+            appRef.current = { ...appRef.current, mod }
+            setApp(previous => ({ ...previous, mod }))
+        }
         return mod
     }, [])
 
     useEffect(() => {
+        if (!localSettingsReady) return
         const handleFocus = () => {
             void refreshInstalledMod().catch(error => console.error('Failed to refresh installed mod:', error))
         }
         window.addEventListener('focus', handleFocus)
         return () => window.removeEventListener('focus', handleFocus)
-    }, [refreshInstalledMod])
+    }, [localSettingsReady, refreshInstalledMod])
 
     const fetchModInfo = useCallback(
-        async (app: SettingsInterface, options?: { manual?: boolean; silentNotInstalled?: boolean }) => {
+        async (app: SettingsInterface, options?: { manual?: boolean; silentNotInstalled?: boolean; useHydratedMod?: boolean }) => {
             const isManualCheck = !!options?.manual
             const silentNotInstalled = !!options?.silentNotInstalled
             const manualToastId = isManualCheck
@@ -128,22 +138,25 @@ function App() {
             }
 
             try {
-                await refreshInstalledMod()
-                const mods = (await desktopApi.mods.getReleases()) as ModInterface[] | undefined
-                if (!mods) {
+                const [mods] = await Promise.all([
+                    desktopApi.mods.getReleases() as Promise<ModInterface[] | undefined>,
+                    options?.useHydratedMod ? Promise.resolve() : refreshInstalledMod(),
+                ])
+                if (!Array.isArray(mods)) {
                     console.error('Invalid response format for mod releases:', mods)
                     updateManualToast('error', tRef.current('common.errorTitle'), tRef.current('common.somethingWrongTitle'))
                     return
                 }
 
-                if (mods.length === 0) {
+                const latest = mods[0]
+                if (!latest?.downloadUrl) {
+                    setMod([])
                     updateManualToast('info', tRef.current('updates.mod.notFoundTitle'), tRef.current('updates.mod.notFoundMessage'))
                     return
                 }
 
                 setMod(mods)
 
-                const latest = mods[0]
                 if (app.settings.modSource.type === 'branch' && latest.channel === 'stable') {
                     setApp(previous => {
                         const currentSource = previous.settings.modSource
@@ -206,23 +219,29 @@ function App() {
                 } else {
                     toast.custom('error', tRef.current('common.errorTitle'), tRef.current('common.somethingWrongTitle'))
                 }
-            } finally {
-                setModInfoFetched(true)
             }
         },
         [refreshInstalledMod],
     )
 
-    const refreshAddons = useCallback(async () => {
+    const reloadAddons = useCallback(async () => {
         const nextAddons = await desktopApi.addons.list()
         setAddons(Array.isArray(nextAddons) ? nextAddons : [])
+    }, [])
+
+    const refreshAddons = useCallback(async () => {
+        await reloadAddons()
         await router.navigate('/extensions', { replace: true })
-    }, [router])
+    }, [reloadAddons, router])
+
+    const handleBackgroundAddonsChanged = useCallback(() => {
+        void reloadAddons().catch(error => console.error('Failed to reload installed addons:', error))
+    }, [reloadAddons])
 
     const syncStoreAddonUpdates = useCallback(
         async (installedAddons: Addon[]) => {
-            if (desktopApi.background) {
-                await desktopApi.background.checkAddonUpdates()
+            if (backgroundOwnsAddonUpdates) {
+                await desktopApi.background?.checkAddonUpdates().catch(error => console.error('Failed to request store addon updates:', error))
                 return
             }
             if (isAutonomousMode || legacyAddonRestrictions.loading) {
@@ -327,7 +346,13 @@ function App() {
                 storeAddonUpdateCheckInFlightRef.current = false
             }
         },
-        [isAutonomousMode, legacyAddonRestrictions.enabled, legacyAddonRestrictions.loading, legacyAddonRestrictions.overrideGroup, setAddons],
+        [
+            backgroundOwnsAddonUpdates,
+            isAutonomousMode,
+            legacyAddonRestrictions.enabled,
+            legacyAddonRestrictions.loading,
+            legacyAddonRestrictions.overrideGroup,
+        ],
     )
 
     const handleSocketAchievementsUpdate = useCallback(async (payload: unknown) => {
@@ -370,14 +395,15 @@ function App() {
 
     const installedStoreRequestKey = useMemo(() => getInstalledStoreAddonUpdatesKey(addons), [addons])
     const checkInstalledStoreUpdates = useEffectEvent(() => syncStoreAddonUpdates(addons))
+    const legacyAddonUpdatePolicy = backgroundOwnsAddonUpdates ? null : legacyAddonRestrictions
 
     useEffect(() => {
-        if (isAutonomousMode || !installedStoreRequestKey || user.id === '-1') return
+        if (user.id === '-1' || !installedStoreRequestKey || legacyAddonUpdatePolicy?.loading) return
         void checkInstalledStoreUpdates()
-    }, [installedStoreRequestKey, isAutonomousMode, syncStoreAddonUpdates, user.id])
+    }, [installedStoreRequestKey, legacyAddonUpdatePolicy, user.id])
 
     useEffect(() => {
-        if (user.id === '-1') {
+        if (backgroundOwnsAddonUpdates || isAutonomousMode) {
             return
         }
 
@@ -388,14 +414,14 @@ function App() {
         return () => {
             window.clearInterval(intervalId)
         }
-    }, [user.id])
+    }, [backgroundOwnsAddonUpdates, isAutonomousMode])
 
     useAppInitialization({
         appRef,
         fetchModInfo,
-        router,
         setAddons,
         setApp,
+        setLocalSettingsReady,
         setMusicInstalled,
         setMusicVersion,
         setWidgetInstalled,
@@ -437,8 +463,8 @@ function App() {
             setUser={setUser}
             onLogout={handleSocketLogout}
             onAchievementsUpdate={handleSocketAchievementsUpdate}
-            onAddonStoreUpdated={handleSocketStoreAddonUpdated}
-            onLocalAddonsChanged={refreshAddons}
+            onAddonStoreUpdated={backgroundOwnsAddonUpdates ? undefined : handleSocketStoreAddonUpdated}
+            onLocalAddonsChanged={handleBackgroundAddonsChanged}
             onNotificationCreated={handleNotificationCreated}
             onNotificationRead={handleNotificationRead}
             onNotificationsReadAll={handleNotificationsReadAll}
@@ -449,6 +475,7 @@ function App() {
                 isAutonomousMode={isAutonomousMode}
                 authorize={authorize}
                 loading={loading}
+                localSettingsReady={localSettingsReady}
                 musicInstalled={musicInstalled}
                 setMusicInstalled={setMusicInstalled}
                 musicVersion={musicVersion}
@@ -467,7 +494,6 @@ function App() {
                 setMod={setMod}
                 modInfo={modInfo}
                 isModUpdating={isModUpdating}
-                modInfoFetched={modInfoFetched}
                 preparedModUpdate={preparedModUpdate}
                 achievementCatalogRevision={achievementCatalogRevision}
                 checkModUpdates={fetchModInfo}

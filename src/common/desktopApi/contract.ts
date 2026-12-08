@@ -286,6 +286,7 @@ export interface PulseSyncDesktopApi {
         selectLinuxAsarPath(defaultPath?: string): Promise<DesktopSelectLinuxAsarPathResult>
         refreshModInfo(): void
         requestTrackInfo(): void
+        onPlaybackStatus?(listener: (status: string) => void): DesktopUnsubscribe
         deleteYandexMusicApp(): void
         onClientReady(listener: () => void): DesktopUnsubscribe
         onYandexMusicUpdateRequired(listener: () => void): DesktopUnsubscribe
@@ -294,6 +295,7 @@ export interface PulseSyncDesktopApi {
         onTrackPlayedEnough(listener: (payload: unknown) => void): DesktopUnsubscribe
     }
     mods: {
+        getInstalledState?(): Promise<DesktopStateSnapshot['mod']>
         getReleases(): Promise<unknown>
         getSources(): Promise<ModSourceCatalog>
         selectSource(selection: ModSourceSelection): Promise<{ release: unknown; selection: ModSourceSelection }>

@@ -32,7 +32,6 @@ import Minus from '@shared/assets/icons/minus.svg'
 
 import * as styles from '@widgets/layout/header.module.scss'
 
-import type { PlayStatus } from '@widgets/layout/model/playStatus'
 import type { AppPatchNote, ModChangelogEntry } from '@widgets/layout/ui/HeaderModals'
 
 interface p {
@@ -59,7 +58,7 @@ const Header: React.FC<p> = ({ title, titleDetail }) => {
     const [isUserCardOpen, setIsUserCardOpen] = useState(false)
     const { user, app, setUser, isAutonomousMode } = useContext(userContext)
     const isDevmark = app.info.devmark && app.settings.showDevFrame
-    const { currentTrack } = useContext(playerContext)
+    const playStatus = getPlayStatus(useContext(playerContext))
     const { t } = useTranslation()
     const { Modals, openModal, closeModal, isModalOpen } = useModalContext()
     const isAppChangelogModalOpen = isModalOpen(Modals.APP_CHANGELOG)
@@ -67,8 +66,6 @@ const Header: React.FC<p> = ({ title, titleDetail }) => {
     const userCardRef = useRef<HTMLDivElement>(null)
     const nav = useNavigate()
     const location = useLocation()
-
-    const [playStatus, setPlayStatus] = useState<PlayStatus>('null')
 
     const openAppChangelogModal = useCallback(() => openModal(Modals.APP_CHANGELOG), [Modals.APP_CHANGELOG, openModal])
     const closeAppChangelogModal = useCallback(() => closeModal(Modals.APP_CHANGELOG), [Modals.APP_CHANGELOG, closeModal])
@@ -114,10 +111,6 @@ const Header: React.FC<p> = ({ title, titleDetail }) => {
             document.removeEventListener('keydown', handleKeyDown)
         }
     }, [isUserCardOpen])
-
-    useEffect(() => {
-        setPlayStatus(getPlayStatus(currentTrack))
-    }, [currentTrack])
 
     useEffect(() => {
         applyPlayStatusColor(playStatus)

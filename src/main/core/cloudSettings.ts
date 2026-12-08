@@ -15,6 +15,7 @@ import { getState } from './state'
 import { pickCloudPreferences } from './storage'
 import { getAddonsRoot, resolveExistingDirectoryInsideBase, resolveExistingPathInsideBase } from './utils/addonPaths'
 import { listAddonMetadata } from './utils/addonRegistry'
+import { backgroundAddonWatchRevision, readBackgroundAddonJson } from './utils/backgroundAddonFiles'
 
 import type { CloudSettingsLocalState, CloudSettingsSession, CloudSettingsSnapshot } from '@common/cloudSettings'
 
@@ -44,6 +45,11 @@ const pendingUsers = (): string[] => {
     return Array.isArray(stored) ? stored.filter((id): id is string => typeof id === 'string') : []
 }
 
+export const readCloudPendingDelete = (session: CloudSettingsSession): boolean => {
+    requireSession(session)
+    return pendingUsers().includes(session.userId)
+}
+
 export const setCloudPendingDelete = (session: CloudSettingsSession, pending: boolean): void => {
     requireSession(session)
     if (typeof pending !== 'boolean') throw new Error('CLOUD_SETTINGS_INVALID_REQUEST')
@@ -56,6 +62,7 @@ export const rememberCloudBaseline = (session: CloudSettingsSession, snapshot: C
     requireSession(session)
     if (snapshot) requireSnapshot(snapshot)
     if (pendingUsers().includes(session.userId) && snapshot) return
+    lastLocalCheck = undefined
     const previous = getState().get('app.cloudSettingsBaseline')
     if (snapshot) {
         const next = { userId: session.userId, snapshot }
@@ -65,21 +72,24 @@ export const rememberCloudBaseline = (session: CloudSettingsSession, snapshot: C
     }
 }
 
-const addonDirectories = () =>
-    listAddonMetadata().flatMap(addon => {
+const addonDirectories = (background = false) =>
+    listAddonMetadata(background).flatMap(addon => {
         if (addon.installSource !== 'store' || !addon.storeAddonId) return []
         const directory = resolveExistingDirectoryInsideBase(getAddonsRoot(), path.join(getAddonsRoot(), addon.directoryName))
         return addon.id && directory ? [{ ...addon, directory }] : []
     })
 
-const captureSnapshot = (): CloudSettingsSnapshot => {
+const captureSnapshot = (background = false): CloudSettingsSnapshot => {
     const addons: CloudSettingsSnapshot['addons'] = {}
-    for (const addon of addonDirectories()) {
-        const schema = readAddonSettingsSchema(addon.directoryName)
+    const readJson = background ? readBackgroundAddonJson : undefined
+    for (const addon of addonDirectories(background)) {
+        const schema = readAddonSettingsSchema(addon.directoryName, readJson)
         addons[addon.storeAddonId!] = {
             releaseChannel: addon.storeReleaseChannel ?? 'stable',
             settings: schema
-                ? collectAddonSettingsValuesFromConfig(applyAddonSettingsValuesToConfig(schema, readAddonSettingsValuesFile(addon.directoryName)))
+                ? collectAddonSettingsValuesFromConfig(
+                      applyAddonSettingsValuesToConfig(schema, readAddonSettingsValuesFile(addon.directoryName, readJson)),
+                  )
                 : {},
         }
     }
@@ -144,12 +154,12 @@ export const applyCloudSnapshot = async (
     return nextBaseline
 }
 
-export const readCloudLocalState = (session: CloudSettingsSession, remote?: CloudSettingsSnapshot): CloudSettingsLocalState => {
+export const readCloudLocalState = (session: CloudSettingsSession, remote?: CloudSettingsSnapshot, background = false): CloudSettingsLocalState => {
     requireSession(session)
     if (remote) requireSnapshot(remote)
     const stored = getState().get('app.cloudSettingsBaseline')
     return {
-        snapshot: captureSnapshot(),
+        snapshot: captureSnapshot(background),
         baseline:
             stored?.userId === session.userId && isRecord(stored.snapshot?.settings) && isRecord(stored.snapshot?.addons)
                 ? { settings: stored.snapshot.settings, addons: normalizeCloudAddons(stored.snapshot.addons) }
@@ -162,4 +172,30 @@ export const readCloudLocalState = (session: CloudSettingsSession, remote?: Clou
 export const assertCloudAddonRestoreAllowed = (session: CloudSettingsSession): void => {
     requireSession(session)
     if (pendingUsers().includes(session.userId)) throw new Error('CLOUD_SETTINGS_DISABLED')
+}
+
+let lastLocalCheck: { session: CloudSettingsSession; revision: number; preferences: string; checkedAt: number; changed: boolean } | undefined
+
+export const hasLocalCloudChanges = (session: CloudSettingsSession): boolean => {
+    requireSession(session)
+    const revision = backgroundAddonWatchRevision()
+    const preferences = stableJson(pickCloudPreferences(getState().get('settings') ?? {}))
+    const previous = lastLocalCheck
+    // Reconcile even with a healthy watcher in case the OS coalesced or missed an external edit.
+    if (
+        previous &&
+        previous.session.token === session.token &&
+        previous.session.userId === session.userId &&
+        previous.revision === revision &&
+        previous.preferences === preferences &&
+        performance.now() - previous.checkedAt < 60_000
+    ) {
+        return previous.changed
+    }
+    const local = readCloudLocalState(session, undefined, true)
+    const changed = !!local.baseline && stableJson(local.snapshot) !== stableJson(local.baseline)
+    const checkedRevision = backgroundAddonWatchRevision()
+    lastLocalCheck =
+        checkedRevision === undefined ? undefined : { session, revision: checkedRevision, preferences, checkedAt: performance.now(), changed }
+    return changed
 }

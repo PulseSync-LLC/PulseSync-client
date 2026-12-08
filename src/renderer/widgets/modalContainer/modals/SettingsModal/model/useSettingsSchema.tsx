@@ -324,15 +324,27 @@ export function useSettingsSchema({
                             {
                                 id: 'obs-widget',
                                 title: t('contextMenu.obsWidget.title'),
-                                meta: t(actions.widgetInstalled ? 'settingsModal.status.installed' : 'settingsModal.status.notInstalled'),
+                                meta: t(
+                                    actions.widgetInstalled === null
+                                        ? 'common.loading'
+                                        : actions.widgetInstalled
+                                          ? 'settingsModal.status.installed'
+                                          : 'settingsModal.status.notInstalled',
+                                ),
                                 items: [
                                     {
                                         id: 'download-obs-widget',
                                         kind: 'action',
                                         label: t('contextMenu.obsWidget.download', {
-                                            status: t(actions.widgetInstalled ? 'contextMenu.status.installed' : 'contextMenu.status.notInstalled'),
+                                            status: t(
+                                                actions.widgetInstalled === null
+                                                    ? 'common.loading'
+                                                    : actions.widgetInstalled
+                                                      ? 'contextMenu.status.installed'
+                                                      : 'contextMenu.status.notInstalled',
+                                            ),
                                         }),
-                                        disabled: actions.widgetInstalled,
+                                        disabled: actions.widgetInstalled !== false,
                                         onClick: actions.downloadObsWidget,
                                     },
                                     {

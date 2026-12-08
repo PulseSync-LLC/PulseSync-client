@@ -13,7 +13,7 @@ import type { HomeSecondaryComponent, HomeSecondaryComponentId } from '@pages/ho
 
 type Props = {
     items: HomeSecondaryComponent[]
-    isObsInstalled: boolean
+    isObsInstalled: boolean | null
     isObsInstalling: boolean
     onInstallObsWidget: () => void
     onOpenObsWidgetFolder: () => void
@@ -79,11 +79,11 @@ export default function HomeSecondaryComponentsSection({
                                         type="button"
                                         className={styles.secondaryActionButton}
                                         onClick={onInstallObsWidget}
-                                        disabled={isObsInstalled || isObsInstalling}
+                                        disabled={isObsInstalled !== false || isObsInstalling}
                                     >
                                         {isObsInstalled
                                             ? t('pages.home.installed')
-                                            : isObsInstalling
+                                            : isObsInstalled === null || isObsInstalling
                                               ? t('common.loading')
                                               : t('layout.installAction')}
                                     </ButtonV2>

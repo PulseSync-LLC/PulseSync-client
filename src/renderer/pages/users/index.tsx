@@ -24,6 +24,9 @@ import type UserInterface from '@entities/user/model/user.interface'
 import type { SortState, UserGridMetrics } from '@pages/users/model/userList'
 
 type UsersTrayState = { search: string; sorting: SortState }
+type UsersQuery = { perPage: number; sorting: SortState; search: string }
+
+const USER_SEARCH_DELAY_MS = 300
 
 function isUsersTrayState(value: unknown): value is UsersTrayState {
     if (!value || typeof value !== 'object') return false
@@ -53,7 +56,6 @@ export default function UsersPage() {
     const [sorting, setSorting] = useState<SortState>(remembered?.state.sorting ?? [{ id: 'level', desc: true }])
     const [search, setSearch] = useState(remembered?.state.search ?? '')
     const canPersistTraySearch = useCanPersistTraySearch(search)
-    const [debouncedSearch, setDebouncedSearch] = useState(search)
     const [indicatorStyle, setIndicatorStyle] = useState({ left: 0, width: 0 })
     const [isHeaderHovered, setIsHeaderHovered] = useState(false)
     const [isInitialShimmerVisible, setIsInitialShimmerVisible] = useState(true)
@@ -66,7 +68,7 @@ export default function UsersPage() {
     const loadMoreRef = useRef<HTMLDivElement>(null)
     const sortRefs = useRef<(HTMLDivElement | null)[]>(Array.from({ length: 4 }, () => null))
     const queryKeyRef = useRef(0)
-    const nextPagePendingRef = useRef(false)
+    const pageRequestPendingRef = useRef(false)
     const endCursorRef = useRef<string | null>(null)
     const legacyPaginationRef = useRef(false)
     const animationsEnabledRef = useRef(false)
@@ -74,7 +76,7 @@ export default function UsersPage() {
     const lastScrollTopRef = useRef(0)
     const shimmerFadeTimeoutRef = useRef<number | null>(null)
     const shimmerFadeRafRef = useRef<number | null>(null)
-    const queryParamsRef = useRef<{ perPage: number; sorting: SortState; search: string }>({
+    const queryParamsRef = useRef<UsersQuery>({
         perPage: 0,
         sorting,
         search: '',
@@ -203,18 +205,15 @@ export default function UsersPage() {
                 }
                 toast.custom('error', t('common.errorTitle'), t('users.fetchError'))
             } finally {
-                if (mode === 'append' && queryKey === queryKeyRef.current) {
-                    nextPagePendingRef.current = false
-                    setIsFetchingMore(false)
-                } else if (queryKey === queryKeyRef.current) {
-                    setLoading(false)
+                if (queryKey === queryKeyRef.current) {
+                    pageRequestPendingRef.current = false
+                    if (mode === 'append') setIsFetchingMore(false)
+                    else setLoading(false)
                 }
             }
         },
         [t],
     )
-
-    const debouncedFetchUsers = useMemo(() => debounce(fetchUsers, 300), [fetchUsers])
 
     const getPT = useCallback(() => Math.round(window.innerHeight * 0.15), [])
     const [pt, setPt] = useState(getPT())
@@ -241,20 +240,6 @@ export default function UsersPage() {
             shimmerFadeRafRef.current = null
         }
     }, [])
-
-    useEffect(() => {
-        return () => {
-            debouncedFetchUsers.cancel()
-            queryKeyRef.current += 1
-        }
-    }, [debouncedFetchUsers])
-
-    useEffect(() => {
-        const handler = setTimeout(() => {
-            setDebouncedSearch(search)
-        }, 500)
-        return () => clearTimeout(handler)
-    }, [search])
 
     useLayoutEffect(() => {
         const syncLayout = () => {
@@ -286,38 +271,42 @@ export default function UsersPage() {
         }
     }, [calculateIndicator, getPT, measureGrid, sorting])
 
-    useEffect(() => {
-        queryParamsRef.current = {
-            perPage,
-            sorting,
-            search: debouncedSearch,
-        }
-    }, [debouncedSearch, perPage, sorting])
-
-    useEffect(() => {
+    useLayoutEffect(() => {
         if (!perPage) return
 
-        const nextQueryKey = queryKeyRef.current + 1
-        queryKeyRef.current = nextQueryKey
-        nextPagePendingRef.current = false
-        animationsEnabledRef.current = false
-        scrollDirectionRef.current = 'down'
-        lastScrollTopRef.current = 0
-        clearInitialShimmerTimers()
-        setIsInitialShimmerVisible(true)
-        setIsInitialShimmerFading(false)
+        const previousQuery = queryParamsRef.current
+        queryParamsRef.current = { perPage, sorting, search }
+        const queryKey = ++queryKeyRef.current
+        pageRequestPendingRef.current = true
 
-        setPage(1)
-        setMaxPages(1)
-        setHasMore(false)
-        endCursorRef.current = null
-        setUsers([])
-        setLoading(true)
-        setIsFetchingMore(false)
-        setHasLoadMoreError(false)
+        const loadFirstPage = () => {
+            animationsEnabledRef.current = false
+            scrollDirectionRef.current = 'down'
+            lastScrollTopRef.current = 0
+            clearInitialShimmerTimers()
+            setIsInitialShimmerVisible(true)
+            setIsInitialShimmerFading(false)
 
-        debouncedFetchUsers(1, perPage, sorting, debouncedSearch, 'replace', nextQueryKey)
-    }, [clearInitialShimmerTimers, sorting, debouncedSearch, debouncedFetchUsers, perPage])
+            setPage(1)
+            setMaxPages(1)
+            setHasMore(false)
+            endCursorRef.current = null
+            setUsers([])
+            setIsFetchingMore(false)
+            setHasLoadMoreError(false)
+
+            void fetchUsers(1, perPage, sorting, search, 'replace', queryKey)
+        }
+
+        const isSearchEdit = previousQuery.perPage === perPage && previousQuery.sorting === sorting && previousQuery.search !== search
+        const timeout = isSearchEdit ? window.setTimeout(loadFirstPage, USER_SEARCH_DELAY_MS) : null
+        if (timeout === null) loadFirstPage()
+
+        return () => {
+            if (timeout !== null) window.clearTimeout(timeout)
+            queryKeyRef.current += 1
+        }
+    }, [clearInitialShimmerTimers, fetchUsers, perPage, search, sorting])
 
     useEffect(() => {
         return () => {
@@ -357,14 +346,14 @@ export default function UsersPage() {
 
     useEffect(() => {
         const container = containerRef.current
-        if (!restoringScroll || !remembered || !container || loading || isFetchingMore || nextPagePendingRef.current) return
+        if (!restoringScroll || !remembered || !container || loading || isFetchingMore || pageRequestPendingRef.current) return
 
         if (!hasMore || hasLoadMoreError || container.scrollHeight - container.clientHeight >= remembered.scrollTop) {
             setRestoringScroll(false)
             return
         }
 
-        nextPagePendingRef.current = true
+        pageRequestPendingRef.current = true
         const { perPage, sorting, search } = queryParamsRef.current
         void fetchUsers(page + 1, perPage, sorting, search, 'append', queryKeyRef.current)
     }, [fetchUsers, hasLoadMoreError, hasMore, isFetchingMore, loading, page, remembered, restoringScroll])
@@ -380,11 +369,11 @@ export default function UsersPage() {
         const observer = new IntersectionObserver(
             entries => {
                 const entry = entries[0]
-                if (!active || queryKey !== queryKeyRef.current || !entry?.isIntersecting || nextPagePendingRef.current) return
+                if (!active || queryKey !== queryKeyRef.current || !entry?.isIntersecting || pageRequestPendingRef.current) return
 
                 active = false
                 observer.disconnect()
-                nextPagePendingRef.current = true
+                pageRequestPendingRef.current = true
                 const currentQuery = queryParamsRef.current
                 void fetchUsers(page + 1, currentQuery.perPage, currentQuery.sorting, currentQuery.search, 'append', queryKey)
             },

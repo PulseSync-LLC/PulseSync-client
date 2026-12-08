@@ -13,7 +13,7 @@ import logger from '../../../shared/logger'
 import { YM_RELEASE_METADATA_URL } from '../../constants/urls'
 import { mainWindow } from '../../createWindow'
 import { beginInstalledModMutation } from '../../mod/integrity'
-import { nativeCopyFile, nativeFileExists, nativePatchMacIntegrity, nativePatchWindowsIntegrity, nativeReadAsarVersion } from '../../nativeModules'
+import { nativeFileExists, nativePatchMacIntegrity, nativePatchWindowsIntegrity, nativeReadAsarVersion } from '../../nativeModules'
 import { asarBackup, musicPath } from '../../startup/runtimeState'
 import { getState } from '../../state'
 import { isLinuxAccessError } from './elevation'
@@ -207,7 +207,7 @@ export async function copyFile(target: string, dest: string): Promise<void> {
                 await handle.close()
             }
         }
-        if (nativeCopyFile(target, dest)) return
+        await fsp.mkdir(path.dirname(dest), { recursive: true })
         await fsp.copyFile(target, dest)
     } catch (error: any) {
         if (isLinuxAccessError(error)) {

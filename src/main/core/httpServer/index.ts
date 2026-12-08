@@ -26,6 +26,7 @@ import { registerServerIpcEvents } from './events/registerServerIpcEvents'
 import { registerSocketClientEvents } from './events/registerSocketClientEvents'
 import { createHttpRequestHandler } from './httpRequestHandler'
 import { registerModSocketIntegrity } from './modIntegrity'
+import { sendPlayerEvent } from './playerSubscriptions'
 
 import type { Track } from '@entities/track/model/track.interface'
 import type { Socket } from 'socket.io'
@@ -313,18 +314,16 @@ registerServerIpcEvents({
 })
 
 const updateData = (newData: any) => {
+    const previousStatus = realtime.playbackStatus
     realtime.updateTrack(newData)
-    if (newData.type === 'refresh') {
-        return mainWindow.webContents.send(RendererEvents.TRACK_INFO, {
-            type: 'refresh',
-        })
-    }
-    data = newData
-    mainWindow.webContents.send(RendererEvents.TRACK_INFO, data)
+    if (newData.type !== 'refresh') data = newData
+    sendPlayerEvent(RendererEvents.TRACK_INFO, newData.type === 'refresh' ? { type: 'refresh' } : newData)
+    if (previousStatus !== realtime.playbackStatus) sendPlayerEvent(RendererEvents.PLAYBACK_STATUS, realtime.playbackStatus)
 }
 
 export const setAddon = addonService.setAddon
 export const sendAddon = addonService.sendAddon
+export const refreshAddons = addonService.refreshAddons
 export const sendExtensions = addonService.sendExtensions
 export const sendAddonSettings = addonService.sendAddonSettings
 export const sendAllAddonSettings = addonService.sendAllAddonSettings

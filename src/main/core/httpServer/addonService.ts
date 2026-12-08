@@ -521,8 +521,8 @@ export const createAddonService = ({ state, logger, getIo, getAuthorized, getSel
         socket.emit('ALLOWED_URLS', { allowedUrls })
     }
 
-    const emitWebHostAddonsSnapshot = (socket: Socket, snapshot: WebHostAddonsSnapshot): void => {
-        sendAllAddonSettings({ targetSocket: socket })
+    const emitWebHostAddonsSnapshot = (socket: Socket, snapshot: WebHostAddonsSnapshot, settings = readAllAddonSettings()): void => {
+        socket.emit('ADDON_SETTINGS_SNAPSHOT', { settings })
         socket.emit(MainEvents.WEBHOST_ADDONS_SNAPSHOT, snapshot)
     }
 
@@ -532,16 +532,12 @@ export const createAddonService = ({ state, logger, getIo, getAuthorized, getSel
     const supportsWebHostAddons = (socket: Socket, protocolVersion?: number): boolean =>
         getWebHostAddonProtocolVersion(socket, protocolVersion) >= WEB_HOST_ADDON_PROTOCOL_VERSION
 
-    const setAddon = async (_theme: string) => {
-        const selection = selectedStateKey()
-        const recipients = getMusicRecipients()
-        if (!recipients.length) return
-
+    const readThemeForSelection = async (): Promise<ThemePayload | null> => {
         const themesPath = getAddonsRoot()
         const selected = getSelectedThemeDirectory()
         const themePath = path.join(themesPath, selected)
         const metadataPath = path.join(themePath, 'metadata.json')
-        if (!fs.existsSync(metadataPath)) return
+        if (!fs.existsSync(metadataPath)) return null
 
         const metadata = JSON.parse(fs.readFileSync(metadataPath, 'utf8'))
         const cssPath = path.join(themePath, metadata.css || '')
@@ -552,83 +548,78 @@ export const createAddonService = ({ state, logger, getIo, getAuthorized, getSel
 
         const themeData = { name: metadata.name || selected, css: css || '{}', script: js || '' }
         if ((!metadata.type || (metadata.type !== 'theme' && metadata.type !== 'script')) && metadata.name !== 'Default') {
-            return
+            return null
         }
-
-        const allowedUrls = getAllAllowedUrls()
-        const readWebHostAddonsSnapshot = createWebHostSnapshotReader(allowedUrls)
-        const defaultTheme = await readThemePayload(true)
-        for (const sock of recipients) {
-            const protocolVersion = getWebHostAddonProtocolVersion(sock)
-            const webHost = await readWebHostAddonsSnapshot(protocolVersion)
-            if (selectedStateKey() !== selection) return
-            if (!getMusicRecipients(sock).length || !sock.connected) continue
-            if (webHost.handlesTheme) {
-                if (defaultTheme) sock.emit('THEME', { theme: defaultTheme })
-                emitWebHostAddonsSnapshot(sock, webHost.snapshot)
-            } else {
-                sock.emit('THEME', { theme: themeData, allowedUrls })
-                if (protocolVersion >= WEB_HOST_THEME_PROTOCOL_VERSION) emitWebHostAddonsSnapshot(sock, webHost.snapshot)
-            }
-            sock.emit('ALLOWED_URLS', { allowedUrls })
-        }
+        return themeData
     }
 
-    const sendAddon = async (withJs: boolean, themeDef?: boolean) => {
-        const selection = selectedStateKey()
-        const recipients = getMusicRecipients()
-        if (!recipients.length) return
-        const themeData = await readThemePayload(Boolean(themeDef))
-        if (!themeData) return
-        const allowedUrls = getAllAllowedUrls()
-        const readWebHostAddonsSnapshot = createWebHostSnapshotReader(allowedUrls)
-        const defaultTheme = await readThemePayload(true)
-
-        for (const sock of recipients) {
-            const protocolVersion = getWebHostAddonProtocolVersion(sock)
-            const webHost = await readWebHostAddonsSnapshot(protocolVersion)
-            if (selectedStateKey() !== selection) return
-            if (!getMusicRecipients(sock).length || !sock.connected) continue
-            if (!themeDef && webHost.handlesTheme) {
-                if (defaultTheme) sock.emit('THEME', { theme: defaultTheme })
-                emitWebHostAddonsSnapshot(sock, webHost.snapshot)
-            } else if (withJs) {
-                sock.emit('THEME', { theme: themeData })
-            } else {
-                sock.emit('UPDATE_CSS', {
-                    theme: { css: themeData.css, name: themeData.name },
-                })
-            }
-            if (!webHost.handlesTheme && protocolVersion >= WEB_HOST_THEME_PROTOCOL_VERSION) {
-                emitWebHostAddonsSnapshot(sock, webHost.snapshot)
-            }
-            sock.emit('ALLOWED_URLS', { allowedUrls })
-        }
-    }
-
-    const sendExtensions = async (): Promise<number> => {
+    const sendAddonAssets = async ({
+        theme,
+        extensions = false,
+        withJs = true,
+        useDefault = false,
+    }: {
+        theme?: 'files' | 'selection'
+        extensions?: boolean
+        withJs?: boolean
+        useDefault?: boolean
+    }): Promise<number> => {
         const selection = selectedStateKey()
         const sockets = getMusicRecipients()
-        if (!sockets.length) return 0
-        const found = await readExtensionPayloads()
+        const forceSettings = theme === 'selection' && extensions
+        if (!sockets.length) {
+            if (forceSettings) readAllAddonSettings(true)
+            return 0
+        }
+        const themeData = theme === 'selection' ? await readThemeForSelection() : theme === 'files' ? await readThemePayload(useDefault) : null
+        if (!themeData && !extensions) return 0
+        const defaultTheme = themeData ? await readThemePayload(true) : null
+        const found = extensions ? await readExtensionPayloads() : undefined
         const allowedUrls = getAllAllowedUrls()
         const readWebHostAddonsSnapshot = createWebHostSnapshotReader(allowedUrls)
+        const minVersion = extensions ? WEB_HOST_ADDON_PROTOCOL_VERSION : WEB_HOST_THEME_PROTOCOL_VERSION
+        let settings: ReturnType<typeof readAllAddonSettings> | undefined
         let recipients = 0
+        const sendWebHost = (socket: Socket, snapshot: WebHostAddonsSnapshot) => {
+            settings ??= readAllAddonSettings(forceSettings)
+            emitWebHostAddonsSnapshot(socket, snapshot, settings)
+            recipients++
+        }
 
         for (const sock of sockets) {
-            const webHost = supportsWebHostAddons(sock) ? await readWebHostAddonsSnapshot(getWebHostAddonProtocolVersion(sock)) : undefined
+            const version = getWebHostAddonProtocolVersion(sock)
+            const webHost = version >= minVersion ? await readWebHostAddonsSnapshot(version) : undefined
             if (selectedStateKey() !== selection) return recipients
             if (!getMusicRecipients(sock).length || !sock.connected) continue
-            sock.emit(MainEvents.REFRESH_EXTENSIONS, { addons: found })
-            if (webHost) {
-                recipients += 1
-                emitWebHostAddonsSnapshot(sock, webHost.snapshot)
+            const webHostWithTheme = themeData && version >= WEB_HOST_THEME_PROTOCOL_VERSION && webHost && (!useDefault || !webHost.handlesTheme)
+            if (themeData) {
+                if (!useDefault && webHost?.handlesTheme) {
+                    if (defaultTheme) sock.emit('THEME', { theme: defaultTheme })
+                } else if (theme === 'selection') {
+                    sock.emit('THEME', { theme: themeData, allowedUrls })
+                } else if (withJs) {
+                    sock.emit('THEME', { theme: themeData })
+                } else {
+                    sock.emit('UPDATE_CSS', { theme: { css: themeData.css, name: themeData.name } })
+                }
+                if (webHostWithTheme) sendWebHost(sock, webHost.snapshot)
+                sock.emit('ALLOWED_URLS', { allowedUrls })
             }
-            sock.emit('ALLOWED_URLS', { allowedUrls })
+            if (found) {
+                sock.emit(MainEvents.REFRESH_EXTENSIONS, { addons: found })
+                if (webHost && !webHostWithTheme) sendWebHost(sock, webHost.snapshot)
+                if (!themeData) sock.emit('ALLOWED_URLS', { allowedUrls })
+                if (forceSettings && !webHost) {
+                    settings ??= readAllAddonSettings(true)
+                    sock.emit('ADDON_SETTINGS_SNAPSHOT', { settings })
+                }
+            }
         }
 
         return recipients
     }
+
+    const sendExtensions = () => sendAddonAssets({ extensions: true })
 
     const reloadDevelopmentAddon = async (directoryName: string): Promise<{ enabled: true; recipients: number }> => {
         if (!directoryName || directoryName === '.' || directoryName === '..' || path.basename(directoryName) !== directoryName) {
@@ -700,13 +691,7 @@ export const createAddonService = ({ state, logger, getIo, getAuthorized, getSel
         }
     }
 
-    const sendAllAddonSettings = ({
-        targetSocket,
-        force = false,
-    }: {
-        targetSocket?: Socket
-        force?: boolean
-    } = {}): void => {
+    const readAllAddonSettings = (force = false) => {
         const snapshot = getEnabledAddonNames().reduce(
             (acc, addonName) => {
                 const identity = resolveAddonIdentity(addonName)
@@ -727,11 +712,12 @@ export const createAddonService = ({ state, logger, getIo, getAuthorized, getSel
             lastAddonSettings.set(addonName, JSON.stringify(settings))
         })
 
-        for (const sock of getMusicRecipients(targetSocket)) {
-            sock.emit('ADDON_SETTINGS_SNAPSHOT', {
-                settings: snapshot,
-            })
-        }
+        return snapshot
+    }
+
+    const sendAllAddonSettings = ({ targetSocket, force = false }: { targetSocket?: Socket; force?: boolean } = {}): void => {
+        const settings = readAllAddonSettings(force)
+        for (const sock of getMusicRecipients(targetSocket)) sock.emit('ADDON_SETTINGS_SNAPSHOT', { settings })
     }
 
     const sendDataToMusic = async ({
@@ -842,8 +828,13 @@ export const createAddonService = ({ state, logger, getIo, getAuthorized, getSel
             if (sha256(bytes) !== expectedHash) return throwModuleError('aborted')
             return bytes.toString('base64')
         },
-        setAddon: (theme: string) => enqueueSync(() => setAddon(theme)),
-        sendAddon: (withJs: boolean, themeDef?: boolean) => enqueueSync(() => sendAddon(withJs, themeDef)),
+        setAddon: async (_theme: string) => {
+            await enqueueSync(() => sendAddonAssets({ theme: 'selection' }))
+        },
+        sendAddon: async (withJs: boolean, themeDef?: boolean) => {
+            await enqueueSync(() => sendAddonAssets({ theme: 'files', withJs, useDefault: themeDef }))
+        },
+        refreshAddons: (theme: 'files' | 'selection') => enqueueSync(() => sendAddonAssets({ theme, extensions: true })),
         sendExtensions: () => enqueueSync(sendExtensions),
         reloadDevelopmentAddon,
         sendAddonSettings,

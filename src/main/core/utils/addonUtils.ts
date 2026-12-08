@@ -31,7 +31,10 @@ const defaultAddon: Partial<Addon> = {
 }
 
 const defaultCssContent = `{}`
-let loadAddonsInFlight: Promise<Addon[]> | null = null
+type AddonInventory = { addons: Addon[]; resolveStoredAddonKey(value: unknown): string }
+type AddonSelection = { theme: string; scripts: string[] }
+let inventoryInFlight: Promise<AddonInventory> | null = null
+let listInFlight: Promise<Addon[]> | null = null
 
 const normalizeRelationValues = (value: unknown): string[] => {
     if (!Array.isArray(value)) return []
@@ -88,7 +91,7 @@ export function createDefaultAddonIfNotExists(themesFolderPath: string) {
     }
 }
 
-async function loadAddonsInternal(): Promise<Addon[]> {
+async function readAddonInventory(): Promise<AddonInventory> {
     const addonsFolderPath = getAddonsRoot()
 
     createDefaultAddonIfNotExists(addonsFolderPath)
@@ -110,7 +113,14 @@ async function loadAddonsInternal(): Promise<Addon[]> {
         }
     }
     folders.sort((left, right) => left.localeCompare(right))
-    const availableAddons: Addon[] = []
+    const discoveredAddons: Array<{
+        addon: Addon
+        aliases: string[]
+        metadataPath: string
+        metadataStats: fs.Stats
+        folderSize: number
+        refreshMetadataStats: boolean
+    }> = []
     const aliasMap = new Map<string, string>()
 
     const setAlias = (alias: string | undefined, target: string) => {
@@ -130,28 +140,8 @@ async function loadAddonsInternal(): Promise<Addon[]> {
         if (fs.existsSync(metadataFilePath)) {
             try {
                 const data = await fs.promises.readFile(metadataFilePath, 'utf-8')
-                const stats = await fs.promises.stat(metadataFilePath)
+                const metadataStats = await fs.promises.stat(metadataFilePath)
                 const folderSize = await getFolderSize(addonFolderPath)
-                const modificationDate = new Date(stats.mtime)
-                const now = new Date()
-
-                const diffTime = Math.abs(now.getTime() - modificationDate.getTime())
-                let diffString: string
-                const diffSeconds = Math.floor(diffTime / 1000)
-                const diffMinutes = Math.floor(diffSeconds / 60)
-                const diffHours = Math.floor(diffMinutes / 60)
-                const diffDays = Math.floor(diffHours / 24)
-
-                if (diffSeconds < 60) {
-                    diffString = `${diffSeconds} sec ago`
-                } else if (diffMinutes < 60) {
-                    diffString = `${diffMinutes} min ago`
-                } else if (diffHours < 24) {
-                    diffString = `${diffHours} hours ago`
-                } else {
-                    diffString = `${diffDays} days ago`
-                }
-
                 const versionRegex = /^\d+(\.\d+){0,2}$/
                 const metadata = JSON.parse(data) as Addon
                 const previousAliases = [
@@ -239,10 +229,7 @@ async function loadAddonsInternal(): Promise<Addon[]> {
                     })
                 }
 
-                metadata.lastModified = diffString
-                metadata.lastModifiedAt = modificationDate.getTime()
                 metadata.path = addonFolderPath
-                metadata.size = formatSizeUnits(folderSize)
                 metadata.directoryName = currentFolder
                 metadata.dependencies = normalizeRelationValues(metadata.dependencies)
                 metadata.conflictsWith = normalizeRelationValues(metadata.conflictsWith)
@@ -259,11 +246,14 @@ async function loadAddonsInternal(): Promise<Addon[]> {
                     metadata.rootFiles = []
                 }
 
-                previousAliases.forEach(alias => setAlias(alias, currentFolder))
-                setAlias(currentFolder, currentFolder)
-                setAlias(metadata.id, currentFolder)
-
-                availableAddons.push(metadata)
+                discoveredAddons.push({
+                    addon: metadata,
+                    aliases: [...previousAliases, currentFolder, metadata.id],
+                    metadataPath: metadataFilePath,
+                    metadataStats,
+                    folderSize,
+                    refreshMetadataStats: metadataChanged || resolvedInstallSource === 'store',
+                })
             } catch (err) {
                 logger.main.error(`Addons: error reading or parsing metadata.json in theme ${folder}:`, err)
             }
@@ -307,14 +297,31 @@ async function loadAddonsInternal(): Promise<Addon[]> {
         }
     }
 
+    const discovered = discoveredAddons.map(({ addon }) => addon)
     await Promise.all([
-        recoverStoreAddonIdentities(availableAddons),
-        ...availableAddons
+        recoverStoreAddonIdentities(discovered),
+        ...discovered
             .filter(addon => addon.runtime === 'isolated')
             .map(async addon => {
                 addon.id = await recoverWebHostStoreAddonIdentity(addon.path, addon)
             }),
     ])
+
+    const availableAddons: Addon[] = []
+    for (const { addon, aliases, metadataPath, metadataStats, folderSize, refreshMetadataStats } of discoveredAddons) {
+        let currentMetadata = metadataStats
+        try {
+            if (refreshMetadataStats) currentMetadata = await fs.promises.stat(metadataPath)
+        } catch (error) {
+            logger.main.error(`Addons: error stating metadata for ${addon.directoryName}:`, error)
+            continue
+        }
+        addon.size = formatSizeUnits(folderSize + currentMetadata.size - metadataStats.size)
+        addon.lastModifiedAt = currentMetadata.mtime.getTime()
+        addon.lastModified = formatAddonModifiedTime(addon.lastModifiedAt)
+        aliases.forEach(alias => setAlias(alias, addon.directoryName))
+        availableAddons.push(addon)
+    }
     availableAddons.forEach(addon => setAlias(addon.id, addon.directoryName))
 
     const dedupedByCanonicalId = new Map<string, Addon>()
@@ -383,31 +390,30 @@ async function loadAddonsInternal(): Promise<Addon[]> {
         }
     }
 
-    let selectedTheme = resolveStoredAddonKey(State.get('addons.theme') ?? 'Default') || 'Default'
-    let selectedScripts: string[] | string = State.get('addons.scripts') ?? []
+    return { addons: finalAddons, resolveStoredAddonKey }
+}
 
-    const themeAddonExists = finalAddons.some(addon => addon.type === 'theme' && addon.directoryName === selectedTheme)
-    if (!themeAddonExists) {
-        selectedTheme = 'Default'
-        State.set('addons.theme', selectedTheme)
-    }
+function formatAddonModifiedTime(mtimeMs: number): string {
+    const seconds = Math.floor(Math.abs(Date.now() - mtimeMs) / 1000)
+    if (seconds < 60) return `${seconds} sec ago`
+    const minutes = Math.floor(seconds / 60)
+    if (minutes < 60) return `${minutes} min ago`
+    const hours = Math.floor(minutes / 60)
+    if (hours < 24) return `${hours} hours ago`
+    return `${Math.floor(hours / 24)} days ago`
+}
 
-    if (typeof selectedScripts === 'string') {
-        selectedScripts = selectedScripts
-            .split(',')
-            .map(item => resolveStoredAddonKey(item))
-            .filter(Boolean)
-    } else if (Array.isArray(selectedScripts)) {
-        selectedScripts = selectedScripts.map(item => resolveStoredAddonKey(item)).filter(Boolean)
-    } else {
-        selectedScripts = []
-    }
+function normalizeAddonSelection({ addons, resolveStoredAddonKey }: AddonInventory, theme: unknown, scripts: unknown): AddonSelection {
+    let selectedTheme = resolveStoredAddonKey(theme) || 'Default'
+    if (!addons.some(addon => addon.type === 'theme' && addon.directoryName === selectedTheme)) selectedTheme = 'Default'
 
-    selectedScripts = finalAddons
-        .filter(addon => addon.type !== 'theme' && selectedScripts.includes(addon.directoryName!))
-        .map(addon => addon.directoryName!)
+    const scriptKeys = typeof scripts === 'string' ? scripts.split(',') : Array.isArray(scripts) ? scripts : []
+    const resolvedScriptKeys = new Set(scriptKeys.map(resolveStoredAddonKey).filter(Boolean))
+    const selectedScripts = addons
+        .filter(addon => addon.type !== 'theme' && resolvedScriptKeys.has(addon.directoryName))
+        .map(addon => addon.directoryName)
 
-    const addonByDirectory = new Map(finalAddons.map(addon => [addon.directoryName, addon]))
+    const addonByDirectory = new Map(addons.map(addon => [addon.directoryName, addon]))
     const enabledScriptsSet = new Set<string>(selectedScripts)
 
     const getRelationDirectory = (value: unknown): string => {
@@ -535,35 +541,59 @@ async function loadAddonsInternal(): Promise<Addon[]> {
         }
     }
 
-    selectedScripts = Array.from(enabledScriptsSet)
-    State.set('addons.theme', selectedTheme)
-    State.set('addons.scripts', selectedScripts)
-
-    finalAddons.forEach(addon => {
-        addon.enabled = false
-
-        if (addon.type === 'theme' && addon.directoryName === selectedTheme) {
-            addon.enabled = true
-        } else if (addon.type !== 'theme' && enabledScriptsSet.has(addon.directoryName!)) {
-            addon.enabled = true
-        }
-    })
-
-    return finalAddons
+    return { theme: selectedTheme, scripts: [...enabledScriptsSet] }
 }
 
-export async function loadAddons(): Promise<Addon[]> {
-    if (loadAddonsInFlight) {
-        return loadAddonsInFlight
+function loadAddonInventory(): Promise<AddonInventory> {
+    inventoryInFlight ??= readAddonInventory().finally(() => {
+        inventoryInFlight = null
+    })
+    return inventoryInFlight
+}
+
+const readAddonSelection = (inventory: AddonInventory): AddonSelection =>
+    normalizeAddonSelection(inventory, State.get('addons.theme'), State.get('addons.scripts'))
+
+function saveAddonSelection({ theme, scripts }: AddonSelection): void {
+    State.set('addons.theme', theme)
+    State.set('addons.scripts', scripts)
+}
+
+function listAddonsWithSelection({ addons }: AddonInventory, { theme, scripts }: AddonSelection): Addon[] {
+    const enabledScripts = new Set(scripts)
+    return addons.map(addon => ({
+        ...addon,
+        enabled: addon.type === 'theme' ? addon.directoryName === theme : enabledScripts.has(addon.directoryName),
+    }))
+}
+
+export function loadAddons(): Promise<Addon[]> {
+    listInFlight ??= loadAddonInventory()
+        .then(inventory => {
+            const selection = readAddonSelection(inventory)
+            saveAddonSelection(selection)
+            return listAddonsWithSelection(inventory, selection)
+        })
+        .finally(() => {
+            listInFlight = null
+        })
+    return listInFlight
+}
+
+export async function setInstalledAddonEnabled(directoryName: string, enabled: boolean): Promise<(AddonSelection & { addons: Addon[] }) | undefined> {
+    const inventory = await loadAddonInventory()
+    const current = readAddonSelection(inventory)
+    const addon = inventory.addons.find(item => item.directoryName === directoryName)
+    if (!addon) {
+        saveAddonSelection(current)
+        return
     }
 
-    loadAddonsInFlight = (async () => {
-        try {
-            return await loadAddonsInternal()
-        } finally {
-            loadAddonsInFlight = null
-        }
-    })()
+    if (addon.type === 'theme') current.theme = enabled ? directoryName : 'Default'
+    else if (enabled) current.scripts.push(directoryName)
+    else current.scripts = current.scripts.filter(script => script !== directoryName)
 
-    return loadAddonsInFlight
+    const selection = normalizeAddonSelection(inventory, current.theme, current.scripts)
+    saveAddonSelection(selection)
+    return { addons: listAddonsWithSelection(inventory, selection), ...selection }
 }

@@ -1,6 +1,7 @@
 import { ipcMain } from 'electron'
 
 import MainEvents from '../../../../common/types/mainEvents'
+import { setPlayerSubscriptions } from '../playerSubscriptions'
 
 interface StateLike {
     get: (key: string) => any
@@ -61,6 +62,7 @@ export const registerServerIpcEvents = ({
         sendPremiumUserToClients(args)
     })
 
+    ipcMain.on(MainEvents.PLAYER_SUBSCRIPTIONS, setPlayerSubscriptions)
     ipcMain.on(MainEvents.GET_TRACK_INFO, () => {
         const recipients = getCurrentTrack()
         if (recipients > 0) {

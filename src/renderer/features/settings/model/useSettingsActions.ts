@@ -89,6 +89,7 @@ export function useSettingsActions(enabled: boolean) {
     }
 
     const downloadObsWidget = () => {
+        if (widgetInstalled !== false) return
         const handleProgress = ({ progress }: { progress: number }) => {
             if (widgetDownloadToastIdRef.current) {
                 toast.update(widgetDownloadToastIdRef.current, {

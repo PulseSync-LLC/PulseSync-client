@@ -383,7 +383,7 @@ export default function HomePage() {
     )
 
     const installObsWidget = useCallback(() => {
-        if (widgetInstalled || isObsInstalling) return
+        if (widgetInstalled !== false || isObsInstalling) return
 
         let unsubscribeProgress = () => {}
         let unsubscribeSuccess = () => {}

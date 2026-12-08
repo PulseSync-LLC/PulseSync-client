@@ -9,7 +9,14 @@ import { compareVersions } from '@common/compareVersions'
 import logger from '../shared/logger'
 import { getAuthToken, isCurrentAuthToken } from './auth/session'
 import { showBackgroundNotification, translateRenderer } from './backgroundNotifications'
-import { applyCloudSnapshot, readCloudLocalState, rememberCloudBaseline, setCloudPendingDelete } from './cloudSettings'
+import {
+    applyCloudSnapshot,
+    hasLocalCloudChanges,
+    readCloudLocalState,
+    readCloudPendingDelete,
+    rememberCloudBaseline,
+    setCloudPendingDelete,
+} from './cloudSettings'
 import { installStoreAddon } from './events/addonPackageEvents'
 import mainHttpClient from './http/client'
 import { realtime } from './realtime'
@@ -18,6 +25,7 @@ import { getAddonsRoot } from './utils/addonPaths'
 import { listAddonMetadata } from './utils/addonRegistry'
 import { classifyAddonRuntime } from './utils/addonRuntime'
 import { isYandexMusicRunning } from './utils/appUtils'
+import { clearBackgroundAddonFiles } from './utils/backgroundAddonFiles'
 
 import type { BackgroundCloudState, BackgroundEvent } from '@common/background'
 import type { CloudSettingsState, CloudSettingsStatus } from '@common/cloudSettings'
@@ -83,6 +91,8 @@ class BackgroundTasks {
             },
             addons: { installStore: this.install },
         },
+        readCloudPendingDelete,
+        hasLocalCloudChanges,
         getCloudSettings: async (token, userId) => {
             const data = await graphql<{ getMeWeb: { id: string } | null; getCloudSettings: CloudSettingsState }>(token, GET_CLOUD_SETTINGS)
             if (data.getMeWeb?.id !== userId || !data.getCloudSettings) throw new Error('CLOUD_SETTINGS_SESSION_CHANGED')
@@ -135,6 +145,7 @@ class BackgroundTasks {
 
     setUser(userId: string): void {
         if (this.userId !== userId) {
+            clearBackgroundAddonFiles()
             this.addonCheckAt = 0
             this.cloudState = null
             this.userGeneration++

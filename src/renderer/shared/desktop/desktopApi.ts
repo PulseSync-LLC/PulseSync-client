@@ -124,6 +124,9 @@ export const desktopApi = {
         selectLinuxAsarPath: (defaultPath?: string) => requireDesktopApi().music.selectLinuxAsarPath(defaultPath),
         refreshModInfo: () => requireDesktopApi().music.refreshModInfo(),
         requestTrackInfo: () => requireDesktopApi().music.requestTrackInfo(),
+        get onPlaybackStatus() {
+            return requireDesktopApi().music.onPlaybackStatus
+        },
         deleteYandexMusicApp: () => requireDesktopApi().music.deleteYandexMusicApp(),
         onClientReady: (listener: () => void) => requireDesktopApi().music.onClientReady(listener),
         onYandexMusicUpdateRequired: (listener: () => void) => requireDesktopApi().music.onYandexMusicUpdateRequired(listener),
@@ -133,6 +136,10 @@ export const desktopApi = {
         onTrackPlayedEnough: (listener: (payload: unknown) => void) => requireDesktopApi().music.onTrackPlayedEnough(listener),
     },
     mods: {
+        getInstalledState: async () => {
+            const api = requireDesktopApi()
+            return api.mods.getInstalledState ? api.mods.getInstalledState() : (await api.settings.getSnapshot()).mod
+        },
         getReleases: () => requireDesktopApi().mods.getReleases(),
         getSources: () => requireDesktopApi().mods.getSources(),
         selectSource: (selection: Parameters<PulseSyncDesktopApi['mods']['selectSource']>[0]) => requireDesktopApi().mods.selectSource(selection),

@@ -16,11 +16,13 @@ export default function PlayerProvider({ children }: PlayerProps) {
     const { user, socketConnected, emitGateway, addons } = useContext(UserContext)
     const { isExperimentEnabled, loading: experimentsLoading } = useExperiments()
     const [track, setTrack] = useState<Track>(trackInitials)
+    const [playbackStatus, setPlaybackStatus] = useState(trackInitials.status)
     const lastSentTrack = useRef({ title: null as string | null, status: null as string | null, progressPlayed: null as number | null })
     const lastSentAddonMetrics = useRef('')
     const lastSendAt = useRef(0)
     const trackInfoRequestedForUserRef = useRef<string | null>(null)
     const backgroundOwned = !!desktopApi.background
+    const statusOnly = backgroundOwned && typeof desktopApi.music.onPlaybackStatus === 'function'
     const trackSendingEnabled = !experimentsLoading && isExperimentEnabled(CLIENT_EXPERIMENTS.ClientTrackSending, false)
     const metricsSendingEnabled = !experimentsLoading && isExperimentEnabled(CLIENT_EXPERIMENTS.ClientMetricsSending, false)
 
@@ -44,24 +46,29 @@ export default function PlayerProvider({ children }: PlayerProps) {
     }, [])
 
     useEffect(() => {
-        if (user.id === '-1') return
+        if (user.id !== '-1' && statusOnly) return desktopApi.music.onPlaybackStatus?.(setPlaybackStatus)
+    }, [user.id, statusOnly])
 
+    useEffect(() => {
+        if (user.id === '-1' || statusOnly) return
         const unsubscribeTrackPlayedEnough = desktopApi.music.onTrackPlayedEnough(handleSendTrackPlayedEnough)
         const unsubscribeTrackInfo = desktopApi.music.onTrackInfo(handleTrackInfo)
-        if (trackInfoRequestedForUserRef.current !== user.id) {
-            trackInfoRequestedForUserRef.current = user.id
-            desktopApi.music.requestTrackInfo()
-        }
 
         return () => {
             unsubscribeTrackPlayedEnough()
             unsubscribeTrackInfo()
         }
-    }, [user.id, handleSendTrackPlayedEnough, handleTrackInfo])
+    }, [user.id, statusOnly, handleSendTrackPlayedEnough, handleTrackInfo])
 
     useEffect(() => {
-        if (user.id !== '-1') return
-        setTrack(trackInitials)
+        if (user.id === '-1') {
+            trackInfoRequestedForUserRef.current = null
+            setPlaybackStatus(trackInitials.status)
+            setTrack(trackInitials)
+        } else if (trackInfoRequestedForUserRef.current !== user.id) {
+            trackInfoRequestedForUserRef.current = user.id
+            desktopApi.music.requestTrackInfo()
+        }
     }, [user.id])
 
     useEffect(() => {
@@ -110,14 +117,5 @@ export default function PlayerProvider({ children }: PlayerProps) {
         }
     }, [addons, backgroundOwned, emitGateway, metricsSendingEnabled, socketConnected])
 
-    return (
-        <PlayerContext.Provider
-            value={{
-                currentTrack: track,
-                setTrack,
-            }}
-        >
-            {children}
-        </PlayerContext.Provider>
-    )
+    return <PlayerContext.Provider value={statusOnly ? playbackStatus : track.status}>{children}</PlayerContext.Provider>
 }

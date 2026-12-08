@@ -12,7 +12,6 @@ import { useModalContext } from '@app/providers/modal'
 import Header from '@widgets/layout/header'
 import { useLayoutInstallers } from '@widgets/layout/model/useLayoutInstallers'
 import ModUpdateBanner from '@widgets/layout/ui/ModUpdateBanner'
-import Preloader from '@widgets/preloader'
 import userContext from '@entities/user/model/context'
 import { desktopApi } from '@shared/desktop/desktopApi'
 import { staticAsset } from '@shared/lib/staticAssets'
@@ -32,7 +31,7 @@ interface LayoutProps {
 }
 
 const Layout: React.FC<LayoutProps> = ({ title, titleDetail, children, goBack }) => {
-    const { app, setApp, updateAvailable, modInfo, modInfoFetched, musicInstalled, setMusicInstalled, setMusicVersion, isAutonomousMode } =
+    const { app, setApp, updateAvailable, modInfo, musicInstalled, setMusicInstalled, setMusicVersion, isAutonomousMode, loading } =
         useContext(userContext)
     const { t } = useTranslation()
     const { Modals, openModal } = useModalContext()
@@ -56,6 +55,7 @@ const Layout: React.FC<LayoutProps> = ({ title, titleDetail, children, goBack })
     const listening = useListening()
     const storePageEnabled = !experimentsLoading && isExperimentEnabled(CLIENT_EXPERIMENTS.ClientExtensionStoreAccess, false)
     const usersPageEnabled = !experimentsLoading && isExperimentEnabled(CLIENT_EXPERIMENTS.ClientUsersPageAccess, false)
+    const showAuthRequired = !loading && isAutonomousMode
     const openAuthRequiredModal = useCallback(
         (event: React.MouseEvent<HTMLAnchorElement>) => {
             event.preventDefault()
@@ -76,10 +76,6 @@ const Layout: React.FC<LayoutProps> = ({ title, titleDetail, children, goBack })
         [Modals.SETTINGS, openModal],
     )
 
-    if (!modInfoFetched) {
-        return <Preloader />
-    }
-
     const showDevFrame = app.info.devmark && app.settings.showDevFrame
 
     return (
@@ -97,9 +93,9 @@ const Layout: React.FC<LayoutProps> = ({ title, titleDetail, children, goBack })
                             </NavButtonPulse>
                             <NavButtonPulse
                                 to="/extensions"
-                                text={t('layout.nav.addonsBeta').concat(isAutonomousMode ? `\n${t('layout.nav.unavailableInAutonomous')}` : '')}
-                                disabled={!musicInstalled}
-                                onClick={isAutonomousMode ? openAuthRequiredModal : undefined}
+                                text={t('layout.nav.addonsBeta').concat(showAuthRequired ? `\n${t('layout.nav.unavailableInAutonomous')}` : '')}
+                                disabled={loading || !musicInstalled}
+                                onClick={showAuthRequired ? openAuthRequiredModal : undefined}
                             >
                                 <img src={staticAsset('assets/icons/ui/extensions.svg')} alt="" aria-hidden="true" />
                             </NavButtonPulse>
@@ -110,17 +106,17 @@ const Layout: React.FC<LayoutProps> = ({ title, titleDetail, children, goBack })
                             )}
                             <NavButtonPulse
                                 to="/users"
-                                text={t('layout.nav.users').concat(isAutonomousMode ? `\n${t('layout.nav.unavailableInAutonomous')}` : '')}
-                                disabled={!musicInstalled || (!isAutonomousMode && !usersPageEnabled)}
-                                onClick={isAutonomousMode ? openAuthRequiredModal : undefined}
+                                text={t('layout.nav.users').concat(showAuthRequired ? `\n${t('layout.nav.unavailableInAutonomous')}` : '')}
+                                disabled={loading || !musicInstalled || (!isAutonomousMode && !usersPageEnabled)}
+                                onClick={showAuthRequired ? openAuthRequiredModal : undefined}
                             >
                                 <img src={staticAsset('assets/icons/ui/users.svg')} alt="" aria-hidden="true" />
                             </NavButtonPulse>
                             <NavButtonPulse
                                 to="/store"
-                                text={t('layout.nav.extensionsStore').concat(isAutonomousMode ? `\n${t('layout.nav.unavailableInAutonomous')}` : '')}
-                                disabled={!musicInstalled || (!isAutonomousMode && !storePageEnabled)}
-                                onClick={isAutonomousMode ? openAuthRequiredModal : undefined}
+                                text={t('layout.nav.extensionsStore').concat(showAuthRequired ? `\n${t('layout.nav.unavailableInAutonomous')}` : '')}
+                                disabled={loading || !musicInstalled || (!isAutonomousMode && !storePageEnabled)}
+                                onClick={showAuthRequired ? openAuthRequiredModal : undefined}
                             >
                                 <img src={staticAsset('assets/icons/ui/store.svg')} alt="" aria-hidden="true" />
                             </NavButtonPulse>

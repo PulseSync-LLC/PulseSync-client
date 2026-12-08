@@ -6,11 +6,11 @@ import path from 'path'
 import MainEvents from '@common/types/mainEvents'
 
 import logger from '../../shared/logger'
-import { sendAllAddonSettings, sendExtensions, setAddon } from '../httpServer'
-import { selectedAddon, setSelectedAddon } from '../startup/runtimeState'
+import { refreshAddons } from '../httpServer'
+import { setSelectedAddon } from '../startup/runtimeState'
 import { getState } from '../state'
 import { getAddonsRoot, resolveExistingDirectoryInsideBase } from '../utils/addonPaths'
-import { loadAddons } from '../utils/addonUtils'
+import { loadAddons, setInstalledAddonEnabled } from '../utils/addonUtils'
 
 const State = getState()
 
@@ -29,9 +29,7 @@ const readStoredAddonScripts = (): string[] => {
 
 const syncAddonClients = async (): Promise<void> => {
     setSelectedAddon(State.get('addons.theme') || 'Default')
-    await setAddon(selectedAddon)
-    await sendExtensions()
-    sendAllAddonSettings({ force: true })
+    await refreshAddons('selection')
 }
 
 export function registerAddonEvents(): void {
@@ -82,34 +80,14 @@ export function registerAddonEvents(): void {
                 return { success: false, reason: 'ADDON_DIRECTORY_REQUIRED' }
             }
 
-            const addons = await loadAddons()
-            const addon = addons.find(item => item.directoryName === directoryName)
-            if (!addon) {
+            const selection = await setInstalledAddonEnabled(directoryName, Boolean(payload?.enabled))
+            if (!selection) {
                 return { success: false, reason: 'ADDON_NOT_FOUND' }
             }
 
-            const enabled = Boolean(payload?.enabled)
-            if (addon.type === 'theme') {
-                State.set('addons.theme', enabled ? addon.directoryName : 'Default')
-            } else {
-                const scripts = new Set(readStoredAddonScripts())
-                if (enabled) {
-                    scripts.add(addon.directoryName)
-                } else {
-                    scripts.delete(addon.directoryName)
-                }
-                State.set('addons.scripts', Array.from(scripts))
-            }
-
-            const nextAddons = await loadAddons()
             await syncAddonClients()
 
-            return {
-                success: true,
-                addons: nextAddons,
-                scripts: State.get('addons.scripts') || [],
-                theme: State.get('addons.theme') || 'Default',
-            }
+            return { success: true, ...selection }
         } catch (error) {
             logger.main.error('Ошибка при изменении состояния аддона:', error)
             return { success: false, reason: error instanceof Error ? error.message : 'SET_ADDON_ENABLED_FAILED' }

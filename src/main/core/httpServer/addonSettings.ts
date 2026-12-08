@@ -13,6 +13,7 @@ import {
 
 import { getAddonsRoot } from '../utils/addonPaths'
 import { resolveAddonDirectory } from '../utils/addonRegistry'
+import { readAddonJson } from '../utils/backgroundAddonFiles'
 
 export type AddonSettingsPayload = Record<string, any>
 
@@ -30,42 +31,36 @@ const readStoredValue = (storedValues: AddonSettingsValues | undefined, keys: st
     return undefined
 }
 
-export const readAddonSettingsValuesFile = (directory: string): AddonSettingsValues => {
-    const valuesPath = path.join(getAddonsRoot(), directory, HANDLE_EVENTS_SETTINGS_FILENAME)
-    if (!fs.existsSync(valuesPath)) {
-        return {}
-    }
+const readSettingsJson = (filePath: string): unknown => (fs.existsSync(filePath) ? readAddonJson(filePath) : undefined)
 
+export const readAddonSettingsValuesFile = (directory: string, readJson = readSettingsJson): AddonSettingsValues => {
+    const valuesPath = path.join(getAddonsRoot(), directory, HANDLE_EVENTS_SETTINGS_FILENAME)
     try {
-        return normalizeAddonSettingsValues(JSON.parse(fs.readFileSync(valuesPath, 'utf8')))
+        return normalizeAddonSettingsValues(readJson(valuesPath))
     } catch {
         return {}
     }
 }
 
-export const readAddonSettingsSchema = (directory: string): HandleConfig | null => {
+export const readAddonSettingsSchema = (directory: string, readJson = readSettingsJson): HandleConfig | null => {
     const addonRoot = path.join(getAddonsRoot(), directory)
     const metadataPath = path.join(addonRoot, 'metadata.json')
 
     try {
-        if (fs.existsSync(metadataPath)) {
-            const metadata = JSON.parse(fs.readFileSync(metadataPath, 'utf8')) as { type?: unknown; settings?: unknown }
-            if (
-                metadata.type === 'web-addon' &&
-                metadata.settings &&
-                typeof metadata.settings === 'object' &&
-                Array.isArray((metadata.settings as HandleConfig).sections)
-            ) {
-                return metadata.settings as HandleConfig
-            }
+        const metadata = readJson(metadataPath) as { type?: unknown; settings?: unknown } | null | undefined
+        if (
+            metadata?.type === 'web-addon' &&
+            metadata.settings &&
+            typeof metadata.settings === 'object' &&
+            Array.isArray((metadata.settings as HandleConfig).sections)
+        ) {
+            return metadata.settings as HandleConfig
         }
     } catch {}
 
     const handlePath = path.join(addonRoot, HANDLE_EVENTS_FILENAME)
-    if (!fs.existsSync(handlePath)) return null
-
     try {
-        return JSON.parse(fs.readFileSync(handlePath, 'utf8')) as HandleConfig
+        return (readJson(handlePath) as HandleConfig | undefined) ?? null
     } catch {
         return null
     }

@@ -152,7 +152,7 @@ export async function downloadAndUpdateFile(
     } catch (err: any) {
         unlinkIfExists(tempFilePath)
         unlinkIfExists(preparedFilePath)
-        restoreBackupIfExists(savePath, backupPath)
+        await restoreBackupIfExists(savePath, backupPath)
         logger.modManager.error('File download/install error:', err)
         logger.modManager.error('Error details:', {
             code: err?.code,

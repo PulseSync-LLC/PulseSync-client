@@ -258,7 +258,7 @@ const loadMainWindowRenderer = async (
                 await window.webContents.session.clearCache()
             }
             stage = 'localization'
-            await refreshRemoteLocalization(source)
+            await refreshRemoteLocalization(source, Boolean(resolvedSource && restoreHash !== undefined))
             stage = 'response-headers'
             registerRemoteRendererResponseHeaders(window, source.origin)
             stage = 'navigation'

@@ -13,12 +13,21 @@ type CloudSyncDependencies = {
         >
         addons: Pick<PulseSyncDesktopApi['addons'], 'installStore'>
     }
+    readCloudPendingDelete?(session: CloudSettingsSession): boolean
+    hasLocalCloudChanges?(session: CloudSettingsSession): boolean
     getCloudSettings(token: string, userId: string): Promise<CloudSettingsState>
     saveCloudSettings(token: string, input: SnapshotInput): Promise<CloudSettingsState>
     setCloudSettingsEnabled(token: string, enabled: boolean, input?: SnapshotInput): Promise<CloudSettingsState>
 }
 
-export function createCloudSettingsSynchronizer({ desktopApi, getCloudSettings, saveCloudSettings, setCloudSettingsEnabled }: CloudSyncDependencies) {
+export function createCloudSettingsSynchronizer({
+    desktopApi,
+    readCloudPendingDelete,
+    hasLocalCloudChanges,
+    getCloudSettings,
+    saveCloudSettings,
+    setCloudSettingsEnabled,
+}: CloudSyncDependencies) {
     let queue: Promise<unknown> = Promise.resolve()
     const pendingDisableUsers = new Set<string>()
     const restoreAttempts = new Map<string, { checkedAt: number; releaseChannel: 'stable' | 'dev'; unavailable: boolean }>()
@@ -86,22 +95,24 @@ export function createCloudSettingsSynchronizer({ desktopApi, getCloudSettings, 
         const run = async (): Promise<CloudSettingsStatus> => {
             const session = await sessionPromise
             await markDeletion
-            let local = await desktopApi.settings.readCloudLocalState(session)
+            // Current cores can validate the session and check a queued deletion without scanning add-ons.
+            const initial = readCloudPendingDelete ? undefined : await desktopApi.settings.readCloudLocalState(session)
+            const pending = initial?.pendingDelete ?? readCloudPendingDelete!(session)
             const previous = lastSync?.userId === userId && lastSync.token === session.token ? lastSync : undefined
             if (enabled === undefined && previous) {
                 const status = previous.status
-                const localChanged = status?.enabled && local.baseline && stableCloudJson(local.snapshot) !== stableCloudJson(local.baseline)
                 const retrying = !status || status.offline || status.pendingDelete || status.addonRestoreFailed
-                const interval = retrying
-                    ? RETRY_INTERVAL
-                    : localChanged
-                      ? LOCAL_CHANGE_INTERVAL
-                      : status.enabled
-                        ? REMOTE_CHECK_INTERVAL
-                        : DISABLED_CHECK_INTERVAL
-                if (Date.now() - previous.checkedAt < interval) {
+                const elapsed = Date.now() - previous.checkedAt
+                let interval = retrying ? RETRY_INTERVAL : status.enabled ? REMOTE_CHECK_INTERVAL : DISABLED_CHECK_INTERVAL
+                if (!retrying && status.enabled && elapsed >= LOCAL_CHANGE_INTERVAL && elapsed < interval) {
+                    const changed = hasLocalCloudChanges
+                        ? hasLocalCloudChanges(session)
+                        : initial?.baseline && stableCloudJson(initial.snapshot) !== stableCloudJson(initial.baseline)
+                    if (changed) interval = LOCAL_CHANGE_INTERVAL
+                }
+                if (elapsed < interval) {
                     if (!status) throw new Error('CLOUD_SETTINGS_RETRY_DELAY')
-                    const pendingDelete = local.pendingDelete || pendingDisableUsers.has(userId)
+                    const pendingDelete = pending || pendingDisableUsers.has(userId)
                     return { ...status, enabled: status.enabled && !pendingDelete, pendingDelete, addonsChanged: false }
                 }
             }
@@ -111,11 +122,12 @@ export function createCloudSettingsSynchronizer({ desktopApi, getCloudSettings, 
             try {
                 remote = await getCloudSettings(session.token, userId)
             } catch (error) {
+                const local = initial ?? (await desktopApi.settings.readCloudLocalState(session))
                 if (local.pendingDelete || pendingDisableUsers.has(userId)) return { enabled: false, pendingDelete: true }
                 if (local.baseline) return { enabled: true, pendingDelete: false, offline: true }
                 throw error
             }
-            local = await desktopApi.settings.readCloudLocalState(session, remote)
+            let local = await desktopApi.settings.readCloudLocalState(session, remote)
             const deletionPending = local.pendingDelete || pendingDisableUsers.has(userId)
             onStatus?.({ enabled: remote.enabled && !deletionPending, pendingDelete: deletionPending })
             if (local.pendingDelete || pendingDisableUsers.has(userId)) {

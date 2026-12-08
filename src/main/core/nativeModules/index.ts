@@ -5,7 +5,8 @@ import path from 'path'
 import { HANDLE_EVENTS_FILENAME, HANDLE_EVENTS_SETTINGS_FILENAME } from '@common/addons/handleEvents'
 
 import logger from '../../shared/logger'
-import { sendAddon, sendAddonSettings, sendAllAddonSettings, sendExtensions } from '../httpServer'
+import { refreshAddons, sendAddonSettings, sendAllAddonSettings } from '../httpServer'
+import { markBackgroundAddonsChanged, setBackgroundAddonWatchRoot } from '../utils/backgroundAddonFiles'
 import { loadPulseSyncNative } from './pulsesyncNative'
 
 const nativeModule = loadPulseSyncNative()
@@ -27,8 +28,7 @@ const scheduleAddonRefresh = (): void => {
     if (addonRefreshTimer) clearTimeout(addonRefreshTimer)
     addonRefreshTimer = setTimeout(() => {
         addonRefreshTimer = null
-        sendAddon(true)
-        void sendExtensions()
+        void refreshAddons('files')
     }, ADDON_REFRESH_DEBOUNCE_MS)
 }
 
@@ -44,6 +44,7 @@ const tryExtractAddonNameFromWatchPath = (filename: string): string | null => {
 }
 
 export function startThemeWatcher(themesPath: string, intervalMs: number = 1000): void {
+    setBackgroundAddonWatchRoot()
     themeWatcher?.close()
     themeWatcher = null
     if (themeWatcherRetryTimer) clearInterval(themeWatcherRetryTimer)
@@ -93,6 +94,7 @@ export function startThemeWatcher(themesPath: string, intervalMs: number = 1000)
         if (themeWatcher || nativeWatchedRoots.has(root)) return
         try {
             const watcher = watch(themesPath, { recursive: true, persistent: false }, (eventType, filename) => {
+                markBackgroundAddonsChanged()
                 if (!filename) {
                     sendAllAddonSettings({ force: true })
                     scheduleAddonRefresh()
@@ -112,14 +114,21 @@ export function startThemeWatcher(themesPath: string, intervalMs: number = 1000)
             })
             watcher.on('error', error => {
                 watcher.close()
-                if (themeWatcher === watcher) themeWatcher = null
+                if (themeWatcher === watcher) {
+                    themeWatcher = null
+                    setBackgroundAddonWatchRoot()
+                }
                 logger.main.warn('Addon filesystem watcher failed; switching to the fallback:', error)
                 useNativeFallback()
             })
             watcher.on('close', () => {
-                if (themeWatcher === watcher) themeWatcher = null
+                if (themeWatcher === watcher) {
+                    themeWatcher = null
+                    setBackgroundAddonWatchRoot()
+                }
             })
             themeWatcher = watcher
+            setBackgroundAddonWatchRoot(root)
         } catch (error) {
             logger.main.warn('Addon filesystem watcher unavailable:', error)
             useNativeFallback()

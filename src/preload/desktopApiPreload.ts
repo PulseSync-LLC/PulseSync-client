@@ -48,6 +48,22 @@ const subscribePayload = <T>(channel: string, listener: (payload: T) => void) =>
 
 const subscribeVoid = (channel: string, listener: () => void) => subscribe(channel, () => listener())
 
+const subscribePlayer = <T>(channel: string, listener: (payload: T) => void) => {
+    const publish = (initialStatus = false) =>
+        ipcRenderer.send(MainEvents.PLAYER_SUBSCRIPTIONS, {
+            full: ipcRenderer.listenerCount(RendererEvents.TRACK_INFO) > 0,
+            played: ipcRenderer.listenerCount(RendererEvents.SEND_TRACK) > 0,
+            status: ipcRenderer.listenerCount(RendererEvents.PLAYBACK_STATUS) > 0,
+            initialStatus,
+        })
+    const unsubscribe = subscribePayload(channel, listener)
+    publish(channel === RendererEvents.PLAYBACK_STATUS)
+    return () => {
+        unsubscribe()
+        publish()
+    }
+}
+
 const getCollapsedSettingsSectionsKey = (addonId: string): string =>
     `addons.collapsedSettingsSections.addon_${encodeURIComponent(addonId).replace(/\./g, '%2E')}`
 
@@ -386,12 +402,14 @@ const createPulseSyncDesktopApi = (): PulseSyncDesktopApi => ({
                 )
             }),
 
-        onTrackInfo: listener => subscribePayload(RendererEvents.TRACK_INFO, listener),
+        onPlaybackStatus: listener => subscribePlayer(RendererEvents.PLAYBACK_STATUS, listener),
+        onTrackInfo: listener => subscribePlayer(RendererEvents.TRACK_INFO, listener),
 
-        onTrackPlayedEnough: listener => subscribePayload(RendererEvents.SEND_TRACK, listener),
+        onTrackPlayedEnough: listener => subscribePlayer(RendererEvents.SEND_TRACK, listener),
     },
 
     mods: {
+        getInstalledState: () => ipcRenderer.invoke(MainEvents.GET_INSTALLED_MOD_STATE),
         getReleases: () => ipcRenderer.invoke(MainEvents.GET_MOD_RELEASES),
 
         getSources: () => ipcRenderer.invoke(MainEvents.GET_MOD_SOURCES),

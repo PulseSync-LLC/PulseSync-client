@@ -34,9 +34,12 @@ type Params = {
 
 export function useLayoutInstallers({ app, modInfo, musicInstalled, openModal, setApp, setMusicInstalled, setMusicVersion, t, modals }: Params) {
     const [isUpdating, setIsUpdating] = useState(false)
-    const [isModUpdateAvailable, setIsModUpdateAvailable] = useState(false)
     const [modInstallError, setModInstallError] = useState<{ details: string; showProxyHint: boolean; title: string } | null>(null)
     const hasInstalledMod = Boolean(app.mod.installed && app.mod.version)
+    const latestRelease = modInfo[0]
+    const isModUpdateAvailable = Boolean(
+        musicInstalled && latestRelease?.downloadUrl && (!hasInstalledMod || isModReleaseUpdateAvailable(latestRelease, app.mod)),
+    )
 
     const downloadToastIdRef = useRef<string | null>(null)
     const modActionActiveRef = useRef(false)
@@ -47,14 +50,14 @@ export function useLayoutInstallers({ app, modInfo, musicInstalled, openModal, s
     const isApplyingPreparedUpdateRef = useRef(false)
 
     const readInstalledModSnapshot = useCallback(async () => {
-        const snapshot = await desktopApi.settings.getSnapshot()
-        const version = String(snapshot.mod.version || '')
-        const name = String(snapshot.mod.name || '')
-        const musicVersion = String(snapshot.mod.musicVersion || '')
-        const installed = Boolean(snapshot.mod.installed)
-        const sourceType: ModReleaseChannel = snapshot.mod.sourceType === 'branch' ? 'branch' : 'stable'
-        const branch = String(snapshot.mod.branch || '')
-        const commit = String(snapshot.mod.commit || '')
+        const mod = await desktopApi.mods.getInstalledState()
+        const version = String(mod.version || '')
+        const name = String(mod.name || '')
+        const musicVersion = String(mod.musicVersion || '')
+        const installed = Boolean(mod.installed)
+        const sourceType: ModReleaseChannel = mod.sourceType === 'branch' ? 'branch' : 'stable'
+        const branch = String(mod.branch || '')
+        const commit = String(mod.commit || '')
 
         return { version, name, musicVersion, installed, sourceType, branch, commit }
     }, [])
@@ -99,10 +102,6 @@ export function useLayoutInstallers({ app, modInfo, musicInstalled, openModal, s
         },
         [t],
     )
-
-    useEffect(() => {
-        setIsModUpdateAvailable(Boolean(musicInstalled) && (!hasInstalledMod || isModReleaseUpdateAvailable(modInfo[0], app.mod)))
-    }, [app.mod, hasInstalledMod, modInfo, musicInstalled])
 
     useEffect(() => {
         if ((window as any).__listenersAdded) return
@@ -347,7 +346,7 @@ export function useLayoutInstallers({ app, modInfo, musicInstalled, openModal, s
             )
             return
         }
-        if (modInfo.length === 0) {
+        if (!latestRelease?.downloadUrl) {
             toast.custom(
                 'error',
                 hasInstalledMod ? t('layout.noModUpdatesAvailable') : t('layout.noModInstallsAvailable'),
@@ -366,8 +365,8 @@ export function useLayoutInstallers({ app, modInfo, musicInstalled, openModal, s
         })
         downloadToastIdRef.current = id
 
-        installModRelease(modInfo[0])
-    }, [hasInstalledMod, isUpdating, modInfo, modals.LINUX_ASAR_PATH, openModal, t])
+        installModRelease(latestRelease)
+    }, [hasInstalledMod, isUpdating, latestRelease, modals.LINUX_ASAR_PATH, openModal, t])
 
     return {
         isModUpdateAvailable,

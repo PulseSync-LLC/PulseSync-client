@@ -2,6 +2,7 @@ import RendererEvents from '../../../../common/types/rendererEvents'
 import { exchangeBrowserAuthCode, processBrowserAuth } from '../../auth/browserAuth'
 import { extractInstallModUpdateFromPayload, installModUpdateFromAsar } from '../../mod/installModUpdateFrom'
 import { realtime } from '../../realtime'
+import { sendPlayerEvent } from '../playerSubscriptions'
 
 import type { Track } from '@entities/track/model/track.interface'
 import type { BrowserWindow } from 'electron'
@@ -156,14 +157,12 @@ export const registerSocketClientEvents = ({
 
     socket.on('UPDATE_DATA', (payload: any) => {
         if (!isMusicClient()) return
-        logger.http.log('UPDATE_DATA received:', payload)
         updateData(payload)
     })
 
-    socket.on('UPDATE_DOWNLOAD_INFO', (payload: any) => {
+    socket.on('UPDATE_DOWNLOAD_INFO', () => {
         if (!isMusicClient() || !getAuthorized()) return
-        logger.http.log('UPDATE_DOWNLOAD_INFO received:', payload)
-        sendToRenderer(RendererEvents.TRACK_INFO, getTrackData())
+        sendPlayerEvent(RendererEvents.TRACK_INFO, getTrackData())
     })
 
     socket.on('INSTALL_MOD_UPDATE_FROM', async (payload: any) => {
@@ -183,17 +182,13 @@ export const registerSocketClientEvents = ({
 
     socket.on(RendererEvents.SEND_TRACK, (payload: any) => {
         if (!isMusicClient() || !getAuthorized()) return
-        logger.http.log('SEND_TRACK received:', payload)
         realtime.trackPlayedEnough(payload.data)
-        sendToRenderer(RendererEvents.SEND_TRACK, payload.data)
+        sendPlayerEvent(RendererEvents.SEND_TRACK, payload.data)
     })
 
     socket.on('disconnect', () => {
         logger.http.log('Client disconnected')
-        realtime.updateTrack({ type: 'refresh' })
-        sendToRenderer(RendererEvents.TRACK_INFO, {
-            type: 'refresh',
-        })
+        updateData({ type: 'refresh' })
     })
 
     socket.on('error', (err: any) => {

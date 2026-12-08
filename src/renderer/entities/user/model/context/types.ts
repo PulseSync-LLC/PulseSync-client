@@ -30,8 +30,8 @@ export type UserContextValue = {
     setMusicInstalled: Dispatch<SetStateAction<boolean | null>>
     musicVersion: string | null
     setMusicVersion: Dispatch<SetStateAction<string | null>>
-    widgetInstalled: boolean
-    setWidgetInstalled: Dispatch<SetStateAction<boolean>>
+    widgetInstalled: boolean | null
+    setWidgetInstalled: Dispatch<SetStateAction<boolean | null>>
     socketConnected: boolean
     app: SettingsInterface
     setApp: Dispatch<SetStateAction<SettingsInterface>>
@@ -43,7 +43,6 @@ export type UserContextValue = {
     updateAvailable: boolean
     appInfo: AppInfoInterface[]
     modInfo: ModInterface[]
-    modInfoFetched: boolean
     preparedModUpdate: DesktopInstallModRequest | null
     isModUpdating: boolean
     setMod: Dispatch<SetStateAction<ModInterface[]>>

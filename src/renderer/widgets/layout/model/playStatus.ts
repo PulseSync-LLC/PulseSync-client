@@ -1,5 +1,3 @@
-import type { Track } from '@entities/track/model/track.interface'
-
 export type PlayStatus = 'playing' | 'pause' | 'null'
 
 const statusColors: Record<PlayStatus, string> = {
@@ -8,16 +6,12 @@ const statusColors: Record<PlayStatus, string> = {
     null: '#FFD562',
 }
 
-export function getPlayStatus(track?: Track | null): PlayStatus {
-    if (!track) {
-        return 'null'
-    }
-
-    if (track.status === 'playing') {
+export function getPlayStatus(status?: string): PlayStatus {
+    if (status === 'playing') {
         return 'playing'
     }
 
-    if (track.status === 'paused' || track.status === 'idle') {
+    if (status === 'paused' || status === 'idle') {
         return 'pause'
     }
 

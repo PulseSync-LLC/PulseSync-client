@@ -141,6 +141,7 @@ export default function AppProviders({
     isAutonomousMode,
     authorize,
     loading,
+    localSettingsReady,
     musicInstalled,
     setMusicInstalled,
     musicVersion,
@@ -158,7 +159,6 @@ export default function AppProviders({
     addons,
     setMod,
     modInfo,
-    modInfoFetched,
     preparedModUpdate,
     isModUpdating,
     achievementCatalogRevision,
@@ -206,7 +206,6 @@ export default function AppProviders({
             addons,
             setMod,
             modInfo,
-            modInfoFetched,
             preparedModUpdate,
             isModUpdating,
             achievementCatalogRevision,
@@ -225,7 +224,6 @@ export default function AppProviders({
             loading,
             achievementCatalogRevision,
             modInfo,
-            modInfoFetched,
             preparedModUpdate,
             isModUpdating,
             musicInstalled,
@@ -255,7 +253,7 @@ export default function AppProviders({
                             <UpdateChannelOverrideModal />
                             <NotificationsProvider value={notificationsValue}>
                                 <PlayerProvider>
-                                    <CssVarsProvider>{loading ? <Preloader /> : <RouterProvider router={router} />}</CssVarsProvider>
+                                    <CssVarsProvider>{localSettingsReady ? <RouterProvider router={router} /> : <Preloader />}</CssVarsProvider>
                                 </PlayerProvider>
                             </NotificationsProvider>
                         </ListeningProvider>

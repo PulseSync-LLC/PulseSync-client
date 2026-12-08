@@ -3,6 +3,7 @@ import * as path from 'path'
 
 import { resolveAddonPublicationFingerprint } from './addonIdentity'
 import { getAddonsRoot } from './addonPaths'
+import { listBackgroundAddonEntries, readAddonJson, readBackgroundAddonJson } from './backgroundAddonFiles'
 
 type AddonMetadataRecord = {
     author?: string | string[]
@@ -19,9 +20,10 @@ type AddonMetadataRecord = {
 
 const readText = (value: unknown): string => (typeof value === 'string' ? value.trim() : '')
 
-const readAddonMetadata = (directoryName: string): AddonMetadataRecord | null => {
+const readAddonMetadata = (directoryName: string, readJson = readAddonJson): AddonMetadataRecord | null => {
     try {
-        const parsed = JSON.parse(fs.readFileSync(path.join(getAddonsRoot(), directoryName, 'metadata.json'), 'utf8')) as Record<string, unknown>
+        const parsed = readJson(path.join(getAddonsRoot(), directoryName, 'metadata.json')) as Record<string, unknown> | null | undefined
+        if (parsed === undefined || parsed === null) return null
         return {
             author: (parsed.author as string | string[] | undefined) || undefined,
             directoryName,
@@ -39,12 +41,11 @@ const readAddonMetadata = (directoryName: string): AddonMetadataRecord | null =>
     }
 }
 
-export const listAddonMetadata = (): AddonMetadataRecord[] => {
+export const listAddonMetadata = (background = false): AddonMetadataRecord[] => {
     try {
-        return fs
-            .readdirSync(getAddonsRoot())
-            .map(readAddonMetadata)
-            .filter((item): item is AddonMetadataRecord => item !== null)
+        const entries = background ? listBackgroundAddonEntries() : fs.readdirSync(getAddonsRoot())
+        const readJson = background ? readBackgroundAddonJson : readAddonJson
+        return entries.map(directoryName => readAddonMetadata(directoryName, readJson)).filter((item): item is AddonMetadataRecord => item !== null)
     } catch {
         return []
     }

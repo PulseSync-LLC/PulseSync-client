@@ -26,12 +26,13 @@ export type AppProvidersProps = {
     isAutonomousMode: boolean
     authorize: () => Promise<void>
     loading: boolean
+    localSettingsReady: boolean
     musicInstalled: boolean | null
     setMusicInstalled: Dispatch<SetStateAction<boolean | null>>
     musicVersion: string | null
     setMusicVersion: Dispatch<SetStateAction<string | null>>
-    widgetInstalled: boolean
-    setWidgetInstalled: Dispatch<SetStateAction<boolean>>
+    widgetInstalled: boolean | null
+    setWidgetInstalled: Dispatch<SetStateAction<boolean | null>>
     app: SettingsInterface
     setApp: Dispatch<SetStateAction<SettingsInterface>>
     isAppDeprecated: boolean
@@ -43,7 +44,6 @@ export type AppProvidersProps = {
     addons: Addon[]
     setMod: Dispatch<SetStateAction<ModInterface[]>>
     modInfo: ModInterface[]
-    modInfoFetched: boolean
     preparedModUpdate: DesktopInstallModRequest | null
     isModUpdating: boolean
     achievementCatalogRevision: number

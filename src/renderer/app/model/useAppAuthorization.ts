@@ -121,21 +121,6 @@ export function useAppAuthorization({ router, setIsAppDeprecated, setLoading, se
         const attemptAuthorization = async (): Promise<boolean> => {
             if (!(await hasCurrentToken())) return false
 
-            const isOnline = await checkInternetAccess()
-            if (!(await hasCurrentToken())) return false
-            if (!isOnline) {
-                if (retryCount > 0) {
-                    notifyUserRetries(retryCount)
-                    retryCount--
-                    setLoading(false)
-                    return true
-                }
-
-                toast.custom('error', tRef.current('common.takeBreakTitle'), tRef.current('common.tooManyAttempts'))
-                sendAuthStatus(null)
-                return false
-            }
-
             const sendErrorAuthNotify = (message: string, title?: string) => {
                 toast.custom('error', tRef.current('common.errorTitle'), message, undefined, undefined, 10000)
                 desktopApi.system.showNotification({
@@ -144,9 +129,14 @@ export function useAppAuthorization({ router, setIsAppDeprecated, setLoading, se
                 })
             }
 
+            const timeout = AbortSignal.timeout(10_000)
             try {
                 const res = await fetchMe({
-                    context: { queryDeduplication: false, fetchOptions: { signal: controller.signal } },
+                    context: {
+                        authToken: token,
+                        queryDeduplication: false,
+                        fetchOptions: { signal: AbortSignal.any([controller.signal, timeout]) },
+                    },
                 })
                 if (!(await hasCurrentToken())) return false
                 const data = res.data as GetMeData | undefined
@@ -165,9 +155,9 @@ export function useAppAuthorization({ router, setIsAppDeprecated, setLoading, se
                 return false
             } catch (authorizationError: unknown) {
                 if (!(await hasCurrentToken())) return false
-                const err = authorizationError as unknown
+                const err = authorizationError
 
-                if ((ServerError as any)?.is?.(err) || (err as any)?.name === 'TypeError') {
+                if (timeout.aborted || ServerError.is(err) || err instanceof TypeError) {
                     if (retryCount > 0) {
                         notifyUserRetries(retryCount)
                         retryCount--
@@ -175,7 +165,13 @@ export function useAppAuthorization({ router, setIsAppDeprecated, setLoading, se
                         return true
                     }
 
-                    toast.custom('error', tRef.current('common.pingPongTitle'), tRef.current('common.serverUnavailable'))
+                    const isOnline = await checkInternetAccess()
+                    if (!(await hasCurrentToken())) return false
+                    if (isOnline) {
+                        toast.custom('error', tRef.current('common.pingPongTitle'), tRef.current('common.serverUnavailable'))
+                    } else {
+                        toast.custom('error', tRef.current('common.takeBreakTitle'), tRef.current('common.tooManyAttempts'))
+                    }
                     sendAuthStatus(null)
                     return false
                 }

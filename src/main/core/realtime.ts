@@ -11,10 +11,13 @@ import { currentAuthSessionId, getAuthToken } from './auth/session'
 import { getPulseSyncUserAgent } from './mod/network/userAgent'
 import { getState } from './state'
 import { listAddonMetadata } from './utils/addonRegistry'
+import { backgroundAddonWatchRevision } from './utils/backgroundAddonFiles'
 
 import type { BackgroundConfiguration, BackgroundConnection, BackgroundEvent, BackgroundPreferences, GatewayFrame } from '@common/background'
 import type { Track } from '@common/player/track.types'
 import type { Socket } from 'socket.io-client'
+
+const METRICS_RECHECK_INTERVAL_MS = 60_000
 
 class DesktopRealtime {
     private socket: Socket | null = null
@@ -27,6 +30,7 @@ class DesktopRealtime {
     private lastTrack = ''
     private lastTrackAt = 0
     private lastMetrics = ''
+    private metricsCheck?: { selection: string; watcherRevision: number; checkedAt: number }
     preferences?: BackgroundPreferences
     onEvent: (event: BackgroundEvent) => void = () => {}
     onLogout: () => void = () => {}
@@ -90,6 +94,8 @@ class DesktopRealtime {
             this.connectionRevision++
             clearTimeout(this.authRetry)
             this.failures = 0
+            this.lastMetrics = ''
+            this.metricsCheck = undefined
             this.onEvent({ type: 'connection', connection: this.snapshot() })
             this.sendTrack()
             this.sendMetrics()
@@ -161,6 +167,7 @@ class DesktopRealtime {
         this.preferences = undefined
         this.lastTrack = ''
         this.lastMetrics = ''
+        this.metricsCheck = undefined
         this.failures = 0
     }
 
@@ -174,6 +181,10 @@ class DesktopRealtime {
         } catch (error) {
             logger.main.warn('Could not encode realtime gateway frame', { name: (error as Error)?.name })
         }
+    }
+
+    get playbackStatus(): string {
+        return this.track.status ?? ''
     }
 
     updateTrack(payload: unknown): void {
@@ -203,13 +214,28 @@ class DesktopRealtime {
         const theme = state.get('addons.theme') || 'Default'
         const scripts = state.get('addons.scripts')
         const enabledScripts = new Set(Array.isArray(scripts) ? scripts : [])
+        const selection = JSON.stringify([theme, [...enabledScripts].sort()])
+        const watcherRevision = backgroundAddonWatchRevision()
+        const previous = this.metricsCheck
+        // Check the files periodically in case the watcher missed an edit.
+        if (
+            previous &&
+            previous.selection === selection &&
+            previous.watcherRevision === watcherRevision &&
+            performance.now() - previous.checkedAt < METRICS_RECHECK_INTERVAL_MS
+        ) {
+            return
+        }
+
         const metrics = new Map<string, { addonId: string; enabled: boolean }>()
-        for (const addon of listAddonMetadata()) {
+        for (const addon of listAddonMetadata(true)) {
             if (addon.installSource !== 'store' || !addon.storeAddonId) continue
             const enabled = addon.type === 'theme' ? addon.directoryName === theme : enabledScripts.has(addon.directoryName)
             if (!metrics.get(addon.storeAddonId)?.enabled) metrics.set(addon.storeAddonId, { addonId: addon.storeAddonId, enabled })
         }
         const addons = [...metrics.values()].sort((a, b) => a.addonId.localeCompare(b.addonId))
+        const checkedRevision = backgroundAddonWatchRevision()
+        this.metricsCheck = checkedRevision === undefined ? undefined : { selection, watcherRevision: checkedRevision, checkedAt: performance.now() }
         const key = JSON.stringify(addons)
         if (key === this.lastMetrics) return
         this.send('send_metrics', { addons })

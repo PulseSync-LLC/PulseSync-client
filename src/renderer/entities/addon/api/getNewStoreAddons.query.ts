@@ -21,7 +21,6 @@ export default gql`
                     releaseChannels
                     description
                     authors
-                    changelog
                     tags
                     usedAiDuringDevelopment
                     usesOfficialTemplate
@@ -33,9 +32,7 @@ export default gql`
                     downloadUrl
                     githubUrl
                     approvedAt
-                    assetsPurgedAt
                     status
-                    moderationNote
                     createdAt
                     updatedAt
                 }
