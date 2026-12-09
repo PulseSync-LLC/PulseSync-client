@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { useTranslation } from 'react-i18next'
-import { MdRedeem } from 'react-icons/md'
+import { LuGift } from 'react-icons/lu'
 
 import { useModalContext } from '@app/providers/modal'
 import { useNotifications } from '@app/providers/notifications'
@@ -76,7 +76,7 @@ const SubscriptionGiveawaysButton: React.FC = () => {
                 aria-label={t('header.giveaways.open')}
                 onClick={() => openModal(Modals.SUBSCRIPTION_GIVEAWAYS)}
             >
-                <MdRedeem size={18} />
+                <LuGift size={20} aria-hidden="true" />
             </button>
             {activeCount > 0 && <span className={styles.giveawaysBadge}>{activeCount > 99 ? '99+' : activeCount}</span>}
         </TooltipButton>

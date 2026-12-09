@@ -57,6 +57,7 @@ export interface RemoteRendererManifest {
     localizationUrl?: string
     url: string
     requiresDesktopApi: string
+    startupOverlay?: true
 }
 
 export type MainRendererSource = {
@@ -120,6 +121,7 @@ function parseManifest(value: unknown): RemoteRendererManifest | null {
         url: manifest.url,
         ...(manifest.localizationUrl ? { localizationUrl: manifest.localizationUrl } : {}),
         requiresDesktopApi: manifest.requiresDesktopApi,
+        ...(manifest.startupOverlay === true ? { startupOverlay: true } : {}),
     }
 }
 

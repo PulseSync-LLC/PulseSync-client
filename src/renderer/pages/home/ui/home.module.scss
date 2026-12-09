@@ -659,13 +659,34 @@
 }
 
 .newsBody {
+    display: grid;
+
     flex: 1 1 auto;
+
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
 
     min-height: 0;
 
     overflow: hidden;
 
     border-radius: 16px;
+
+    > * {
+        grid-area: 1 / 1;
+    }
+}
+
+.newsLoadingStatus {
+    position: absolute;
+
+    width: 1px;
+    height: 1px;
+
+    overflow: hidden;
+
+    white-space: nowrap;
+
+    clip-path: inset(50%);
 }
 
 .newsScroller {
@@ -930,79 +951,52 @@
 }
 
 .newsSkeletonState {
-    display: flex;
+    z-index: 1;
 
-    flex-direction: column;
+    overflow: hidden;
 
-    gap: 10px;
+    pointer-events: none;
 
-    width: 100%;
-    height: 100%;
-    min-height: 0;
+    background: var(--background);
 
-    overflow: hidden auto;
-
-    scrollbar-width: none;
-
-    &::-webkit-scrollbar {
+    &[hidden] {
         display: none;
+
+        opacity: 0;
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+        transition:
+            opacity 180ms ease-out,
+            display 180ms allow-discrete;
     }
 }
 
-.newsSkeletonFeatured,
-.newsSkeletonItem {
-    overflow: hidden;
+.newsSkeletonShape {
+    background-color: var(--skeleton-base);
 
-    background: var(--surface-secondary);
-    border: 1px solid var(--border);
-    border-radius: 16px;
-}
+    @media (prefers-reduced-motion: no-preference) {
+        background-image: linear-gradient(110deg, transparent 30%, var(--skeleton-highlight) 50%, transparent 70%);
+        background-repeat: no-repeat;
+        background-position: 200% 0;
+        background-size: 220% 100%;
 
-.newsSkeletonFeatured {
-    display: flex;
+        :where(.newsSkeletonState:not([hidden])) & {
+            animation: newsShimmer 1.6s linear 300ms 3;
+        }
+    }
 
-    flex: 0 0 auto;
-    flex-direction: column;
+    @media (forced-colors: active) {
+        forced-color-adjust: none;
 
-    width: 100%;
-}
+        background: GrayText;
 
-.newsSkeletonImage,
-.newsSkeletonThumb,
-.newsSkeletonMeta,
-.newsSkeletonTitle,
-.newsSkeletonDescription,
-.newsSkeletonDescriptionShort,
-.newsSkeletonItemTitle {
-    background: linear-gradient(
-        90deg,
-        color-mix(in srgb, var(--text-secondary) 18%, transparent) 0%,
-        color-mix(in srgb, var(--text-secondary) 28%, transparent) 50%,
-        color-mix(in srgb, var(--text-secondary) 18%, transparent) 100%
-    );
-    background-size: 220% 100%;
-
-    animation: newsShimmer 1.35s ease-in-out 0.75s infinite;
-}
-
-.newsSkeletonImage {
-    height: 182px;
-    min-height: 182px;
-}
-
-.newsSkeletonContent,
-.newsSkeletonItemContent {
-    display: flex;
-
-    flex-direction: column;
-
-    gap: 8px;
-
-    padding: 20px;
+        animation: none;
+    }
 }
 
 .newsSkeletonMeta {
-    width: 140px;
+    width: min(60%, 140px);
     height: 16px;
 
     border-radius: 999px;
@@ -1025,37 +1019,6 @@
 .newsSkeletonDescriptionShort {
     width: 64%;
     height: 16px;
-
-    border-radius: 8px;
-}
-
-.newsSkeletonList {
-    display: flex;
-
-    flex: 0 0 auto;
-    flex-direction: column;
-
-    gap: 10px;
-
-    width: 100%;
-}
-
-.newsSkeletonItem {
-    display: flex;
-
-    flex-direction: column;
-}
-
-.newsSkeletonThumb {
-    height: 117px;
-    min-height: 117px;
-
-    border-radius: 0;
-}
-
-.newsSkeletonItemTitle {
-    width: 72%;
-    height: 26px;
 
     border-radius: 8px;
 }
@@ -1200,27 +1163,23 @@
         margin-bottom: 8px;
     }
 
-    .newsFeaturedMedia,
-    .newsSkeletonImage {
+    .newsFeaturedMedia {
         height: 120px;
         min-height: 120px;
     }
 
-    .newsListItem .newsFeaturedMedia,
-    .newsSkeletonThumb {
+    .newsListItem .newsFeaturedMedia {
         height: 80px;
         min-height: 80px;
     }
 
-    .newsFeaturedContent,
-    .newsSkeletonContent {
+    .newsFeaturedContent {
         gap: 6px;
 
         padding: 14px;
     }
 
-    .newsListItem .newsFeaturedContent,
-    .newsSkeletonItemContent {
+    .newsListItem .newsFeaturedContent {
         gap: 6px;
 
         padding: 12px;
@@ -1243,11 +1202,7 @@
 }
 
 @keyframes newsShimmer {
-    0% {
-        background-position: 100% 0;
-    }
-
-    100% {
+    to {
         background-position: -100% 0;
     }
 }

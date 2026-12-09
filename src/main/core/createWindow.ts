@@ -243,9 +243,17 @@ const registerRemoteRendererResponseHeaders = (window: BrowserWindow, activeRemo
 
 const loadMainWindowRenderer = async (
     window: BrowserWindow,
-    resolvedSource?: MainRendererSource,
-    onSourceError?: (error: unknown) => void,
-    restoreHash?: string,
+    {
+        source: resolvedSource,
+        onSourceError,
+        restoreHash,
+        setStartupOverlayVisible,
+    }: {
+        source?: MainRendererSource
+        onSourceError?: (error: unknown) => void
+        restoreHash?: string
+        setStartupOverlayVisible?: (visible: boolean) => void
+    } = {},
 ): Promise<MainRendererSource> => {
     const sources = resolvedSource ? [resolvedSource] : resolveMainRendererSources(onSourceError)
     let lastError: unknown
@@ -264,6 +272,14 @@ const loadMainWindowRenderer = async (
             stage = 'navigation'
             const expectedUrl = new URL(source.url)
             expectedUrl.hash = ''
+            const showStartupOverlay = () => {
+                if (!window.isDestroyed() && window.webContents.getURL().split('#', 1)[0] === expectedUrl.href) {
+                    setStartupOverlayVisible?.(true)
+                }
+            }
+            // The local Vite server serves this checkout as build 0.
+            const hasStartupOverlay = source.manifest.startupOverlay || (isAppDev && source.manifest.buildNumber === '0')
+            if (hasStartupOverlay && setStartupOverlayVisible) window.once('ready-to-show', showStartupOverlay)
             let onUiReady!: (event: Electron.IpcMainEvent) => void
             const uiReady = new Promise<void>(resolve => {
                 onUiReady = event => {
@@ -300,6 +316,7 @@ const loadMainWindowRenderer = async (
             } finally {
                 clearTimeout(readyTimeout)
                 ipcMain.removeListener(MainEvents.UI_READY, onUiReady)
+                window.removeListener('ready-to-show', showStartupOverlay)
             }
             if (sourceIndex > 0) {
                 logger.main.warn('Remote renderer fallback selected', {
@@ -309,6 +326,7 @@ const loadMainWindowRenderer = async (
             }
             return source
         } catch (error) {
+            setStartupOverlayVisible?.(false)
             lastError = error
             onSourceError?.(error)
             logger.main.warn('Failed to load remote renderer candidate', {
@@ -417,14 +435,30 @@ export async function createWindow(
         resolveReady = resolve
     })
     let mainWindowReadyHandled = false
+    let startupOverlayShown = false
+    const shouldShowWindow = () =>
+        !options.startHidden || Boolean(options.bootstrapWindow && !options.bootstrapWindow.isDestroyed() && options.bootstrapWindow.isVisible())
+    const setStartupOverlayVisible = (visible: boolean): void => {
+        if (isAppQuitting || rendererWindow.isDestroyed()) return
+        if (visible) {
+            if (!shouldShowWindow() || startupOverlayShown) return
+            startupOverlayShown = true
+            fitNormalWindowToDisplay()
+            rendererWindow.show()
+            if (options.bootstrapWindow && !options.bootstrapWindow.isDestroyed()) options.bootstrapWindow.hide()
+        } else if (startupOverlayShown) {
+            startupOverlayShown = false
+            rendererWindow.hide()
+            if (options.bootstrapWindow && !options.bootstrapWindow.isDestroyed()) options.bootstrapWindow.show()
+        }
+    }
     const handleMainWindowReady = () => {
         if (mainWindowReadyHandled) {
             return
         }
         mainWindowReadyHandled = true
         fitNormalWindowToDisplay()
-        const showWindow =
-            !options.startHidden || Boolean(options.bootstrapWindow && !options.bootstrapWindow.isDestroyed() && options.bootstrapWindow.isVisible())
+        const showWindow = !startupOverlayShown && shouldShowWindow()
         if (options.bootstrapWindow && !options.bootstrapWindow.isDestroyed()) {
             options.bootstrapWindow.destroy()
         }
@@ -445,11 +479,11 @@ export async function createWindow(
         }
         const previousSource = mainRendererSource
         try {
-            mainRendererSource = await loadMainWindowRenderer(rendererWindow, source)
+            mainRendererSource = await loadMainWindowRenderer(rendererWindow, { source })
         } catch (error) {
             if (previousSource) {
                 logger.main.warn('Restoring previous renderer after update failure', { buildNumber: previousSource.manifest.buildNumber })
-                mainRendererSource = await loadMainWindowRenderer(rendererWindow, previousSource)
+                mainRendererSource = await loadMainWindowRenderer(rendererWindow, { source: previousSource })
             }
             throw error
         }
@@ -465,10 +499,10 @@ export async function createWindow(
             !isInstalledModMutationInProgress(),
         restore: async hash => {
             try {
-                await loadMainWindowRenderer(rendererWindow, mainRendererSource ?? undefined, undefined, hash)
+                await loadMainWindowRenderer(rendererWindow, { source: mainRendererSource ?? undefined, restoreHash: hash })
             } catch (error) {
                 logger.main.warn('Retrying renderer restoration with the available sources:', error)
-                mainRendererSource = await loadMainWindowRenderer(rendererWindow, undefined, undefined, hash)
+                mainRendererSource = await loadMainWindowRenderer(rendererWindow, { restoreHash: hash })
             }
         },
     })
@@ -482,8 +516,11 @@ export async function createWindow(
         }
         let transientNetworkFailure = false
         try {
-            const source = await loadMainWindowRenderer(rendererWindow, undefined, error => {
-                transientNetworkFailure ||= isTransientRendererNetworkError(error)
+            const source = await loadMainWindowRenderer(rendererWindow, {
+                onSourceError: error => {
+                    transientNetworkFailure ||= isTransientRendererNetworkError(error)
+                },
+                setStartupOverlayVisible,
             })
             mainRendererSource = source
             logger.main.info('Main renderer loaded', { source: source.kind })
@@ -525,6 +562,7 @@ export async function createWindow(
     rendererWindow.once('closed', () => {
         if (rendererRetryTimer) clearTimeout(rendererRetryTimer)
         stopRendererUpdateMonitor()
+        if (startupOverlayShown && !mainWindowReadyHandled && !isAppQuitting) app.quit()
     })
 
     mainWindow.webContents.on('before-mouse-event', (_event, input) => {
