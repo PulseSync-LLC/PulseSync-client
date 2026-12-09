@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 import { Button } from '@pulsesync/uikit/actions'
 import { Badge } from '@pulsesync/uikit/data-display'
@@ -159,6 +159,7 @@ export default function StorePage() {
     const shimmerFadeTimeoutRef = useRef<number | null>(null)
     const shimmerFadeRafRef = useRef<number | null>(null)
     const scrollContainerRef = useRef<HTMLDivElement>(null)
+    const toolbarRef = useRef<HTMLDivElement>(null)
     const newAddonsRef = useRef<HTMLDivElement>(null)
     const isDeveloperUser = user?.perms === 'developer'
     const routeState = location.state as StoreRouteState | null
@@ -183,16 +184,17 @@ export default function StorePage() {
         if (selectedAddon) modalAddonRef.current = selectedAddon
     }, [selectedAddon])
 
-    const closeSearch = () => {
-        setIsSearchOpen(false)
-        setSearchQuery('')
-        setDebouncedSearchQuery('')
-    }
+    useLayoutEffect(() => {
+        const container = scrollContainerRef.current
+        const toolbar = toolbarRef.current
+        if (!container || !toolbar) return
 
-    const handleCatalogTabChange = (value: string) => {
-        closeSearch()
-        setCatalogTab(value as CatalogTab)
-    }
+        const updateScrollPadding = () => container.style.setProperty('--catalog-toolbar-height', `${toolbar.offsetHeight}px`)
+        updateScrollPadding()
+        const observer = new ResizeObserver(updateScrollPadding)
+        observer.observe(toolbar, { box: 'border-box' })
+        return () => observer.disconnect()
+    }, [])
 
     const handleRatingChange = useCallback((addonId: string, summary: AddonRatingSummary) => {
         const updateAddon = (addon: StoreAddon): StoreAddon =>
@@ -484,6 +486,19 @@ export default function StorePage() {
         searchType,
     }))
 
+    const closeSearch = () => {
+        cancelTrayRestore()
+        scrollContainerRef.current?.scrollTo({ top: 0 })
+        setIsSearchOpen(false)
+        setSearchQuery('')
+        setDebouncedSearchQuery('')
+    }
+
+    const handleCatalogTabChange = (value: string) => {
+        if (isSearchMode || value !== catalogTab) closeSearch()
+        setCatalogTab(value as CatalogTab)
+    }
+
     const searchFilterItems: DropdownMenuItem[] = [
         {
             key: 'sort',
@@ -599,6 +614,7 @@ export default function StorePage() {
                     id: addon.id,
                     downloadUrl,
                     title: addon.name,
+                    openAfterInstall: false,
                     releaseChannel: channel,
                     reviewReleaseId: catalogTab === 'moderation' ? release.id : undefined,
                     legacyAddonRestrictionsOverrideGroup: localOverrides[CLIENT_EXPERIMENTS.ClientLegacyAddonRestrictions]?.group,
@@ -1092,14 +1108,14 @@ export default function StorePage() {
                     }}
                 >
                     <main className={st.store} data-tray-draft={installingAddonId ? '' : undefined}>
-                        <div className={st.catalogToolbar}>
+                        <div className={st.catalogToolbar} ref={toolbarRef}>
                             <Tabs
                                 key={isSearchMode ? 'search' : 'catalog'}
                                 value={isSearchMode ? '__search__' : catalogTab}
                                 onChange={handleCatalogTabChange}
                                 className={st.catalogTabsRoot}
                             >
-                                <TabList className={st.catalogTabs}>
+                                <TabList className={cn('ps-tabs-flush', st.catalogTabs)}>
                                     <Tab value="main" data-tray-focus="tab:main">
                                         {t('store.catalog.main')}
                                     </Tab>
@@ -1128,6 +1144,7 @@ export default function StorePage() {
                                         type="button"
                                         variant="ghost"
                                         size="compact"
+                                        className={st.catalogChannel}
                                         uppercase={false}
                                         icon={<MdKeyboardArrowDown />}
                                         iconPosition="right"
@@ -1150,10 +1167,12 @@ export default function StorePage() {
                                             cancelTrayRestore()
                                             setSearchQuery(value)
                                         }}
-                                        onFocus={() => setIsSearchOpen(true)}
+                                        onFocus={() => {
+                                            if (!isSearchMode) scrollContainerRef.current?.scrollTo({ top: 0 })
+                                            setIsSearchOpen(true)
+                                        }}
                                         onKeyDown={event => {
                                             if (event.key !== 'Escape') return
-                                            cancelTrayRestore()
                                             closeSearch()
                                             if (event.target instanceof HTMLElement) event.target.blur()
                                         }}

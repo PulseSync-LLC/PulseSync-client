@@ -1,10 +1,12 @@
 import React from 'react'
 
 import { Skeleton } from '@pulsesync/uikit/feedback'
+import * as kitInputs from '@pulsesync/uikit/inputs'
 import { DropdownMenu, type DropdownMenuItem } from '@pulsesync/uikit/navigation'
 import cn from 'clsx'
 import { useTranslation } from 'react-i18next'
-import { MdCheckCircle, MdErrorOutline, MdFavorite, MdFavoriteBorder, MdFolderOpen, MdMoreHoriz, MdShare } from 'react-icons/md'
+import { LuCodeXml } from 'react-icons/lu'
+import { MdErrorOutline, MdFavorite, MdFavoriteBorder, MdFolderOpen, MdMoreHoriz, MdShare } from 'react-icons/md'
 
 import config from '@common/appConfig'
 import { CLIENT_EXPERIMENTS, useExperiments } from '@app/providers/experiments'
@@ -21,6 +23,10 @@ import * as extensionStylesV2 from '@pages/extension/extension.module.scss'
 import type { DesktopAddonRecoveryEntry } from '@common/addons/recovery'
 import type { DesktopAddonOrganizationCategory } from '@common/desktopApi/contract'
 import type Addon from '@entities/addon/model/addon.interface'
+
+// Older published UI kit builds still use the native checkbox in add-on rows.
+const kitCheckbox = Reflect.get(kitInputs, 'Checkbox') as React.ComponentType<React.ComponentPropsWithoutRef<'input'>> | undefined
+const AddonCheckbox = kitCheckbox ?? 'input'
 
 type Props = {
     recoveryEntries: DesktopAddonRecoveryEntry[]
@@ -102,6 +108,9 @@ export default function AddonCard({
     const { t } = useTranslation()
     const { isExperimentEnabled, loading: experimentsLoading } = useExperiments()
     const { user } = React.useContext(userContext)
+    const addonNameId = React.useId()
+    const organizerButtonRef = React.useRef<HTMLButtonElement>(null)
+    const [organizerOpen, setOrganizerOpen] = React.useState(false)
     const isEnabled = addon.type === 'theme' ? addon.directoryName === currentTheme : enabledScripts.includes(addon.directoryName)
     const recoveryStatus = recoveryEntries.some(entry => entry.status === 'retrying') ? 'retrying' : recoveryEntries.length ? 'blocked' : null
     const legacyAddonRestrictionsEnabled = !experimentsLoading && isExperimentEnabled(CLIENT_EXPERIMENTS.ClientLegacyAddonRestrictions, false)
@@ -176,55 +185,77 @@ export default function AddonCard({
                 isDragging && extensionStylesV2.addonCardDragging,
             )}
             onClick={() => onClick(addon)}
+            onMouseDown={event => {
+                // The dropdown otherwise treats a right click elsewhere in its row as an outside click.
+                if (event.button === 2 && organizerOpen) event.stopPropagation()
+            }}
+            onContextMenu={event => {
+                if (!event.currentTarget.contains(event.target as Node)) return
+
+                event.preventDefault()
+                if (!organizerOpen) organizerButtonRef.current?.click()
+            }}
             onDragStart={event => onDragStart(addon, event)}
             onDragEnd={onDragEnd}
         >
-            <TooltipButton
-                as="span"
-                side="right"
-                className={extensionStylesV2.checkSelectSlot}
-                tooltipText={t(recoveryStatus ? `extensions.recovery.${recoveryStatus}` : isEnabled ? 'extensions.disableAction' : 'common.enable')}
-            >
-                <button
-                    type="button"
-                    aria-label={t(
+            <span className={extensionStylesV2.addonType} aria-hidden>
+                {addon.type === 'theme' ? <img src={staticAsset('assets/icons/ui/addon-type-sun.svg')} alt="" /> : <LuCodeXml />}
+            </span>
+            <AddonImage key={imagePath} src={imagePath} fallbackSrc={fallbackAddonImage} alt={addon.name} ready={imageReady} />
+            <div className={extensionStylesV2.addonName} id={addonNameId}>
+                {addon.name}
+            </div>
+            <div className={extensionStylesV2.addonActions} onClick={event => event.stopPropagation()}>
+                {showLegacyRestriction ? <LegacyAddonRestrictionBadge className={extensionStylesV2.legacyRestrictionBadge} /> : null}
+                <div className={extensionStylesV2.addonOrganizerSlot}>
+                    <DropdownMenu
+                        items={organizationItems}
+                        menuClassName={extensionStylesV2.addonOrganizerMenu}
+                        placement="right-start"
+                        onOpenChange={setOrganizerOpen}
+                    >
+                        <TooltipButton tooltipText={organizationLabel} side="right" as="div" className={extensionStylesV2.addonOrganizerTooltip}>
+                            <button
+                                type="button"
+                                ref={organizerButtonRef}
+                                className={extensionStylesV2.addonOrganizerButton}
+                                aria-label={organizationLabel}
+                                aria-expanded={organizerOpen}
+                            >
+                                <MdMoreHoriz aria-hidden />
+                            </button>
+                        </TooltipButton>
+                    </DropdownMenu>
+                </div>
+                <TooltipButton
+                    as="span"
+                    side="right"
+                    className={extensionStylesV2.addonToggleSlot}
+                    tooltipText={t(
                         recoveryStatus ? `extensions.recovery.${recoveryStatus}` : isEnabled ? 'extensions.disableAction' : 'common.enable',
                     )}
-                    className={cn(
-                        extensionStylesV2.checkSelect,
-                        isEnabled && !recoveryStatus && extensionStylesV2.checkSelectEnabled,
-                        recoveryStatus && extensionStylesV2.checkSelectBlocked,
-                        addon.type === 'theme' ? extensionStylesV2.checkMarkTheme : extensionStylesV2.checkMarkScript,
-                    )}
-                    onClick={event => {
-                        event.stopPropagation()
-                        if (recoveryStatus) onClick(addon)
-                        else if (isEnabled) onDisable(addon)
-                        else onEnable(addon)
-                    }}
                 >
-                    {recoveryStatus ? <MdErrorOutline size={18} /> : <MdCheckCircle size={18} />}
-                </button>
-            </TooltipButton>
-            <AddonImage key={imagePath} src={imagePath} fallbackSrc={fallbackAddonImage} alt={addon.name} ready={imageReady} />
-            <div className={extensionStylesV2.addonName}>{addon.name}</div>
-            <div className={extensionStylesV2.addonMeta}>
-                {showLegacyRestriction ? <LegacyAddonRestrictionBadge className={extensionStylesV2.legacyRestrictionBadge} /> : null}
-                <div className={extensionStylesV2.addonType} aria-hidden>
-                    <img
-                        src={staticAsset(addon.type === 'theme' ? 'assets/icons/ui/addon-type-sun.svg' : 'assets/icons/ui/addon-type-array.svg')}
-                        alt=""
-                    />
-                </div>
-            </div>
-            <div className={extensionStylesV2.addonOrganizerSlot} onClick={event => event.stopPropagation()}>
-                <DropdownMenu items={organizationItems} menuClassName={extensionStylesV2.addonOrganizerMenu} placement="right-start">
-                    <TooltipButton tooltipText={organizationLabel} side="right" as="div" className={extensionStylesV2.addonOrganizerTooltip}>
-                        <button type="button" className={extensionStylesV2.addonOrganizerButton} aria-label={organizationLabel}>
-                            <MdMoreHoriz aria-hidden />
+                    {recoveryStatus ? (
+                        <button
+                            type="button"
+                            aria-label={t(`extensions.recovery.${recoveryStatus}`)}
+                            className={cn(extensionStylesV2.addonToggleHitArea, extensionStylesV2.addonRecoveryButton)}
+                            onClick={() => onClick(addon)}
+                        >
+                            <MdErrorOutline size={18} aria-hidden />
                         </button>
-                    </TooltipButton>
-                </DropdownMenu>
+                    ) : (
+                        <label className={extensionStylesV2.addonToggleHitArea}>
+                            <AddonCheckbox
+                                type="checkbox"
+                                className={cn(extensionStylesV2.addonCheckbox, !kitCheckbox && extensionStylesV2.addonCheckboxFallback)}
+                                aria-labelledby={addonNameId}
+                                checked={isEnabled}
+                                onChange={event => (event.currentTarget.checked ? onEnable(addon) : onDisable(addon))}
+                            />
+                        </label>
+                    )}
+                </TooltipButton>
             </div>
         </div>
     )

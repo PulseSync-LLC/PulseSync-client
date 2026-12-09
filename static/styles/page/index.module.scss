@@ -1,4 +1,5 @@
 .page {
+    box-sizing: border-box;
     display: flex;
 
     width: -webkit-fill-available;
@@ -13,6 +14,7 @@
     scrollbar-width: none;
 
     background: var(--background);
+    border: 1px solid var(--border);
     border-radius: 12px;
 
     &::-webkit-scrollbar {
@@ -100,10 +102,6 @@
         height: -webkit-fill-available;
 
         overflow: hidden;
-
-        background: var(--background);
-        border: 1px solid var(--border);
-        border-radius: 12px;
 
         .container_witch_text {
             display: flex;

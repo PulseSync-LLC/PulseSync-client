@@ -48,7 +48,6 @@ const ExtensionView: React.FC<ExtensionViewProps> = ({
     onStoreChannelChange,
     onStoreUpdate,
     setSelectedTags,
-    setShowFilters,
     onToggleEnabled,
     publication,
     publicationReleases = [],
@@ -232,7 +231,6 @@ const ExtensionView: React.FC<ExtensionViewProps> = ({
                     onPublishAddon={onPublishAddon}
                     onUpdateAddon={onUpdateAddon}
                     setSelectedTags={setSelectedTags}
-                    setShowFilters={setShowFilters}
                 />
             </Scrollbar>
 

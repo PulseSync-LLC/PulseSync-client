@@ -17,6 +17,7 @@
         "delete": "Удалить",
         "disable": "Отключить",
         "disabled": "Выключено",
+        "dismissNotification": "Закрыть уведомление",
         "do": "Сделать",
         "done": "Готово",
         "doneTitle": "Готово",
@@ -658,7 +659,7 @@
             "titleEmpty": "Аддоны не найдены",
             "titleFiltered": "Аддон не найден"
         },
-        "optionsLabel": "Опции",
+        "optionsLabel": "Действия с аддонами",
         "pageTitle": "Аддоны",
         "searchPlaceholder": "Поиск…",
         "supportedVersionsInfo": "Этот аддон работает на версиях Яндекс Музыки: {{supported}}.",
@@ -669,8 +670,10 @@
     },
     "filters": {
         "authors": {
-            "title": "АВТОРЫ"
+            "shortLabel": "Автор",
+            "title": "Авторы"
         },
+        "resetAll": "Сбросить фильтры",
         "sort": {
             "az": "(А-Я)",
             "byAlphabet": "По алфавиту{{order}}",
@@ -678,18 +681,21 @@
             "byDate": "По дате",
             "bySize": "По размеру",
             "byType": "По типу",
-            "title": "СОРТИРОВКА",
+            "enabledFirst": "Сначала включённые",
+            "title": "Сортировка",
             "za": "(Я-А)"
         },
         "tags": {
-            "title": "ТЕГИ"
+            "shortLabel": "Тег",
+            "title": "Теги"
         },
         "type": {
             "all": "Все",
             "scripts": "Скрипты",
+            "shortLabel": "Тип",
             "themes": "Темы",
             "webAddons": "WebHost",
-            "title": "ТИП"
+            "title": "Тип аддона"
         }
     },
     "header": {
@@ -1114,8 +1120,9 @@
         "removing": "Удаление виджета OBS…"
     },
     "options": {
-        "addonsDirectory": "Папка аддонов",
+        "addonsDirectory": "Открыть папку установленных аддонов",
         "createAddon": "Создать аддон",
+        "openLocalProject": "Открыть проект из папки",
         "reloadAddons": "Перезагрузить аддоны"
     },
     "pages": {

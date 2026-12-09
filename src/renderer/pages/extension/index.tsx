@@ -16,6 +16,8 @@ import {
     getUniqueAddonCreators,
     getUniqueAddonTags,
     isAddonWhitelisted,
+    readEnabledAddonsFirst,
+    saveEnabledAddonsFirst,
     type SortKey,
     useDebouncedValue,
 } from '@pages/extension/model/addonCatalog'
@@ -297,13 +299,9 @@ export default function ExtensionPage() {
     const [storeUpdateBusy, setStoreUpdateBusy] = useState(false)
     const publicationSubmitBusyRef = useRef(false)
 
-    const filterButtonRef = useRef<HTMLButtonElement>(null)
-    const optionButtonRef = useRef<HTMLButtonElement>(null)
-    const containerRef = useRef<HTMLDivElement>(null)
-    const [optionMenu, setOptionMenu] = useState(false)
     const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc')
+    const [enabledAddonsFirst, setEnabledAddonsFirst] = useState(readEnabledAddonsFirst)
 
-    const [showFilters, setShowFilters] = useState(false)
     const [sort, setSort] = useState<SortKey>('type')
     const [type, setType] = useState<AddonTypeFilter>('all')
     const [selectedTags, setSelectedTags] = useState<Set<string>>(new Set())
@@ -462,27 +460,6 @@ export default function ExtensionPage() {
 
         return () => {
             active = false
-        }
-    }, [])
-
-    useEffect(() => {
-        const handleClickOutside = (event: MouseEvent) => {
-            const target = event.target as Node
-            if (
-                containerRef.current &&
-                !containerRef.current.contains(target) &&
-                filterButtonRef.current &&
-                !filterButtonRef.current.contains(target) &&
-                optionButtonRef.current &&
-                !optionButtonRef.current.contains(target)
-            ) {
-                setShowFilters(false)
-                setOptionMenu(false)
-            }
-        }
-        document.addEventListener('mousedown', handleClickOutside)
-        return () => {
-            document.removeEventListener('mousedown', handleClickOutside)
         }
     }, [])
 
@@ -797,11 +774,21 @@ export default function ExtensionPage() {
 
     const uniqueTags = useMemo(() => getUniqueAddonTags(addons), [addons])
     const uniqueCreators = useMemo(() => getUniqueAddonCreators(addons), [addons])
+    const prioritizedAddonKeys = useMemo(
+        () => (enabledAddonsFirst ? buildEnabledAddonKeys(currentTheme, enabledScripts) : undefined),
+        [currentTheme, enabledAddonsFirst, enabledScripts],
+    )
+
+    const handleEnabledAddonsFirstChange = useCallback((enabled: boolean) => {
+        setEnabledAddonsFirst(enabled)
+        saveEnabledAddonsFirst(enabled)
+    }, [])
 
     const mergedAddons = useMemo(
         () =>
             filterAndSortAddons({
                 addons,
+                enabledAddonKeys: prioritizedAddonKeys,
                 type,
                 selectedTags,
                 selectedCreators,
@@ -809,7 +796,7 @@ export default function ExtensionPage() {
                 sort,
                 sortOrder,
             }),
-        [addons, debouncedSearchQuery, selectedCreators, selectedTags, sort, sortOrder, type],
+        [addons, debouncedSearchQuery, prioritizedAddonKeys, selectedCreators, selectedTags, sort, sortOrder, type],
     )
 
     const requestedAddonExists = useMemo(
@@ -1618,11 +1605,10 @@ export default function ExtensionPage() {
                     addons={mergedAddons}
                     addonOrganization={addonOrganization}
                     addonImagesReady={isLoaded}
-                    containerRef={containerRef}
                     currentTheme={currentTheme}
+                    enabledAddonsFirst={enabledAddonsFirst}
                     enabledScripts={enabledScripts}
                     fallbackAddonImage={fallbackAddonImage}
-                    filterButtonRef={filterButtonRef}
                     getImagePath={getImagePath}
                     onAddonClick={handleAddonClick}
                     onCreateNewAddon={handleCreateNewAddon}
@@ -1631,6 +1617,7 @@ export default function ExtensionPage() {
                     onDeleteCategory={handleDeleteCategory}
                     onDisableAddon={addon => handleCheckboxChange(addon, false, true)}
                     onEnableAddon={handleEnableAddon}
+                    onEnabledAddonsFirstChange={handleEnabledAddonsFirstChange}
                     onAssignAddonCategory={handleAssignAddonCategory}
                     onSetAddonFavorite={handleSetAddonFavorite}
                     onOpenAddonsDirectory={handleOpenAddonsDirectory}
@@ -1638,19 +1625,13 @@ export default function ExtensionPage() {
                     onSearchChange={handleSearchChange}
                     onMoveAddon={handleMoveAddon}
                     onSortChange={handleSortChange}
-                    onFiltersOpenChange={setShowFilters}
-                    onOptionMenuOpenChange={setOptionMenu}
-                    optionButtonRef={optionButtonRef}
-                    optionMenu={optionMenu}
                     searchQuery={searchQuery}
                     selectedAddon={selectedAddon}
                     selectedCreators={selectedCreators}
                     selectedTags={selectedTags}
                     setSelectedCreators={setSelectedCreators}
                     setSelectedTags={setSelectedTags}
-                    setSortOrder={setSortOrder}
                     setType={setType}
-                    showFilters={showFilters}
                     sort={sort}
                     sortOrder={sortOrder}
                     t={t}
@@ -1723,7 +1704,6 @@ export default function ExtensionPage() {
                                         }
                                     }}
                                     setSelectedTags={setSelectedTags}
-                                    setShowFilters={setShowFilters}
                                 />
                             )
                         })()

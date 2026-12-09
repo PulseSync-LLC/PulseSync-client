@@ -73,6 +73,5 @@ export interface ExtensionViewProps extends AddonRelationsProps {
     ) => void
 
     setSelectedTags?: React.Dispatch<React.SetStateAction<Set<string>>>
-    setShowFilters?: (show: boolean) => void
 }
 import type { AddonProject } from '@common/addons/project'

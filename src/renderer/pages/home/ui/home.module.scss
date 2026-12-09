@@ -1,4 +1,6 @@
 .home {
+    --component-action-size: 36px;
+
     box-sizing: border-box;
     display: flex;
 
@@ -382,6 +384,14 @@
     text-align: right;
 }
 
+.actionButton,
+.changelogButton,
+.secondaryActionButton {
+    box-sizing: border-box;
+
+    block-size: var(--component-action-size);
+}
+
 .actionButton {
     display: flex;
 
@@ -395,7 +405,7 @@
 
     order: 1;
 
-    padding: 10px;
+    padding: 0 10px;
 
     font-size: 14px;
     font-style: normal;
@@ -450,14 +460,12 @@
 }
 
 .updateButton {
-    box-sizing: border-box;
-
     flex: 0 0 auto;
 
     width: auto;
     min-width: 0;
 
-    padding: 10px 8px;
+    padding-inline: 8px;
 
     font-size: 13px;
 
@@ -477,13 +485,12 @@
 .changelogButton {
     display: inline-flex;
 
-    flex: 0 0 36px;
+    flex: 0 0 var(--component-action-size);
 
     align-items: center;
     justify-content: center;
 
-    width: 36px;
-    height: 36px;
+    inline-size: var(--component-action-size);
 
     padding: 0;
 
@@ -561,7 +568,7 @@
 
     order: 1;
 
-    padding: 10px;
+    padding: 0 10px;
 
     font-size: 14px;
     font-style: normal;
@@ -1179,11 +1186,8 @@
         min-height: 32px;
     }
 
-    .actionButton,
     .secondaryActionButton {
-        min-height: 32px;
-
-        padding: 8px;
+        padding-inline: 8px;
     }
 
     .newsPanel {

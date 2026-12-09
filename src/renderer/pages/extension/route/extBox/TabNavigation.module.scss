@@ -1,80 +1,61 @@
-.root {
-    position: relative;
-
-    width: 100%;
-    min-width: 0;
-}
-
 .tabs {
     width: 100%;
     min-width: 0;
 }
 
 .list {
-    position: relative;
-
-    box-sizing: border-box;
+    --ps-tabs-item-flex: 1 1 0;
 
     width: 100%;
-    min-width: 0;
+}
 
-    overflow-x: auto;
+@media (width <= 1150px) {
+    .list .item {
+        flex: 0 0 34px;
 
-    scrollbar-width: none;
+        gap: 0;
 
-    &::-webkit-scrollbar {
-        display: none;
+        min-width: 34px;
+
+        padding-inline: 8px;
+
+        &[aria-selected='true'] {
+            flex-grow: 1;
+
+            .label {
+                max-width: 100%;
+
+                margin-inline-start: 6px;
+
+                opacity: 1;
+            }
+        }
     }
 
-    :global([class*='_tabIndicator_']) {
-        display: none;
+    .list .label {
+        min-width: 0;
+        max-width: 0%;
+
+        margin-inline-start: 0;
+
+        overflow: hidden;
+        text-overflow: ellipsis;
+
+        opacity: 0;
     }
-}
 
-.indicator {
-    position: absolute;
-    top: 4px;
-    bottom: 4px;
-    left: 0;
-    z-index: 0;
+    @media (prefers-reduced-motion: no-preference) {
+        .list .item {
+            transition:
+                flex-grow 220ms ease,
+                color 200ms ease;
+        }
 
-    pointer-events: none;
-
-    background: color-mix(in srgb, var(--text-primary) 14%, transparent);
-    border-radius: 6px;
-
-    transition:
-        width 0.22s ease,
-        transform 0.22s ease,
-        opacity 0.12s ease;
-}
-
-.indicatorResizing {
-    transition: none;
-}
-
-.tab {
-    position: relative;
-    z-index: 1;
-
-    display: inline-flex;
-
-    flex: 1 1 0;
-
-    gap: 10px;
-
-    align-items: center;
-    justify-content: center;
-
-    min-width: max-content;
-
-    svg,
-    img {
-        flex: 0 0 auto;
-
-        width: 18px;
-        height: 18px;
-
-        object-fit: contain;
+        .list .label {
+            transition:
+                max-width 220ms ease,
+                margin-inline-start 220ms ease,
+                opacity 180ms ease;
+        }
     }
 }

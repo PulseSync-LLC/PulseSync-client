@@ -19,6 +19,22 @@ export const defaultOrder = {
 export type SortKey = keyof typeof defaultOrder
 export type AddonTypeFilter = 'all' | Addon['type']
 
+const ENABLED_ADDONS_FIRST_KEY = 'pulsesync.addons.enabledFirst'
+
+export function readEnabledAddonsFirst(): boolean {
+    try {
+        return window.localStorage.getItem(ENABLED_ADDONS_FIRST_KEY) === '1'
+    } catch {
+        return false
+    }
+}
+
+export function saveEnabledAddonsFirst(enabled: boolean): void {
+    try {
+        window.localStorage.setItem(ENABLED_ADDONS_FIRST_KEY, enabled ? '1' : '0')
+    } catch {}
+}
+
 export function useDebouncedValue<T>(value: T, delay: number) {
     const [debounced, setDebounced] = useState(value)
 
@@ -90,6 +106,7 @@ export function getUniqueAddonCreators(addons: Addon[]): string[] {
 
 type FilterAndSortAddonsParams = {
     addons: Addon[]
+    enabledAddonKeys?: ReadonlySet<string>
     type: AddonTypeFilter
     selectedTags: Set<string>
     selectedCreators: Set<string>
@@ -100,6 +117,7 @@ type FilterAndSortAddonsParams = {
 
 export function filterAndSortAddons({
     addons,
+    enabledAddonKeys,
     type,
     selectedTags,
     selectedCreators,
@@ -146,35 +164,35 @@ export function filterAndSortAddons({
         })
     }
 
+    const direction = sortOrder === 'asc' ? 1 : -1
+    const sortResult = (compare: (a: Addon, b: Addon) => number) =>
+        result.sort((a, b) => {
+            const enabledOrder = enabledAddonKeys ? Number(enabledAddonKeys.has(b.directoryName)) - Number(enabledAddonKeys.has(a.directoryName)) : 0
+            return enabledOrder || direction * compare(a, b)
+        })
+
     switch (sort) {
         case 'type':
-            return result.slice().sort((a, b) => {
-                const compareResult = (a.type || '').localeCompare(b.type || '')
-                return sortOrder === 'asc' ? compareResult : -compareResult
-            })
+            return sortResult((a, b) => (a.type || '').localeCompare(b.type || ''))
         case 'alphabet':
-            return result.slice().sort((a, b) => {
-                const compareResult = a.name.localeCompare(b.name)
-                return sortOrder === 'asc' ? compareResult : -compareResult
-            })
+            return sortResult((a, b) => a.name.localeCompare(b.name))
         case 'date':
-            return result.slice().sort((a, b) => {
+            return sortResult((a, b) => {
                 const dateA = Number(a.lastModifiedAt) || 0
                 const dateB = Number(b.lastModifiedAt) || 0
-                return sortOrder === 'asc' ? dateA - dateB : dateB - dateA
+                return dateA - dateB
             })
         case 'size':
-            return result.slice().sort((a, b) => {
+            return sortResult((a, b) => {
                 const sizeA = parseFloat(a.size || '0') || 0
                 const sizeB = parseFloat(b.size || '0') || 0
-                return sortOrder === 'asc' ? sizeA - sizeB : sizeB - sizeA
+                return sizeA - sizeB
             })
         case 'author':
-            return result.slice().sort((a, b) => {
+            return sortResult((a, b) => {
                 const authorA = typeof a.author === 'string' ? a.author : ''
                 const authorB = typeof b.author === 'string' ? b.author : ''
-                const compareResult = authorA.localeCompare(authorB)
-                return sortOrder === 'asc' ? compareResult : -compareResult
+                return authorA.localeCompare(authorB)
             })
         default:
             return result

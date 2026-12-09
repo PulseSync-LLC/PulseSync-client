@@ -17,6 +17,7 @@
         "delete": "Delete",
         "disable": "Disable",
         "disabled": "Disabled",
+        "dismissNotification": "Dismiss notification",
         "do": "Do",
         "done": "Done",
         "doneTitle": "Done",
@@ -658,7 +659,7 @@
             "titleEmpty": "No add-ons found",
             "titleFiltered": "Add-on not found"
         },
-        "optionsLabel": "Options",
+        "optionsLabel": "Add-on actions",
         "pageTitle": "Add-ons",
         "searchPlaceholder": "Search…",
         "supportedVersionsInfo": "This add-on works with Yandex Music versions: {{supported}}.",
@@ -669,8 +670,10 @@
     },
     "filters": {
         "authors": {
-            "title": "AUTHORS"
+            "shortLabel": "Author",
+            "title": "Authors"
         },
+        "resetAll": "Reset filters",
         "sort": {
             "az": "(A-Z)",
             "byAlphabet": "By alphabet{{order}}",
@@ -678,18 +681,21 @@
             "byDate": "By date",
             "bySize": "By size",
             "byType": "By type",
-            "title": "SORT",
+            "enabledFirst": "Enabled first",
+            "title": "Sort",
             "za": "(Z-A)"
         },
         "tags": {
-            "title": "TAGS"
+            "shortLabel": "Tag",
+            "title": "Tags"
         },
         "type": {
             "all": "All",
             "scripts": "Scripts",
+            "shortLabel": "Type",
             "themes": "Themes",
             "webAddons": "WebHost",
-            "title": "TYPE"
+            "title": "Add-on type"
         }
     },
     "header": {
@@ -1114,8 +1120,9 @@
         "removing": "Removing OBS widget…"
     },
     "options": {
-        "addonsDirectory": "Add-ons folder",
+        "addonsDirectory": "Open installed add-ons folder",
         "createAddon": "Create add-on",
+        "openLocalProject": "Open project from folder",
         "reloadAddons": "Reload add-ons"
     },
     "pages": {

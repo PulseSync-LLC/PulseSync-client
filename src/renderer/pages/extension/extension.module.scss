@@ -27,6 +27,12 @@
 }
 
 .leftSideInner {
+    --addon-sidebar-inset: 8px;
+    --addon-row-padding-start: 8px;
+    --addon-row-padding-end: 6px;
+    --addon-type-width: 24px;
+    --addon-toggle-width: 28px;
+
     box-sizing: border-box;
     display: flex;
 
@@ -38,7 +44,7 @@
     overflow-y: auto;
 
     background: var(--surface-secondary);
-    border-right: 1px solid var(--border);
+    border-inline-end: 1px solid var(--border);
 }
 
 .rightSide {
@@ -55,60 +61,50 @@
 }
 
 .topContainer {
-    box-sizing: border-box;
+    --addon-toolbar-action-width: 41px;
+
     display: flex;
 
-    gap: 6px;
+    flex-direction: column;
 
-    align-items: center;
+    margin: var(--addon-sidebar-inset) var(--addon-sidebar-inset) 10px;
 
-    min-height: 64px;
+    container: addon-sidebar-controls / inline-size;
 
-    padding: 15px 15px 7px;
-}
-
-.searchContainer {
-    display: flex;
-
-    flex: 1 1 auto;
-
-    align-items: center;
-
-    min-width: 0;
-    height: 42px;
-
-    overflow: hidden;
+    overflow: clip;
 
     background: var(--surface-primary);
     border: 1px solid var(--border);
     border-radius: 6px;
+}
+
+.searchContainer {
+    --search-border: var(--border);
+
+    box-sizing: border-box;
+    display: flex;
+
+    align-items: stretch;
+
+    min-width: 0;
+    height: 42px;
+
+    border-block-end: 1px solid var(--search-border);
 
     transition: var(--transition);
 
     &:focus-within,
     &:hover {
-        border-color: var(--border-hover);
+        --search-border: var(--border-hover);
     }
-}
-
-.searchIcon {
-    flex: 0 0 auto;
-
-    width: 20px;
-    height: 20px;
-
-    margin-left: 14px;
-
-    color: var(--text-muted);
 }
 
 .searchInput {
     flex: 1 1 auto;
 
     min-width: 0;
-    height: 100%;
 
-    padding: 0 10px;
+    padding: 0 12px;
 
     font: inherit;
     font-size: 14px;
@@ -116,90 +112,51 @@
 
     color: var(--text-primary);
 
+    appearance: none;
     outline: 0;
 
     background: transparent;
     border: 0;
 
     &::placeholder {
-        color: var(--text-muted);
+        color: var(--text-secondary);
     }
 }
 
-.filterButton,
 .optionsButton {
-    position: relative;
+    box-sizing: border-box;
+    display: grid;
 
-    display: inline-flex;
+    place-items: center;
 
-    flex: 0 0 42px;
-
-    align-items: center;
-    justify-content: center;
-
-    width: 42px;
-    height: 42px;
+    width: var(--addon-toolbar-action-width);
+    height: 100%;
 
     padding: 0;
 
-    color: var(--text-muted);
+    font-size: 20px;
+
+    color: var(--text-secondary);
 
     cursor: pointer;
 
     background: transparent;
     border: 0;
+    border-inline-start: 1px solid var(--search-border);
 
     transition: var(--transition);
 
     &:hover,
-    &:focus-visible {
+    &[aria-expanded='true'] {
         color: var(--text-primary);
-
-        outline: 0;
 
         background: var(--hover);
     }
-}
 
-.filterButton {
-    border-left: 1px solid var(--border);
-}
-
-.optionsButton {
-    font-size: 20px;
-
-    border: 1px solid var(--border);
-    border-radius: 6px;
-}
-
-.optionsButtonActive {
-    color: var(--accent-foreground);
-
-    background: var(--accent);
-}
-
-.count {
-    position: absolute;
-    top: 4px;
-    right: 4px;
-
-    display: flex;
-
-    align-items: center;
-    justify-content: center;
-
-    min-width: 14px;
-    height: 14px;
-
-    padding: 0 3px;
-
-    font-size: 9px;
-    font-weight: 800;
-
-    color: var(--accent-foreground);
-
-    background: var(--accent);
-    border-radius: 999px;
+    &:focus-visible {
+        outline: 2px solid var(--text-secondary);
+        outline-offset: -3px;
+    }
 }
 
 .addonList,
@@ -215,7 +172,11 @@
 }
 
 .addonList {
+    box-sizing: border-box;
+
     flex: 1 1 auto;
+
+    padding-inline: var(--addon-sidebar-inset);
 }
 
 .addonGroups {
@@ -236,7 +197,8 @@
     height: 32px;
     min-height: 32px;
 
-    padding: 0 16px;
+    padding-block: 0;
+    padding-inline: var(--addon-row-padding-start) var(--addon-row-padding-end);
 
     font-family: inherit;
     font-size: 14px;
@@ -249,7 +211,7 @@
 
     background: var(--surface-elevated);
     border: 0;
-    border-radius: 0;
+    border-radius: 6px;
 
     &:hover {
         background: var(--surface-elevated);
@@ -298,15 +260,13 @@
 }
 
 .addonGroupTitle.addonGroupDropTarget {
-    padding: 3px 6px;
-    margin: 0 -6px;
+    padding-block: 3px;
 }
 
 .addonGroupToggleIcon,
 .addonGroupSemanticIcon {
-    flex: 0 0 20px;
+    flex-shrink: 0;
 
-    width: 20px;
     height: 20px;
 
     color: var(--text-muted);
@@ -315,10 +275,18 @@
 }
 
 .addonGroupSemanticIcon {
-    margin-left: auto;
+    width: var(--addon-type-width);
+}
+
+.addonGroupToggleIcon {
+    width: var(--addon-toggle-width);
+
+    margin-inline-start: auto;
 }
 
 .addonGroupCount {
+    flex-shrink: 0;
+
     font-weight: 600;
 
     color: var(--text-muted);
@@ -343,7 +311,7 @@
     box-sizing: border-box;
     display: grid;
 
-    grid-template-columns: 30px 24px minmax(0, 1fr) auto 24px;
+    grid-template-columns: var(--addon-type-width) 24px minmax(0, 1fr) auto;
 
     gap: 7px;
 
@@ -352,7 +320,8 @@
     height: 32px;
     min-height: 32px;
 
-    padding: 0 14px;
+    padding-block: 0;
+    padding-inline: var(--addon-row-padding-start) var(--addon-row-padding-end);
 
     color: var(--text-secondary);
 
@@ -364,7 +333,7 @@
 
     &::before {
         position: absolute;
-        inset: 0 5px 0 44px;
+        inset: 0 5px;
         z-index: 0;
 
         content: '';
@@ -422,51 +391,85 @@
     }
 }
 
-.checkSelectSlot {
-    display: flex;
+.addonToggleSlot {
+    align-self: stretch;
 
-    width: 30px;
-    height: 100%;
+    width: var(--addon-toggle-width);
 }
 
-.checkSelect {
-    display: flex;
+.addonToggleHitArea {
+    display: grid;
 
-    align-items: center;
-    justify-content: flex-start;
+    place-items: center;
 
-    width: 30px;
+    width: 100%;
     height: 100%;
 
+    cursor: pointer;
+}
+
+.addonCheckbox {
+    --ps-checkbox-border-color: var(--text-primary);
+    --ps-checkbox-radius: 3px;
+    --ps-checkbox-fill-size: 10px;
+    --ps-checkbox-fill-radius: 1px;
+}
+
+.addonCheckboxFallback {
+    box-sizing: border-box;
+    display: grid;
+
+    place-items: center;
+
+    width: 18px;
+    height: 18px;
+
+    padding: 0;
+    margin: 0;
+
+    color: var(--text-primary);
+
+    appearance: none;
+    cursor: inherit;
+
+    border: 2px solid currentcolor;
+    border-radius: 3px;
+
+    &:checked::before {
+        width: 10px;
+        height: 10px;
+
+        content: '';
+
+        background: currentcolor;
+        border-radius: 1px;
+
+        @media (forced-colors: active) {
+            forced-color-adjust: none;
+
+            background: CanvasText;
+        }
+    }
+
+    &:focus-visible {
+        outline: 2px solid var(--text-primary);
+        outline-offset: 2px;
+    }
+}
+
+.addonRecoveryButton {
     padding: 0;
 
-    color: var(--text-disabled);
-
-    cursor: pointer;
+    color: var(--danger);
 
     background: transparent;
     border: 0;
     border-radius: 4px;
 
-    opacity: 0.85;
-
     &:focus-visible {
         outline: 2px solid var(--focus-ring);
         outline-offset: -2px;
     }
-}
-
-.checkSelectEnabled {
-    opacity: 1;
-}
-
-.checkSelectBlocked {
-    color: var(--danger);
-}
-
-.checkSelectEnabled.checkMarkTheme,
-.checkSelectEnabled.checkMarkScript {
-    color: var(--success);
 }
 
 .addonImageFrame {
@@ -524,33 +527,28 @@
     white-space: nowrap;
 }
 
-.addonMeta {
+.addonActions {
     display: flex;
-
-    grid-column: 4;
 
     gap: 7px;
 
     align-items: center;
-    justify-content: flex-end;
+    align-self: stretch;
 }
 
 .addonType {
     display: flex;
 
-    flex: 0 0 24px;
-
     align-items: center;
     justify-content: center;
 
-    width: 24px;
+    width: var(--addon-type-width);
     height: 24px;
 
-    color: var(--text-muted);
+    color: var(--text-secondary);
 
-    transform: translateX(8px);
-
-    img {
+    img,
+    svg {
         width: 20px;
         height: 20px;
 
@@ -559,10 +557,6 @@
 }
 
 .addonOrganizerSlot {
-    position: absolute;
-    top: 4px;
-    right: 6px;
-
     width: 24px;
     height: 24px;
 
@@ -610,7 +604,8 @@
 }
 
 .addonCard:hover .addonOrganizerSlot,
-.addonCard:focus-within .addonOrganizerSlot {
+.addonCard:focus-within .addonOrganizerSlot,
+.addonOrganizerSlot:has([aria-expanded='true']) {
     opacity: 1;
 }
 
@@ -702,7 +697,7 @@
     }
 }
 
-@media (width <= 1100px) {
+@media (width <= 1150px) {
     :root {
         --scrollWExtension: 280px;
     }
