@@ -415,48 +415,6 @@
     --ps-checkbox-fill-radius: 1px;
 }
 
-.addonCheckboxFallback {
-    box-sizing: border-box;
-    display: grid;
-
-    place-items: center;
-
-    width: 18px;
-    height: 18px;
-
-    padding: 0;
-    margin: 0;
-
-    color: var(--text-primary);
-
-    appearance: none;
-    cursor: inherit;
-
-    border: 2px solid currentcolor;
-    border-radius: 3px;
-
-    &:checked::before {
-        width: 10px;
-        height: 10px;
-
-        content: '';
-
-        background: currentcolor;
-        border-radius: 1px;
-
-        @media (forced-colors: active) {
-            forced-color-adjust: none;
-
-            background: CanvasText;
-        }
-    }
-
-    &:focus-visible {
-        outline: 2px solid var(--text-primary);
-        outline-offset: 2px;
-    }
-}
-
 .addonRecoveryButton {
     padding: 0;
 

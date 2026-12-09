@@ -2673,9 +2673,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@pulsesync/uikit@npm:2.1.5":
-  version: 2.1.5
-  resolution: "@pulsesync/uikit@npm:2.1.5"
+"@pulsesync/uikit@npm:2.2.1":
+  version: 2.2.1
+  resolution: "@pulsesync/uikit@npm:2.2.1"
   dependencies:
     "@xyflow/react": "npm:^12.10.2"
     clsx: "npm:^2.1.1"
@@ -2686,7 +2686,7 @@ __metadata:
     react-dom: ">=18.0.0"
     react-is: ">=16.0.0"
     recharts: ">=2.0.0"
-  checksum: 10c0/f08ccc6aa845f10b53f34367afbaab162d73bcc91a2cb22f02abb18bc5b236e451d84e19a63efc21735b3f628db1de40ab1295f1578fc22bbdb3831eb6688c57
+  checksum: 10c0/f818e76a1e67f0b967a6ff29e1b7a509498f69463cdba2bece44124999062b1c731147e1adeefff0a7892c6292b1838ac617e76cac4039ba97bd02b8205b66ae
   languageName: node
   linkType: hard
 
@@ -4469,7 +4469,7 @@ __metadata:
     "@emotion/styled": "npm:^11.14.1"
     "@lezer/highlight": "npm:1.2.5"
     "@mui/joy": "npm:^5.0.0-beta.52"
-    "@pulsesync/uikit": "npm:2.1.5"
+    "@pulsesync/uikit": "npm:2.2.1"
     "@radix-ui/react-tooltip": "npm:^1.4.1"
     "@rolldown/plugin-babel": "npm:^0.3.1"
     "@sentry/cli": "npm:3.8.2"

@@ -1,7 +1,7 @@
 import React from 'react'
 
 import { Skeleton } from '@pulsesync/uikit/feedback'
-import * as kitInputs from '@pulsesync/uikit/inputs'
+import { Checkbox } from '@pulsesync/uikit/inputs'
 import { DropdownMenu, type DropdownMenuItem } from '@pulsesync/uikit/navigation'
 import cn from 'clsx'
 import { useTranslation } from 'react-i18next'
@@ -23,10 +23,6 @@ import * as extensionStylesV2 from '@pages/extension/extension.module.scss'
 import type { DesktopAddonRecoveryEntry } from '@common/addons/recovery'
 import type { DesktopAddonOrganizationCategory } from '@common/desktopApi/contract'
 import type Addon from '@entities/addon/model/addon.interface'
-
-// Older published UI kit builds still use the native checkbox in add-on rows.
-const kitCheckbox = Reflect.get(kitInputs, 'Checkbox') as React.ComponentType<React.ComponentPropsWithoutRef<'input'>> | undefined
-const AddonCheckbox = kitCheckbox ?? 'input'
 
 type Props = {
     recoveryEntries: DesktopAddonRecoveryEntry[]
@@ -246,9 +242,8 @@ export default function AddonCard({
                         </button>
                     ) : (
                         <label className={extensionStylesV2.addonToggleHitArea}>
-                            <AddonCheckbox
-                                type="checkbox"
-                                className={cn(extensionStylesV2.addonCheckbox, !kitCheckbox && extensionStylesV2.addonCheckboxFallback)}
+                            <Checkbox
+                                className={extensionStylesV2.addonCheckbox}
                                 aria-labelledby={addonNameId}
                                 checked={isEnabled}
                                 onChange={event => (event.currentTarget.checked ? onEnable(addon) : onDisable(addon))}
