@@ -54,6 +54,7 @@ export type ListeningOperation =
     | { type: 'control'; action: ListeningAction }
 export interface ListeningView {
     available: boolean
+    canCreateRoom?: boolean
     connection: 'idle' | 'connecting' | 'connected' | 'reconnecting'
     userId: string | null
     room: ListeningRoom | null

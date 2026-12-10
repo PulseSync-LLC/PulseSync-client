@@ -1189,6 +1189,7 @@
                 "UNAVAILABLE": "Could not complete the action. Please try again.",
                 "INVITE_INVALID": "The invitation code is invalid or expired.",
                 "ROOM_FULL": "The room is full.",
+                "SUBSCRIPTION_REQUIRED": "You need an active subscription to create a room.",
                 "ALREADY_IN_ROOM": "You are already in a room.",
                 "MOD_UNAVAILABLE": "Connect one Music app with a current mod.",
                 "RATE_LIMITED": "Too many requests. Please wait a moment.",

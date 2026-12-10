@@ -90,6 +90,7 @@ export default function JointPage() {
     const connection = connecting ? 'connecting' : state.connection
     const lostRoomConnection = Boolean(room && !connected)
     const canJoin = !busy && !connecting && state.available && state.modReady && Boolean(invitation.trim())
+    const subscriptionRequired = state.canCreateRoom === false
     const playbackStatus =
         connected && room?.status === 'open' && room.controller?.connection === 'online' ? (room.playback?.actual.status ?? 'waiting') : 'waiting'
     return (
@@ -130,7 +131,13 @@ export default function JointPage() {
                                 <section className={styles.panel} aria-labelledby="listening-create-title">
                                     <div className={styles.sectionHeading}>
                                         <h2 id="listening-create-title">{t('pages.joint.ui.createTitle')}</h2>
-                                        <p>{t('pages.joint.ui.createDescription')}</p>
+                                        <p>
+                                            {t(
+                                                subscriptionRequired
+                                                    ? 'pages.joint.errors.SUBSCRIPTION_REQUIRED'
+                                                    : 'pages.joint.ui.createDescription',
+                                            )}
+                                        </p>
                                     </div>
                                     <Button
                                         variant="primary"
@@ -138,7 +145,7 @@ export default function JointPage() {
                                         uppercase={false}
                                         icon={<MdAdd />}
                                         className={styles.primaryAction}
-                                        disabled={busy || connecting || !state.available || !state.modReady}
+                                        disabled={busy || connecting || !state.available || !state.modReady || subscriptionRequired}
                                         onClick={() => void run({ type: 'create' })}
                                     >
                                         {t('pages.joint.create')}

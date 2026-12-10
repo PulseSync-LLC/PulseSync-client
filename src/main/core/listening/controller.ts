@@ -224,6 +224,7 @@ export class ListeningController {
                 this.url = url.origin
                 this.socketPath = socketPath
                 this.view.available = true
+                this.view.canCreateRoom = typeof configuration.canCreateRoom === 'boolean' ? configuration.canCreateRoom : undefined
                 if (this.connection.connected && this.view.connection === 'connected' && this.view.error === 'ACCESS_UNAVAILABLE')
                     this.view.error = null
             } catch (error) {
@@ -236,6 +237,7 @@ export class ListeningController {
                     this.rememberParticipation(false)
                     this.clearRoom()
                     this.view.available = false
+                    this.view.canCreateRoom = undefined
                 }
             } finally {
                 if (generation === this.generation) {
@@ -576,6 +578,7 @@ export class ListeningController {
         if (
             previous &&
             previous.available === snapshot.available &&
+            previous.canCreateRoom === snapshot.canCreateRoom &&
             previous.connection === snapshot.connection &&
             previous.userId === snapshot.userId &&
             previous.room === snapshot.room &&
