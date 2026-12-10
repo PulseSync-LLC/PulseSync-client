@@ -3267,27 +3267,98 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@sentry/cli-sqlite-wasm@npm:0.8.59":
-  version: 0.8.59
-  resolution: "@sentry/cli-sqlite-wasm@npm:0.8.59"
-  dependencies:
-    node-sqlite3-wasm: "npm:0.8.59"
-  checksum: 10c0/0247753bf05d1fedd5f56ce6bbadb2241cd6f52cdae1bac0210cd06b72360142b6216ed5013006daf7266e950a480db8667fd4bfe63872cf3d262a41e7b6058d
+"@sentry/cli-darwin@npm:3.8.4":
+  version: 3.8.4
+  resolution: "@sentry/cli-darwin@npm:3.8.4"
+  conditions: os=darwin
   languageName: node
   linkType: hard
 
-"@sentry/cli@npm:4.7.0":
-  version: 4.7.0
-  resolution: "@sentry/cli@npm:4.7.0"
+"@sentry/cli-linux-arm64@npm:3.8.4":
+  version: 3.8.4
+  resolution: "@sentry/cli-linux-arm64@npm:3.8.4"
+  conditions: (os=linux | os=freebsd | os=android) & cpu=arm64
+  languageName: node
+  linkType: hard
+
+"@sentry/cli-linux-arm@npm:3.8.4":
+  version: 3.8.4
+  resolution: "@sentry/cli-linux-arm@npm:3.8.4"
+  conditions: (os=linux | os=freebsd | os=android) & cpu=arm
+  languageName: node
+  linkType: hard
+
+"@sentry/cli-linux-i686@npm:3.8.4":
+  version: 3.8.4
+  resolution: "@sentry/cli-linux-i686@npm:3.8.4"
+  conditions: (os=linux | os=freebsd | os=android) & (cpu=x86 | cpu=ia32)
+  languageName: node
+  linkType: hard
+
+"@sentry/cli-linux-x64@npm:3.8.4":
+  version: 3.8.4
+  resolution: "@sentry/cli-linux-x64@npm:3.8.4"
+  conditions: (os=linux | os=freebsd | os=android) & cpu=x64
+  languageName: node
+  linkType: hard
+
+"@sentry/cli-win32-arm64@npm:3.8.4":
+  version: 3.8.4
+  resolution: "@sentry/cli-win32-arm64@npm:3.8.4"
+  conditions: os=win32 & cpu=arm64
+  languageName: node
+  linkType: hard
+
+"@sentry/cli-win32-i686@npm:3.8.4":
+  version: 3.8.4
+  resolution: "@sentry/cli-win32-i686@npm:3.8.4"
+  conditions: os=win32 & (cpu=x86 | cpu=ia32)
+  languageName: node
+  linkType: hard
+
+"@sentry/cli-win32-x64@npm:3.8.4":
+  version: 3.8.4
+  resolution: "@sentry/cli-win32-x64@npm:3.8.4"
+  conditions: os=win32 & cpu=x64
+  languageName: node
+  linkType: hard
+
+"@sentry/cli@npm:3.8.4":
+  version: 3.8.4
+  resolution: "@sentry/cli@npm:3.8.4"
   dependencies:
-    "@sentry/cli-sqlite-wasm": "npm:0.8.59"
+    "@sentry/cli-darwin": "npm:3.8.4"
+    "@sentry/cli-linux-arm": "npm:3.8.4"
+    "@sentry/cli-linux-arm64": "npm:3.8.4"
+    "@sentry/cli-linux-i686": "npm:3.8.4"
+    "@sentry/cli-linux-x64": "npm:3.8.4"
+    "@sentry/cli-win32-arm64": "npm:3.8.4"
+    "@sentry/cli-win32-i686": "npm:3.8.4"
+    "@sentry/cli-win32-x64": "npm:3.8.4"
+    progress: "npm:^2.0.3"
+    proxy-from-env: "npm:^1.1.0"
+    undici: "npm:^6.22.0"
+    which: "npm:^2.0.2"
   dependenciesMeta:
-    "@sentry/cli-sqlite-wasm":
+    "@sentry/cli-darwin":
+      optional: true
+    "@sentry/cli-linux-arm":
+      optional: true
+    "@sentry/cli-linux-arm64":
+      optional: true
+    "@sentry/cli-linux-i686":
+      optional: true
+    "@sentry/cli-linux-x64":
+      optional: true
+    "@sentry/cli-win32-arm64":
+      optional: true
+    "@sentry/cli-win32-i686":
+      optional: true
+    "@sentry/cli-win32-x64":
       optional: true
   bin:
-    sentry: dist/bin.cjs
-    sentry-cli: dist/bin.cjs
-  checksum: 10c0/63edece02a474641f8e9004adebf8763a1b503a01cc65633caeff663e54f9c38a0b2b19afe8afcfd5d536585e71180d2cad7cfa8d5490eb4a029fa3c612b6b07
+    sentry-cli: bin/sentry-cli
+  checksum: 10c0/572f2e887c046e09ffcea301e3a653a5fc0f0cec1e2fcf1fab5a03806cb56148959f03f4b1438a3dc228b5bc1955ba2dc29b76e04c5626c63249fcee1209980f
   languageName: node
   linkType: hard
 
@@ -4353,7 +4424,7 @@ __metadata:
     "@pulsesync/uikit": "npm:2.2.1"
     "@radix-ui/react-tooltip": "npm:^1.4.4"
     "@rolldown/plugin-babel": "npm:^0.3.2"
-    "@sentry/cli": "npm:4.7.0"
+    "@sentry/cli": "npm:3.8.4"
     "@sentry/electron": "npm:8.5.0"
     "@tanstack/react-virtual": "npm:^3.14.33"
     "@types/lodash.debounce": "npm:^4.0.9"
@@ -8516,13 +8587,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"node-sqlite3-wasm@npm:0.8.59":
-  version: 0.8.59
-  resolution: "node-sqlite3-wasm@npm:0.8.59"
-  checksum: 10c0/8eb37af14fff0d661d9c3f6a09af69d5905321338860f027db79cd3aac766b4d2d8a36f9871c34bcf2a19a5fb32c0402e0abf8505696c7ad6993b26e88029200
-  languageName: node
-  linkType: hard
-
 "nopt@npm:^10.0.0":
   version: 10.0.1
   resolution: "nopt@npm:10.0.1"
@@ -9179,6 +9243,13 @@ __metadata:
   version: 3.6.0
   resolution: "protocol-buffers-schema@npm:3.6.0"
   checksum: 10c0/23a08612e5cc903f917ae3b680216ccaf2d889c61daa68d224237f455182fa96fff16872ac94b1954b5dd26fc7e8ce7e9360c54d54ea26218d107b2f059fca37
+  languageName: node
+  linkType: hard
+
+"proxy-from-env@npm:^1.1.0":
+  version: 1.1.0
+  resolution: "proxy-from-env@npm:1.1.0"
+  checksum: 10c0/fe7dd8b1bdbbbea18d1459107729c3e4a2243ca870d26d34c2c1bcd3e4425b7bcc5112362df2d93cc7fb9746f6142b5e272fd1cc5c86ddf8580175186f6ad42b
   languageName: node
   linkType: hard
 
@@ -10770,6 +10841,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"undici@npm:^6.22.0":
+  version: 6.29.2
+  resolution: "undici@npm:6.29.2"
+  checksum: 10c0/40b4a86b81214203447e51cba89a6185ff2fb9fe5b75cf0b00b2a4121e9016f90497e432508d63dd0aa1bf3d703572c5939a212bb27b06dbae6c8cd46094bc13
+  languageName: node
+  linkType: hard
+
 "undici@npm:^6.25.0":
   version: 6.25.0
   resolution: "undici@npm:6.25.0"
@@ -11118,7 +11196,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"which@npm:^2.0.1":
+"which@npm:^2.0.1, which@npm:^2.0.2":
   version: 2.0.2
   resolution: "which@npm:2.0.2"
   dependencies:
