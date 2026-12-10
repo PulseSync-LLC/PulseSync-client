@@ -8,13 +8,15 @@ import * as styles from '../joint.module.scss'
 import type { ListeningParticipant, ListeningRoom, ListeningView } from '@common/listening/types'
 
 interface Props {
+    connection: ListeningView['connection']
+    modReady: boolean
     diagnostics: NonNullable<ListeningView['diagnostics']>
     queue?: ListeningRoom['queue']
     participants?: ListeningParticipant[]
     userId?: string | null
 }
 
-export default function ListeningDiagnostics({ diagnostics, queue, participants = [], userId }: Props) {
+export default function ListeningDiagnostics({ connection, modReady, diagnostics, queue, participants = [], userId }: Props) {
     const { t } = useTranslation()
     const milliseconds = (value: number | null) =>
         value === null ? t('pages.joint.diagnostics.unknown') : `${value} ${t('pages.joint.diagnostics.ms')}`
@@ -35,6 +37,27 @@ export default function ListeningDiagnostics({ diagnostics, queue, participants 
                     title: <span className={styles.diagnosticsTitle}>{t('pages.joint.diagnostics.title')}</span>,
                     content: (
                         <dl className={styles.diagnosticValues}>
+                            <div>
+                                <dt>{t('pages.joint.ui.service')}</dt>
+                                <dd>{t('pages.joint.connection.' + connection)}</dd>
+                            </div>
+                            <div>
+                                <dt>{t('pages.joint.diagnostics.mod')}</dt>
+                                <dd>{t(modReady ? 'pages.joint.diagnostics.modConnected' : 'pages.joint.diagnostics.modDisconnected')}</dd>
+                            </div>
+                            {connection !== 'connected' && diagnostics.reconnectAttempt > 0 && (
+                                <div>
+                                    <dt>{t('pages.joint.diagnostics.reconnect')}</dt>
+                                    <dd>
+                                        {diagnostics.retryInMs === null
+                                            ? t('pages.joint.ui.retryAttempt', { attempt: diagnostics.reconnectAttempt })
+                                            : t('pages.joint.diagnostics.retry', {
+                                                  attempt: diagnostics.reconnectAttempt,
+                                                  delay: age(diagnostics.retryInMs),
+                                              })}
+                                    </dd>
+                                </div>
+                            )}
                             <div>
                                 <dt>{t('pages.joint.diagnostics.rtt')}</dt>
                                 <dd>{milliseconds(diagnostics.rttMs)}</dd>

@@ -1,15 +1,14 @@
 import { useEffect, useState } from 'react'
 
 import { Button } from '@pulsesync/uikit/actions'
+import { Badge } from '@pulsesync/uikit/data-display'
 import { Input } from '@pulsesync/uikit/inputs'
 import { useTranslation } from 'react-i18next'
-import { MdAdd, MdContentCopy, MdLogin, MdLogout, MdRefresh } from 'react-icons/md'
+import { MdAdd, MdContentCopy, MdLogin, MdLogout, MdRefresh, MdWarningAmber } from 'react-icons/md'
 
 import { useListening } from '@app/providers/ListeningProvider'
 import PageLayout from '@widgets/layout/PageLayout'
 import { desktopApi } from '@shared/desktop/desktopApi'
-import { staticAsset } from '@shared/lib/staticAssets'
-import ButtonV2 from '@shared/ui/buttonV2'
 import Scrollbar from '@shared/ui/PSUI/Scrollbar'
 
 import ListeningDiagnostics from './ui/ListeningDiagnostics'
@@ -35,16 +34,12 @@ export default function JointPage() {
     const room = state.room
     const diagnostics = state.diagnostics
     const connected = state.connection === 'connected'
-    const host = room?.hostUserId === state.userId
     const owner = room?.ownerUserId === state.userId
     const offered = room?.hostOffer?.targetUserId === state.userId
     useEffect(() => setError(''), [state.connection, room?.roomId])
-    const age = (value: number | null | undefined) =>
-        value === null || value === undefined
-            ? t('pages.joint.diagnostics.unknown')
-            : t('pages.joint.diagnostics.seconds', {
-                  count: Math.ceil(value / 1000),
-              })
+    useEffect(() => {
+        if (state.modReady) setError(current => (current === 'MOD_UNAVAILABLE' ? '' : current))
+    }, [state.modReady])
     const retry = async () => {
         setBusy(true)
         setError('')
@@ -77,7 +72,9 @@ export default function JointPage() {
             setBusy(false)
         }
     }
+    const showMusicWarning = state.available && !state.loading && !state.modReady
     const issue = error || state.error
+    const showIssue = issue && !(issue === 'MOD_UNAVAILABLE' && showMusicWarning)
     const participationEnded = issue === 'ROOM_ENDED' || issue === 'ROOM_REMOVED'
     const activeCode =
         inviteCode && room && inviteCode.roomId === room.roomId && performance.now() - inviteCode.createdAt < 600000 ? inviteCode.code : null
@@ -90,43 +87,29 @@ export default function JointPage() {
         }
     }
     const connecting = state.loading || state.connection === 'connecting'
+    const connection = connecting ? 'connecting' : state.connection
+    const lostRoomConnection = Boolean(room && !connected)
     const canJoin = !busy && !connecting && state.available && state.modReady && Boolean(invitation.trim())
     const playbackStatus =
         connected && room?.status === 'open' && room.controller?.connection === 'online' ? (room.playback?.actual.status ?? 'waiting') : 'waiting'
     return (
-        <PageLayout title={t('pages.joint.title')} className={styles.page}>
+        <PageLayout title={t('pages.joint.title')} titleDetail={room ? { label: t('pages.joint.ui.roomTitle') } : undefined} className={styles.page}>
             <Scrollbar className={styles.scrollArea} classNameInner={styles.scrollContent}>
                 <div className={styles.content}>
-                    <header className={styles.header}>
-                        <div>
-                            <h1>{t(room ? 'pages.joint.ui.roomTitle' : 'pages.joint.ui.startTitle')}</h1>
-                            <p>
-                                {room && <>{t('pages.joint.roomStatus.' + room.status)} · </>}
-                                {t(room ? (host ? 'pages.joint.hostHint' : 'pages.joint.listenerHint') : 'pages.joint.ui.startDescription')}
-                            </p>
+                    {showMusicWarning && (
+                        <div className={styles.notice} role="alert">
+                            <MdWarningAmber aria-hidden="true" />
+                            <p>{t('pages.joint.modRequired')}</p>
                         </div>
-                        <span className={styles.serviceStatus} data-connected={connected} role="status">
-                            <span aria-hidden="true" />
-                            {t('pages.joint.connection.' + (connecting ? 'connecting' : state.connection))}
-                        </span>
-                    </header>
-                    {(issue || (room && !connected)) && (
+                    )}
+                    {(showIssue || lostRoomConnection) && (
                         <section className={styles.notice} aria-label={t('pages.joint.ui.connectionTitle')}>
-                            <div>
-                                {issue && (
-                                    <p role="alert">{t('pages.joint.errors.' + issue, { defaultValue: t('pages.joint.errors.UNAVAILABLE') })}</p>
-                                )}
-                                {!connected && diagnostics && diagnostics.reconnectAttempt > 0 && (
-                                    <p className={styles.muted}>
-                                        {diagnostics.retryInMs === null
-                                            ? t('pages.joint.ui.retryAttempt', { attempt: diagnostics.reconnectAttempt })
-                                            : t('pages.joint.diagnostics.retry', {
-                                                  attempt: diagnostics.reconnectAttempt,
-                                                  delay: age(diagnostics.retryInMs),
-                                              })}
-                                    </p>
-                                )}
-                            </div>
+                            <MdWarningAmber aria-hidden="true" />
+                            <p role="alert">
+                                {showIssue
+                                    ? t('pages.joint.errors.' + issue, { defaultValue: t('pages.joint.errors.UNAVAILABLE') })
+                                    : t('pages.joint.staleParticipants')}
+                            </p>
                             {!connected && !participationEnded && (
                                 <Button
                                     variant="secondary"
@@ -149,22 +132,17 @@ export default function JointPage() {
                                         <h2 id="listening-create-title">{t('pages.joint.ui.createTitle')}</h2>
                                         <p>{t('pages.joint.ui.createDescription')}</p>
                                     </div>
-                                    <div className={styles.musicConnection}>
-                                        <img src={staticAsset('assets/icons/homeYandexMusic.svg')} alt="" />
-                                        <div>
-                                            <strong>{t('pages.joint.diagnostics.mod')}</strong>
-                                            <span>{t(state.modReady ? 'pages.joint.diagnostics.modConnected' : 'pages.joint.ui.notConnected')}</span>
-                                        </div>
-                                    </div>
-                                    {!state.modReady && <p className={styles.hint}>{t('pages.joint.modRequired')}</p>}
-                                    <ButtonV2
+                                    <Button
+                                        variant="primary"
+                                        size="sm"
+                                        uppercase={false}
+                                        icon={<MdAdd />}
                                         className={styles.primaryAction}
                                         disabled={busy || connecting || !state.available || !state.modReady}
                                         onClick={() => void run({ type: 'create' })}
                                     >
-                                        <MdAdd aria-hidden="true" />
                                         {t('pages.joint.create')}
-                                    </ButtonV2>
+                                    </Button>
                                 </section>
                             ) : (
                                 <>
@@ -172,13 +150,15 @@ export default function JointPage() {
                                         <section className={styles.offer}>
                                             <p>{t('pages.joint.offerHint')}</p>
                                             <div className={styles.actions}>
-                                                <ButtonV2
-                                                    className={styles.primaryAction}
+                                                <Button
+                                                    variant="primary"
+                                                    size="sm"
+                                                    uppercase={false}
                                                     disabled={busy || !connected || !state.modReady}
                                                     onClick={() => void run({ type: 'accept' })}
                                                 >
                                                     {t('pages.joint.accept')}
-                                                </ButtonV2>
+                                                </Button>
                                                 <Button
                                                     variant="secondary"
                                                     size="sm"
@@ -191,7 +171,7 @@ export default function JointPage() {
                                             </div>
                                         </section>
                                     )}
-                                    <section aria-labelledby="listening-participants-title">
+                                    <section className={styles.panel} aria-labelledby="listening-participants-title">
                                         <div className={styles.sectionHeader}>
                                             <h2 id="listening-participants-title">{t('pages.joint.ui.participantsTitle')}</h2>
                                             <span className={styles.count}>
@@ -199,13 +179,14 @@ export default function JointPage() {
                                                 {room.participantLimit !== undefined && ` / ${room.participantLimit}`}
                                             </span>
                                         </div>
-                                        {room.participantLimit !== undefined && (
-                                            <p className={styles.hint}>
-                                                {t(room.participantLimit === 3 ? 'pages.joint.ui.freeCapacity' : 'pages.joint.ui.premiumCapacity')}
-                                                {room.participants.length > room.participantLimit && <> {t('pages.joint.ui.overCapacity')}</>}
+                                        {room.status !== 'open' && (
+                                            <p className={styles.hint} role="status">
+                                                {t('pages.joint.roomStatus.' + room.status)}
                                             </p>
                                         )}
-                                        {!connected && <p className={styles.hint}>{t('pages.joint.staleParticipants')}</p>}
+                                        {room.participantLimit !== undefined && room.participants.length > room.participantLimit && (
+                                            <p className={styles.hint}>{t('pages.joint.ui.overCapacity')}</p>
+                                        )}
                                         <ul className={styles.participants}>
                                             {room.participants.map((participant, index) => (
                                                 <li key={participant.userId}>
@@ -269,29 +250,43 @@ export default function JointPage() {
                                             onChange={event => setInvitation(event.target.value)}
                                         />
                                     </div>
-                                    <ButtonV2 type="submit" className={styles.primaryAction} disabled={!canJoin}>
-                                        <MdLogin aria-hidden="true" />
+                                    <Button type="submit" variant="primary" size="sm" uppercase={false} icon={<MdLogin />} disabled={!canJoin}>
                                         {t('pages.joint.join')}
-                                    </ButtonV2>
+                                    </Button>
                                 </form>
                             ) : (
-                                <section className={styles.panel}>
-                                    <div className={styles.sectionHeading}>
-                                        <h2>{t(owner ? 'pages.joint.ui.inviteTitle' : 'pages.joint.ui.roomTitle')}</h2>
-                                        <p>{t(owner ? 'pages.joint.ui.inviteDescription' : 'pages.joint.roomStatus.' + room.status)}</p>
+                                <section className={styles.panel} aria-label={t(owner ? 'pages.joint.ui.inviteTitle' : 'pages.joint.ui.roomTitle')}>
+                                    <div className={styles.sectionHeader}>
+                                        {owner && <h2>{t('pages.joint.ui.inviteTitle')}</h2>}
+                                        <span className={styles.serviceStatus} data-connected={connected} role="status">
+                                            <Badge
+                                                variant={connected ? 'success' : 'neutral'}
+                                                size="sm"
+                                                uppercase={false}
+                                                className={styles.statusBadge}
+                                            >
+                                                {t('pages.joint.connection.' + connection)}
+                                            </Badge>
+                                        </span>
                                     </div>
                                     {owner && (
                                         <>
-                                            {activeCode ? (
-                                                <Input size="sm" value={activeCode} readOnly aria-label={t('pages.joint.invitation')} />
-                                            ) : (
-                                                <p className={styles.hint}>{t('pages.joint.ui.codeNotCreated')}</p>
+                                            {activeCode && (
+                                                <div className={styles.field}>
+                                                    <Input size="sm" value={activeCode} readOnly aria-label={t('pages.joint.invitation')} />
+                                                    <p className={styles.hint}>{t('pages.joint.ui.inviteLifetime')}</p>
+                                                </div>
                                             )}
-                                            <ButtonV2 className={styles.primaryAction} disabled={busy || !connected} onClick={() => void copyCode()}>
-                                                <MdContentCopy aria-hidden="true" />
+                                            <Button
+                                                variant="primary"
+                                                size="sm"
+                                                uppercase={false}
+                                                icon={activeCode ? <MdContentCopy /> : <MdAdd />}
+                                                disabled={busy || !connected}
+                                                onClick={() => void copyCode()}
+                                            >
                                                 {t(activeCode ? 'pages.joint.copyInvite' : 'pages.joint.ui.createInvite')}
-                                            </ButtonV2>
-                                            <p className={styles.hint}>{t('pages.joint.ui.inviteLifetime')}</p>
+                                            </Button>
                                         </>
                                     )}
                                     <div className={styles.roomFooter}>
@@ -310,22 +305,10 @@ export default function JointPage() {
                                     </div>
                                 </section>
                             )}
-                            <section className={styles.connectionPanel} aria-labelledby="listening-connection-title">
-                                <h2 id="listening-connection-title">{t('pages.joint.ui.connectionTitle')}</h2>
-                                <dl className={styles.connectionValues}>
-                                    <div>
-                                        <dt>{t('pages.joint.ui.service')}</dt>
-                                        <dd>{t('pages.joint.connection.' + (connecting ? 'connecting' : state.connection))}</dd>
-                                    </div>
-                                    <div>
-                                        <dt>{t('pages.joint.diagnostics.mod')}</dt>
-                                        <dd>{t(state.modReady ? 'pages.joint.diagnostics.modConnected' : 'pages.joint.ui.notConnected')}</dd>
-                                    </div>
-                                </dl>
-                                {room && !state.modReady && <p className={styles.hint}>{t('pages.joint.modRequired')}</p>}
-                            </section>
                             {diagnostics && (
                                 <ListeningDiagnostics
+                                    connection={connection}
+                                    modReady={state.modReady}
                                     diagnostics={diagnostics}
                                     queue={room?.queue}
                                     participants={room?.participants}
