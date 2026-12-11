@@ -10,7 +10,7 @@ import { CLIENT_EXPERIMENTS, useExperiments } from '@app/providers/experiments'
 import { useListening } from '@app/providers/ListeningProvider'
 import { useModalContext } from '@app/providers/modal'
 import Header from '@widgets/layout/header'
-import { useLayoutInstallers } from '@widgets/layout/model/useLayoutInstallers'
+import { LayoutInstallersContext } from '@widgets/layout/model/useLayoutInstallers'
 import ModUpdateBanner from '@widgets/layout/ui/ModUpdateBanner'
 import userContext from '@entities/user/model/context'
 import { desktopApi } from '@shared/desktop/desktopApi'
@@ -34,8 +34,7 @@ interface LayoutProps {
 }
 
 const Layout: React.FC<LayoutProps> = ({ title, titleDetail, children, goBack }) => {
-    const { app, setApp, updateAvailable, modInfo, musicInstalled, setMusicInstalled, setMusicVersion, isAutonomousMode, loading } =
-        useContext(userContext)
+    const { app, updateAvailable, modInfo, musicInstalled, isAutonomousMode, loading } = useContext(userContext)
     const { t } = useTranslation()
     const { Modals, openModal } = useModalContext()
     const navigate = useNavigate()
@@ -43,21 +42,7 @@ const Layout: React.FC<LayoutProps> = ({ title, titleDetail, children, goBack })
     const [isPreparingUpdate, setIsPreparingUpdate] = useState(false)
     const updateDialogRef = useRef<HTMLDialogElement>(null)
     const updateTitleId = useId()
-    const { isModUpdateAvailable, modInstallError, startUpdate } = useLayoutInstallers({
-        app,
-        modInfo,
-        musicInstalled,
-        openModal,
-        setApp,
-        setMusicInstalled,
-        setMusicVersion,
-        t,
-        modals: {
-            LINUX_ASAR_PATH: Modals.LINUX_ASAR_PATH,
-            LINUX_PERMISSIONS_MODAL: Modals.LINUX_PERMISSIONS_MODAL,
-            MOD_CHANGELOG: Modals.MOD_CHANGELOG,
-        },
-    })
+    const installers = useContext(LayoutInstallersContext)
     const listening = useListening()
     const storePageEnabled = !experimentsLoading && isExperimentEnabled(CLIENT_EXPERIMENTS.ClientExtensionStoreAccess, false)
     const usersPageEnabled = !experimentsLoading && isExperimentEnabled(CLIENT_EXPERIMENTS.ClientUsersPageAccess, false)
@@ -166,14 +151,16 @@ const Layout: React.FC<LayoutProps> = ({ title, titleDetail, children, goBack })
                             )}
                         </div>
                     </div>
-                    <ModUpdateBanner
-                        app={app}
-                        isModUpdateAvailable={isModUpdateAvailable && !(app.mod.installed && app.mod.version)}
-                        modInstallError={modInstallError}
-                        modInfo={modInfo}
-                        onStartUpdate={startUpdate}
-                        t={t}
-                    />
+                    {installers && (
+                        <ModUpdateBanner
+                            app={app}
+                            isModUpdateAvailable={installers.isModUpdateAvailable && !(app.mod.installed && app.mod.version)}
+                            modInstallError={installers.modInstallError}
+                            modInfo={modInfo}
+                            onStartUpdate={installers.startUpdate}
+                            t={t}
+                        />
+                    )}
                     {children}
                 </div>
             </div>

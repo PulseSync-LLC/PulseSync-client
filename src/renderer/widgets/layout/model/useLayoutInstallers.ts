@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { createContext, useCallback, useEffect, useRef, useState } from 'react'
 
-import { isDev } from '@common/appConfig'
 import { installModRelease } from '@entities/mod/lib/installModRelease'
 import { isModReleaseUpdateAvailable } from '@entities/mod/lib/modReleaseUpdate'
 import { desktopApi } from '@shared/desktop/desktopApi'
@@ -72,10 +71,6 @@ export function useLayoutInstallers({ app, modInfo, musicInstalled, openModal, s
         }
     }, [])
 
-    const isUserDeveloper = useCallback((userPerms?: string) => {
-        return userPerms === 'developer' || isDev
-    }, [])
-
     useEffect(() => {
         appRef.current = app
     }, [app])
@@ -114,9 +109,6 @@ export function useLayoutInstallers({ app, modInfo, musicInstalled, openModal, s
     )
 
     useEffect(() => {
-        if ((window as any).__listenersAdded) return
-        ;(window as any).__listenersAdded = true
-
         const handleModInstallStarted = (data?: { isUpdate?: boolean; prepared?: boolean }) => {
             const wasInstalled = Boolean(appRef.current.mod.installed && appRef.current.mod.version)
             const isUpdate = (typeof data?.isUpdate === 'boolean' ? data.isUpdate : wasInstalled) && wasInstalled
@@ -326,7 +318,6 @@ export function useLayoutInstallers({ app, modInfo, musicInstalled, openModal, s
             unsubscribeDownloadProgress()
             unsubscribeDownloadSuccess()
             unsubscribeDownloadFailure()
-            ;(window as any).__listenersAdded = false
         }
     }, [
         getModInstallErrorText,
@@ -358,10 +349,9 @@ export function useLayoutInstallers({ app, modInfo, musicInstalled, openModal, s
             )
             return
         }
-        const releases =
-            !latestRelease?.downloadUrl && appRef.current.mod.integrityBlocked
-                ? ((await desktopApi.mods.getReleases().catch(() => [])) as ModInterface[] | undefined)
-                : undefined
+        const releases = !latestRelease?.downloadUrl
+            ? ((await desktopApi.mods.getReleases().catch(() => [])) as ModInterface[] | undefined)
+            : undefined
         const release = latestRelease?.downloadUrl ? latestRelease : releases?.[0]
         if (!release?.downloadUrl) {
             toast.custom(
@@ -389,6 +379,7 @@ export function useLayoutInstallers({ app, modInfo, musicInstalled, openModal, s
         isModUpdateAvailable,
         modInstallError,
         startUpdate,
-        isUserDeveloper,
     }
 }
+
+export const LayoutInstallersContext = createContext<ReturnType<typeof useLayoutInstallers> | null>(null)

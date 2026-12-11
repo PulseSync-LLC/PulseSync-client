@@ -1,6 +1,7 @@
 import { lazy, useContext, useEffect, useMemo, useState } from 'react'
 
 import { CssVarsProvider } from '@mui/joy'
+import { useTranslation } from 'react-i18next'
 import { RouterProvider } from 'react-router/dom'
 
 import { CLIENT_EXPERIMENTS, ExperimentsProvider, useExperiments } from '@app/providers/experiments'
@@ -11,6 +12,8 @@ import { NewsProvider } from '@app/providers/news'
 import { NotificationsProvider } from '@app/providers/notifications'
 import PlayerProvider from '@app/providers/PlayerProvider'
 import { useSocketContext } from '@app/providers/socket'
+import { LayoutInstallersContext, useLayoutInstallers } from '@widgets/layout/model/useLayoutInstallers'
+import ModIntegrityRepairModal from '@widgets/modalContainer/modals/ModIntegrityRepairModal'
 import UpdateChannelOverrideModal from '@widgets/modalContainer/modals/UpdateChannelOverrideModal'
 import Preloader from '@widgets/preloader'
 import { useCloudSettings } from '@features/settings/model/useCloudSettings'
@@ -169,6 +172,19 @@ export default function AppProviders({
     onLegacyAddonRestrictionsChange,
 }: AppProvidersProps) {
     const { socketConnected, emitGateway } = useSocketContext()
+    const { t } = useTranslation()
+    const { Modals, openModal } = useModalContext()
+    const modInstallers = useLayoutInstallers({
+        app,
+        modInfo,
+        musicInstalled,
+        openModal,
+        setApp,
+        setMusicInstalled,
+        setMusicVersion,
+        t,
+        modals: Modals,
+    })
     const cloudSettings = useCloudSettings(user.id, !loading && !isAutonomousMode, setApp, setAddons)
 
     useEffect(() => {
@@ -253,7 +269,12 @@ export default function AppProviders({
                             <UpdateChannelOverrideModal />
                             <NotificationsProvider value={notificationsValue}>
                                 <PlayerProvider>
-                                    <CssVarsProvider>{localSettingsReady ? <RouterProvider router={router} /> : <Preloader />}</CssVarsProvider>
+                                    <CssVarsProvider>
+                                        <ModIntegrityRepairModal onReinstall={modInstallers.startUpdate} ready={localSettingsReady} />
+                                        <LayoutInstallersContext.Provider value={modInstallers}>
+                                            {localSettingsReady ? <RouterProvider router={router} /> : <Preloader />}
+                                        </LayoutInstallersContext.Provider>
+                                    </CssVarsProvider>
                                 </PlayerProvider>
                             </NotificationsProvider>
                         </ListeningProvider>

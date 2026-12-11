@@ -7,6 +7,8 @@ import path from 'path'
 import config from '@common/appConfig'
 import { isDevmark } from '@common/appConfig'
 import MainEvents from '@common/types/mainEvents'
+import { MOD_INTEGRITY_REPAIR_MODAL } from '@common/types/modIntegrity'
+import RendererEvents from '@common/types/rendererEvents'
 
 import { captureBootstrapFailure } from '../shared/bootstrap/failureDiagnostic'
 import { addMainBreadcrumb } from '../shared/errorTracking'
@@ -16,7 +18,7 @@ import { recordAuthActivity } from './auth/session'
 import { canSuspendRenderer } from './background'
 import { queueAddonOpen, updateAvailable } from './events'
 import { refreshRemoteLocalization } from './localization'
-import { isInstalledModMutationInProgress, onInstalledModBlocked } from './mod/integrity'
+import { getConfirmedModModification, isInstalledModMutationInProgress, onInstalledModBlocked } from './mod/integrity'
 import { getPulseSyncUserAgent } from './mod/network/userAgent'
 import { importPextFile, isPextFilePath } from './pextImporter'
 import { configureRendererMemory, ensureRendererLoaded, isRendererSuspended, scheduleRendererSuspension } from './rendererMemory'
@@ -31,7 +33,7 @@ import {
     shouldAllowDevRemoteRenderer,
 } from './security/remoteRendererPolicy'
 import { getState } from './state'
-import { isUiReady } from './uiReady'
+import { isUiReady, runWhenUiReady } from './uiReady'
 import { getUpdater } from './updater/updater'
 import { isWindows } from './utils/appUtils'
 import { getNativeImg } from './utils/electronNative'
@@ -44,17 +46,22 @@ export let mainWindow: BrowserWindow
 export let inSleepMode = false
 let isAppQuitting = false
 
-export function showMainWindow(): boolean {
-    if (!mainWindow || mainWindow.isDestroyed()) return false
+function revealMainWindow(window: BrowserWindow, afterShow?: () => void): void {
     void ensureRendererLoaded()
         .then(() => {
-            if (mainWindow.isDestroyed()) return
-            if (mainWindow.isMinimized()) mainWindow.restore()
-            mainWindow.show()
-            mainWindow.moveTop()
-            mainWindow.focus()
+            if (window.isDestroyed()) return
+            if (window.isMinimized()) window.restore()
+            window.show()
+            window.moveTop()
+            window.focus()
+            afterShow?.()
         })
         .catch(error => logger.main.warn('Could not restore the main window:', error))
+}
+
+export function showMainWindow(): boolean {
+    if (!mainWindow || mainWindow.isDestroyed()) return false
+    revealMainWindow(mainWindow)
     return true
 }
 
@@ -415,7 +422,13 @@ export async function createWindow(
     registerRemoteMainWindowSecurity(mainWindow)
     const rendererWindow = mainWindow
     const unsubscribeModBlock = onInstalledModBlocked(() => {
-        if (!isAppQuitting) showMainWindow()
+        if (isAppQuitting) return
+        revealMainWindow(rendererWindow, () => {
+            runWhenUiReady(() => {
+                if (isAppQuitting || rendererWindow.isDestroyed() || isInstalledModMutationInProgress() || !getConfirmedModModification()) return
+                rendererWindow.webContents.send(RendererEvents.OPEN_MODAL, MOD_INTEGRITY_REPAIR_MODAL)
+            })
+        })
     })
     rendererWindow.once('closed', unsubscribeModBlock)
     rendererWindow.on('focus', () => rendererWindow.flashFrame(false))
