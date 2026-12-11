@@ -1,7 +1,7 @@
 import { MOD_INTEGRITY_RECHECK_MS } from '@common/types/modIntegrity'
 
 import logger from '../../shared/logger'
-import { getConfirmedModModification, onInstalledModModified, verifyInstalledModIntegrity } from '../mod/integrity'
+import { getConfirmedModModification, notifyInstalledModBlocked, onInstalledModModified, verifyInstalledModIntegrity } from '../mod/integrity'
 import { isModIntegrityBypassed } from '../mod/integrityExperiment'
 
 import type { Server, Socket } from 'socket.io'
@@ -28,7 +28,9 @@ export function registerModSocketIntegrity(io: Server): () => void {
     }
     const unsubscribe = onInstalledModModified(reason => {
         for (const socket of musicSockets()) {
-            if (!socket.data.modIntegrityBypassed) rejectSocket(socket, reason)
+            if (socket.data.modIntegrityBypassed) continue
+            notifyInstalledModBlocked()
+            rejectSocket(socket, reason)
         }
     })
 
@@ -43,6 +45,7 @@ export function registerModSocketIntegrity(io: Server): () => void {
                 const result = await verifyInstalledModIntegrity()
                 const reason = getConfirmedModModification() ?? (result.ok ? null : result.reason)
                 if (reason) {
+                    notifyInstalledModBlocked()
                     logger.http.warn('Mod socket refused: integrity check failed', { reason })
                     next(Object.assign(new Error(`mod-integrity:${reason}`), { data: { event: 'MOD_INTEGRITY_ERROR', reason } }))
                     return
@@ -67,7 +70,10 @@ export function registerModSocketIntegrity(io: Server): () => void {
                     if (bypassed) return
                     await verifyInstalledModIntegrity()
                     const reason = getConfirmedModModification()
-                    if (reason) disconnectModifiedMod(reason)
+                    if (reason) {
+                        notifyInstalledModBlocked()
+                        disconnectModifiedMod(reason)
+                    }
                 })()
                     .catch(error => logger.http.warn('Could not recheck mod integration access', error))
                     .finally(() => {

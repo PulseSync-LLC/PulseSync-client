@@ -35,7 +35,9 @@ let installedModMutationCount = 0
 let installedModMutationEpoch = 0
 let integrityStatus: ModIntegrityStatus = 'UNKNOWN'
 let confirmedModification: ModificationReason | null = null
+let reportedModBlock = false
 const modificationListeners = new Set<(reason: ModificationReason) => void>()
+const modBlockListeners = new Set<() => void>()
 
 export function normalizeAsarChecksum(value: unknown): string | null {
     return typeof value === 'string' && SHA256_PATTERN.test(value.trim()) ? value.trim().toLowerCase() : null
@@ -70,6 +72,19 @@ export function onInstalledModModified(listener: (reason: ModificationReason) =>
 }
 
 export const getConfirmedModModification = (): ModificationReason | null => confirmedModification
+
+export function onInstalledModBlocked(listener: () => void): () => void {
+    modBlockListeners.add(listener)
+    return () => {
+        modBlockListeners.delete(listener)
+    }
+}
+
+export function notifyInstalledModBlocked(): void {
+    if (!confirmedModification || reportedModBlock || isInstalledModMutationInProgress() || !modBlockListeners.size) return
+    reportedModBlock = true
+    for (const listener of modBlockListeners) listener()
+}
 
 function getInstalledModSnapshot(): Record<string, unknown> {
     const mod = State.get('mod')
@@ -189,7 +204,10 @@ async function verifyInstalledMod(epoch: number): Promise<ModIntegrityResult> {
     }
 
     integrityStatus = result.status
-    if (result.status === 'VALID' || result.status === 'NOT_INSTALLED') confirmedModification = null
+    if (result.status === 'VALID' || result.status === 'NOT_INSTALLED') {
+        confirmedModification = null
+        reportedModBlock = false
+    }
     if (result.status === 'MODIFIED' && confirmedModification !== result.reason) {
         confirmedModification = result.reason
         for (const listener of modificationListeners) listener(result.reason)
@@ -219,6 +237,7 @@ export async function verifyInstalledModIntegrity(): Promise<ModIntegrityResult>
 export async function refreshInstalledModState(): Promise<DesktopStateSnapshot['mod']> {
     const result = await verifyInstalledModIntegrity()
     const blocked = confirmedModification !== null && !(await isModIntegrityBypassed())
+    if (blocked) notifyInstalledModBlocked()
     const snapshot = getInstalledModSnapshot()
     if (
         integrityStatus === result.status &&

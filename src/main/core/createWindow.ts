@@ -16,7 +16,7 @@ import { recordAuthActivity } from './auth/session'
 import { canSuspendRenderer } from './background'
 import { queueAddonOpen, updateAvailable } from './events'
 import { refreshRemoteLocalization } from './localization'
-import { isInstalledModMutationInProgress } from './mod/integrity'
+import { isInstalledModMutationInProgress, onInstalledModBlocked } from './mod/integrity'
 import { getPulseSyncUserAgent } from './mod/network/userAgent'
 import { importPextFile, isPextFilePath } from './pextImporter'
 import { configureRendererMemory, ensureRendererLoaded, isRendererSuspended, scheduleRendererSuspension } from './rendererMemory'
@@ -414,6 +414,10 @@ export async function createWindow(
     })
     registerRemoteMainWindowSecurity(mainWindow)
     const rendererWindow = mainWindow
+    const unsubscribeModBlock = onInstalledModBlocked(() => {
+        if (!isAppQuitting) showMainWindow()
+    })
+    rendererWindow.once('closed', unsubscribeModBlock)
     rendererWindow.on('focus', () => rendererWindow.flashFrame(false))
     const fitNormalWindowToDisplay = (): void => {
         if (rendererWindow.isDestroyed() || rendererWindow.isMaximized() || rendererWindow.isFullScreen() || rendererWindow.isMinimized()) return
