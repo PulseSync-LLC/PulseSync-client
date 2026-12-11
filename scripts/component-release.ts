@@ -124,7 +124,13 @@ function resolveRelease(): void {
         }
         checkNewRelease(tag)
     }
-    output({ matrix: JSON.stringify(matrix), tag, build_version: tag.replace(/^v/u, ''), prerelease: String(channel !== 'beta') })
+    output({
+        matrix: JSON.stringify(matrix),
+        targets: JSON.stringify(matrix.map(os => platforms[os][1])),
+        tag,
+        build_version: tag.replace(/^v/u, ''),
+        prerelease: String(channel !== 'beta'),
+    })
     console.log(`Publishing ${component} as ${tag} on ${matrix.join(', ')}`)
 }
 

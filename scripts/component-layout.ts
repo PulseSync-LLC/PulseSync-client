@@ -15,6 +15,11 @@ type DesktopCorePackage = {
     componentDiskNames?: Record<string, string>
 }
 
+export function requireDesktopCoreDist(dist: string | null | undefined): string {
+    if (dist === 'win32-x64' || dist === 'linux-x64' || dist === 'darwin-universal') return dist
+    throw new Error(`Unsupported desktopCore target: ${dist ?? '(missing)'}`)
+}
+
 function readRevisionOverrides(): Record<string, number> | null {
     const raw = process.env.PULSESYNC_COMPONENT_REVISIONS?.trim()
     if (!raw) return null

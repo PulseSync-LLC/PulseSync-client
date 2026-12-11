@@ -9,7 +9,7 @@ import semver from 'semver'
 import { build as viteBuild } from 'vite'
 
 import { signRuntimeBinaries } from './code-signing.js'
-import { componentContainerName, readRuntimeComponentMetadata } from './component-layout.js'
+import { componentContainerName, readRuntimeComponentMetadata, requireDesktopCoreDist } from './component-layout.js'
 import { emitRuntimeComponentUpdateManifest, getDesktopHybridReleaseManifestName, getDesktopReleaseManifestName } from './desktop-release-manifest.js'
 import { fetchWithRetry } from './network-retry.js'
 import { publishToS3 } from './s3-upload.js'
@@ -121,13 +121,17 @@ function restoreFiles(snapshots: Map<string, Buffer>): void {
     for (const [file, contents] of snapshots) fs.writeFileSync(file, contents)
 }
 
-function buildDesktopCore(channel: string, metadataVersion: string): string {
+function buildDesktopCore(channel: string, metadataVersion: string, targetDist?: string): string {
     const trackedFiles = [path.join(projectRoot, 'packages', 'desktop-core', 'package.json'), path.join(projectRoot, 'src', 'common', 'appConfig.ts')]
     const snapshots = new Map(trackedFiles.map(file => [file, fs.readFileSync(file)]))
     try {
-        run(process.execPath, tsxArgs('scripts/build.ts', ['--core', '--publish', channel, '--debug']), {
-            env: { DESKTOP_METADATA_VERSION: metadataVersion },
-        })
+        run(
+            process.execPath,
+            tsxArgs('scripts/build.ts', ['--core', '--publish', channel, '--debug', ...(targetDist ? ['--dist', targetDist] : [])]),
+            {
+                env: { DESKTOP_METADATA_VERSION: metadataVersion },
+            },
+        )
     } finally {
         restoreFiles(snapshots)
     }
@@ -221,8 +225,10 @@ async function main(): Promise<void> {
     const repository = argValue(args, '--repository') || DEFAULT_REPOSITORY
     const metadataVersion = argValue(args, '--metadata-version') || process.env.DESKTOP_METADATA_VERSION?.trim() || String(Date.now())
     const parsedMetadataVersion = Number(metadataVersion)
-    const dist = getDist()
     if (!COMPONENTS.includes(component)) throw new Error(`Unsupported runtime component: ${component}`)
+    if (args.includes('--dist') && component !== 'desktopCore') throw new Error('--dist is only supported for desktopCore')
+    const targetDist = args.includes('--dist') ? requireDesktopCoreDist(argValue(args, '--dist')) : undefined
+    const dist = targetDist ?? getDist()
     if (!['beta', 'dev'].includes(channel)) throw new Error(`Unsupported update channel: ${channel}`)
     if (!/^\d+$/u.test(metadataVersion) || !Number.isSafeInteger(parsedMetadataVersion) || parsedMetadataVersion <= 0) {
         throw new Error(`Invalid metadata version: ${metadataVersion}`)
@@ -262,10 +268,10 @@ async function main(): Promise<void> {
     const baseUrl = `${(process.env.S3_URL?.trim() || DEFAULT_S3_URL).replace(/\/+$/u, '')}/builds/app/${channel}`
     const previousS3Manifest = await readManifest(`${baseUrl}/${manifestName(dist)}`)
     let releaseDir: string
-    if (component !== 'bootstrapper') {
+    if (component === 'artifactWorker' || component === 'pulsesyncNative') {
         run('cargo', ['build', '--manifest-path', path.join(projectRoot, 'packages', 'bootstrapper', 'Cargo.toml')])
     }
-    if (component === 'desktopCore') releaseDir = buildDesktopCore(channel, metadataVersion)
+    if (component === 'desktopCore') releaseDir = buildDesktopCore(channel, metadataVersion, targetDist)
     else if (component === 'bootstrapper') releaseDir = buildBootstrapper(channel, dist, metadataVersion)
     else releaseDir = await buildAuxiliaryComponent(component, channel, dist, metadataVersion, baseUrl)
 
