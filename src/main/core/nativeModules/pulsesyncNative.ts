@@ -30,6 +30,8 @@ export type NativeArtifactResult = {
     code?: string
     message?: string
     preparedPath?: string
+    preparedChecksum?: string
+    unpackedIntegrityComplete?: boolean
     durations: NativeArtifactDurations
     warnings: NativeArtifactWarning[]
 }
@@ -69,7 +71,7 @@ export interface PulseSyncNativeAddon {
     hashFile(target: string): string
     prepareAsarArtifact(request: NativePrepareAsarArtifactRequest): NativeArtifactResult
     installUnpackedArtifact(request: NativeInstallUnpackedArtifactRequest): NativeArtifactResult
-    validateAsarUnpacked(asarPath: string, unpackedPath: string): NativeArtifactResult
+    validateAsarUnpacked(asarPath: string, unpackedPath: string, installed?: boolean): NativeArtifactResult
     calculateAsarHeaderHash(target: string): string
     readAsarVersion(target: string): string
     patchWindowsIntegrity(exePath: string, asarPath: string): string

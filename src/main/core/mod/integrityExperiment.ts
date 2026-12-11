@@ -1,3 +1,4 @@
+import { getDeveloperAccountStatus } from '../auth/developerAccess'
 import { currentAuthToken, getAuthToken, isCurrentAuthToken } from '../auth/session'
 import mainHttpClient from '../http/client'
 
@@ -5,6 +6,11 @@ const EXPERIMENT_KEY = 'ClientModIntegrityCheck'
 const CACHE_MS = 30_000
 let cachedExperiment: { token: string; enabled: boolean; expiresAt: number } | null = null
 let pendingExperiment: { token: string; promise: Promise<boolean> } | null = null
+
+export async function isModIntegrityBypassed(): Promise<boolean> {
+    if (!(await isModIntegrityCheckEnabled())) return true
+    return (await getDeveloperAccountStatus()) === true
+}
 
 export async function isModIntegrityCheckEnabled(): Promise<boolean> {
     const token = await getAuthToken().catch(() => '')

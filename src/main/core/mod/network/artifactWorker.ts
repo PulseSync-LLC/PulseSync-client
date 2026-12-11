@@ -68,6 +68,7 @@ async function prepareAsarArtifact(request: PrepareAsarArtifactRequest): Promise
         mode: 'prepareAsar',
         durations: mapDurations(result.durations),
         preparedPath: result.preparedPath ?? request.outputPath,
+        preparedChecksum: result.preparedChecksum,
         warnings: mapWarnings(result),
     }
 }
@@ -112,9 +113,15 @@ async function validateUnpackedArtifact(request: ValidateUnpackedArtifactRequest
             message: 'Update pulsesyncNative to validate ASAR unpacked files',
         }
     }
-    const result = addon.validateAsarUnpacked(request.asarPath, request.unpackedPath)
+    const result = addon.validateAsarUnpacked(request.asarPath, request.unpackedPath, request.installed)
     if (!result.ok) return mapFailure(result, 'checksum')
-    return { ok: true, mode: 'validateUnpacked', durations: mapDurations(result.durations), warnings: mapWarnings(result) }
+    return {
+        ok: true,
+        mode: 'validateUnpacked',
+        unpackedIntegrityComplete: result.unpackedIntegrityComplete,
+        durations: mapDurations(result.durations),
+        warnings: mapWarnings(result),
+    }
 }
 
 async function hashArtifact(request: HashArtifactRequest): Promise<ArtifactWorkerResponse> {

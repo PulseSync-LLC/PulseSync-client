@@ -266,6 +266,9 @@ const schema = {
                 description: t('main.storage.mod.unpackedChecksum'),
                 default: '',
             },
+            releaseChecksum: { type: 'string' },
+            releaseSource: { type: 'string', enum: ['backend', 'github'] },
+            asarPath: { type: 'string' },
             sourceType: {
                 type: 'string',
                 enum: ['stable', 'branch'],

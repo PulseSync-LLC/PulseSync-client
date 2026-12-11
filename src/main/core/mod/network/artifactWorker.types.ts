@@ -33,6 +33,7 @@ export type ValidateUnpackedArtifactRequest = {
     mode: 'validateUnpacked'
     asarPath: string
     unpackedPath: string
+    installed?: boolean
 }
 
 export type ArtifactWorkerRequest =
@@ -58,6 +59,7 @@ export type PrepareAsarArtifactSuccess = {
     mode: 'prepareAsar'
     durations: Record<string, number>
     preparedPath: string
+    preparedChecksum?: string
     warnings: ArtifactWorkerWarning[]
 }
 
@@ -85,6 +87,7 @@ export type ArtifactWorkerFailure = {
 export type ValidateUnpackedArtifactSuccess = {
     ok: true
     mode: 'validateUnpacked'
+    unpackedIntegrityComplete?: boolean
     durations: Record<string, number>
     warnings: ArtifactWorkerWarning[]
 }

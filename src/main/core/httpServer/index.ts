@@ -34,6 +34,7 @@ import type { Socket } from 'socket.io'
 let data: Track = trackInitials
 let server: http.Server | null = null
 let io: IOServer | null = null
+let stopModIntegrityMonitoring: (() => void) | null = null
 let attempt = 0
 let isStarting = false
 const State = getState()
@@ -177,6 +178,8 @@ const closeServer = async (): Promise<void> => {
     const oldServer = server
     const oldIO = io
     clearUserValidationTokenRefreshTimer()
+    stopModIntegrityMonitoring?.()
+    stopModIntegrityMonitoring = null
 
     return new Promise(resolve => {
         if (oldIO) {
@@ -214,7 +217,7 @@ const initializeServer = () => {
         },
     })
 
-    registerModSocketIntegrity(io)
+    stopModIntegrityMonitoring = registerModSocketIntegrity(io)
 
     io.on('connection', (socket: Socket) => {
         if (socket.data.modIntegrityVerified === true) {

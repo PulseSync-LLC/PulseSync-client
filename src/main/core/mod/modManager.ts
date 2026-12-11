@@ -30,12 +30,20 @@ import { formatPkexecError, grantLinuxOwnershipWithPkexec, isLinuxAccessError } 
 import { DownloadError, downloadToTempWithProgress, resetProgress, sendFailure, sendToRenderer, unlinkIfExists } from './download.helpers'
 import {
     beginInstalledModMutation,
+    getConfirmedModModification,
     isInstalledModMutationInProgress,
     normalizeAsarChecksum,
     readInstalledAsarChecksum,
     verifyInstalledModIntegrity,
 } from './integrity'
-import { ensureBackup, ensureLinuxModPath, resolveBasePaths, restoreMacIntegrity, restoreWindowsIntegrity } from './mod-files'
+import {
+    ensureBackup,
+    ensureLinuxModPath,
+    isCompressedArchiveLink,
+    resolveBasePaths,
+    restoreMacIntegrity,
+    restoreWindowsIntegrity,
+} from './mod-files'
 import {
     cleanupModArtifacts,
     clearCacheOnVersionChange,
@@ -48,11 +56,12 @@ import {
     tryUseCacheOrDownload,
 } from './mod-manager.helpers'
 import { getModSourceSelection } from './modSource'
-import { downloadAndExtractUnpacked, downloadAndUpdateFile, prepareAndInstallAsarArtifact } from './network'
+import { downloadAndExtractUnpacked, prepareAndInstallAsarArtifact } from './network'
 import { ensureDir, isCachedArchiveValid, pruneCacheFiles } from './network/helpers'
-import { getGithubModRelease } from './network/releaseCatalog'
+import { fetchGithubBranchBuilds, getGithubModRelease, getModReleasesForSource } from './network/releaseCatalog'
 import { getPulseSyncUserAgent } from './network/userAgent'
 
+import type { ModReleaseEntry } from './network/releaseCatalog'
 import type { ModDownloadFailure } from './network/types'
 import type { DesktopInstallModRequest } from '@common/desktopApi/contract'
 import type { BrowserWindow } from 'electron'
@@ -187,24 +196,37 @@ const downloadModUpdateToCache = async (
 const isFallbackEligibleDownloadFailure = (failure: ModDownloadFailure | null): failure is ModDownloadFailure =>
     Boolean(failure && MOD_DOWNLOAD_FALLBACK_TYPES.has(failure.type))
 
-const getGithubInstallRequest = async (): Promise<DesktopInstallModRequest | null> => {
-    const release = await getGithubModRelease()
-    if (!release?.downloadUrl) return null
+async function canUpdateInstalledMod(): Promise<boolean> {
+    const result = await verifyInstalledModIntegrity()
+    return result.ok || (result.reason === 'unpacked-hash-missing' && getConfirmedModModification() === null)
+}
 
-    return {
-        version: release.modVersion,
-        musicVersion: release.realMusicVersion,
-        name: release.name,
-        link: release.downloadUrl,
-        unpackLink: release.downloadUnpackedUrl || undefined,
-        unpackedChecksum: release.unpackedChecksum || undefined,
-        checksum: release.checksum_v2 || undefined,
-        shouldReinstall: release.shouldReinstall,
-        source: 'github',
-        channel: 'stable',
-        branch: '',
-        commit: '',
-    }
+const toInstallRequest = (release: ModReleaseEntry): DesktopInstallModRequest => ({
+    version: release.modVersion,
+    musicVersion: release.realMusicVersion,
+    name: release.name,
+    link: release.downloadUrl,
+    unpackLink: release.downloadUnpackedUrl || undefined,
+    unpackedChecksum: release.unpackedChecksum || undefined,
+    checksum: release.checksum_v2 || undefined,
+    shouldReinstall: release.shouldReinstall,
+    source: release.source,
+    channel: release.channel,
+    branch: release.branch,
+    commit: release.commit,
+})
+
+const resolveInstallRequest = async (request: DesktopInstallModRequest): Promise<DesktopInstallModRequest | null> => {
+    const source = request.source === 'github' ? 'github' : 'backend'
+    const releases = request.channel === 'branch' ? await fetchGithubBranchBuilds() : await getModReleasesForSource(source)
+    const release = releases.find(entry =>
+        entry.channel === 'branch'
+            ? entry.branch === request.branch && entry.commit === request.commit && entry.modVersion === request.version
+            : entry.modVersion === request.version,
+    )
+    const fallback = request.channel !== 'branch' && source === 'backend' && releases[0]?.source === 'github' ? releases[0] : null
+    const official = release ?? fallback
+    return official?.downloadUrl ? toInstallRequest(official) : null
 }
 
 clearCacheOnVersionChange()
@@ -225,12 +247,20 @@ export const modManager = (window: BrowserWindow): (() => Promise<boolean>) => {
 
         try {
             while (queuedModUpdate) {
-                const request = queuedModUpdate
+                const requested = queuedModUpdate
                 queuedModUpdate = null
-                const requestedIdentity = getModUpdateIdentity(request)
+                const requestedIdentity = getModUpdateIdentity(requested)
                 preparingModUpdateIdentity = requestedIdentity
 
-                sendToRenderer(window, RendererEvents.MOD_UPDATE_DOWNLOAD_STARTED, { version: request.version })
+                sendToRenderer(window, RendererEvents.MOD_UPDATE_DOWNLOAD_STARTED, { version: requested.version })
+                const request = await resolveInstallRequest(requested).catch(error => {
+                    logger.modManager.warn('Could not resolve official mod update', error)
+                    return null
+                })
+                if (!request) {
+                    sendFailure(window, { error: t('main.modManager.modVersionNotFoundByChecksum'), type: 'release_unavailable' })
+                    continue
+                }
 
                 let primaryFailure: ModDownloadFailure | null = null
                 let prepared = await downloadModUpdateToCache(window, request, failure => {
@@ -240,9 +270,9 @@ export const modManager = (window: BrowserWindow): (() => Promise<boolean>) => {
                 if (!prepared && request.source !== 'github' && isFallbackEligibleDownloadFailure(primaryFailure)) {
                     try {
                         logger.modManager.warn('Backend mod update preparation failed, trying GitHub fallback', primaryFailure)
-                        const fallbackRequest = await getGithubInstallRequest()
-                        if (fallbackRequest) {
-                            prepared = await downloadModUpdateToCache(window, fallbackRequest, failure => {
+                        const fallbackRelease = await getGithubModRelease()
+                        if (fallbackRelease?.downloadUrl) {
+                            prepared = await downloadModUpdateToCache(window, toInstallRequest(fallbackRelease), failure => {
                                 primaryFailure = failure
                             })
                         }
@@ -312,14 +342,29 @@ export const modManager = (window: BrowserWindow): (() => Promise<boolean>) => {
         }
     })
 
-    const installMod = async (request: DesktopInstallModRequest, automatic = false): Promise<void> => {
-        if (installingMod || (automatic && isInstalledModMutationInProgress())) return
+    const installMod = async (requested: DesktopInstallModRequest, automatic = false): Promise<void> => {
+        if (installingMod || isInstalledModMutationInProgress()) {
+            if (!automatic) sendFailure(window, { error: t('main.modNetwork.patchError'), type: 'install_already_running' })
+            return
+        }
         installingMod = automatic ? 'automatic' : 'manual'
         let finishMutation = automatic ? undefined : beginInstalledModMutation()
         let wasClosed = false
         let installSucceeded = false
         let rollbackAsarPath: string | undefined
         try {
+            const requestedIdentity = getModUpdateIdentity(requested)
+            const prepared = preparedModUpdate
+            const request =
+                prepared && (prepared.identity === requestedIdentity || preparedRequestIdentity === requestedIdentity)
+                    ? prepared.request
+                    : automatic
+                      ? null
+                      : await resolveInstallRequest(requested)
+            if (!request) {
+                sendFailure(window, { error: t('main.modManager.modVersionNotFoundByChecksum'), type: 'release_unavailable' })
+                return
+            }
             const { version, musicVersion, name, link, unpackLink, unpackedChecksum, checksum, shouldReinstall, source, channel, branch, commit } =
                 request
             const requestIdentity = getModUpdateIdentity(request)
@@ -341,6 +386,11 @@ export const modManager = (window: BrowserWindow): (() => Promise<boolean>) => {
             }
 
             const paths = await ensureLinuxModPath(await resolveBasePaths())
+            const restoreAutomaticAsar = async () => {
+                if (!rollbackAsarPath) return
+                await copyFile(rollbackAsarPath, paths.modAsar)
+                await updateIntegrityHashInExe(path.resolve(paths.music, '..', 'Яндекс Музыка.exe'), paths.modAsar, false)
+            }
 
             if (automatic) {
                 if (
@@ -348,7 +398,7 @@ export const modManager = (window: BrowserWindow): (() => Promise<boolean>) => {
                     paths.modAsar !== paths.defaultAsar ||
                     !fileExists(paths.backupAsar) ||
                     !fileExists(paths.modAsar) ||
-                    !(await verifyInstalledModIntegrity()).ok ||
+                    !(await canUpdateInstalledMod()) ||
                     !(await isCachedArchiveValid(preparedArtifacts.asarPath, checksum)) ||
                     (unpackLink &&
                         (!unpackedChecksum ||
@@ -378,7 +428,7 @@ export const modManager = (window: BrowserWindow): (() => Promise<boolean>) => {
 
             if (isMac()) {
                 try {
-                    await copyFile(paths.modAsar, paths.modAsar)
+                    if (fileExists(paths.modAsar)) await copyFile(paths.modAsar, paths.modAsar)
                     await copyFile(paths.infoPlist, paths.infoPlist)
                 } catch {
                     window.webContents.send(RendererEvents.REQUEST_MAC_PERMISSIONS)
@@ -419,6 +469,7 @@ export const modManager = (window: BrowserWindow): (() => Promise<boolean>) => {
                     unpackLink?: string
                     unpackedChecksum?: string
                     version: string
+                    source: 'backend' | 'github'
                 },
                 onFailure?: (failure: ModDownloadFailure) => void,
             ): Promise<boolean> => {
@@ -442,12 +493,12 @@ export const modManager = (window: BrowserWindow): (() => Promise<boolean>) => {
                 finalProgressName = hasUnpacked ? 'app.asar.unpacked' : 'app.asar'
                 const asarProgress = hasUnpacked ? PROGRESS_ASAR_WITH_UNPACKED : PROGRESS_ASAR_ONLY
                 const unpackedProgress = hasUnpacked ? PROGRESS_UNPACKED : undefined
-                let preparedAsarApplied = false
+                let expectedInstalledChecksum: string | null = null
 
                 if (releaseData.preparedAsarPath && (await isCachedArchiveValid(releaseData.preparedAsarPath, releaseData.checksum))) {
                     try {
                         const preparedFilePath = `${tempFilePath}.prepared.${process.pid}.${Date.now()}.asar`
-                        preparedAsarApplied = await prepareAndInstallAsarArtifact(
+                        expectedInstalledChecksum = await prepareAndInstallAsarArtifact(
                             releaseData.preparedAsarPath,
                             preparedFilePath,
                             releaseData.link,
@@ -456,7 +507,7 @@ export const modManager = (window: BrowserWindow): (() => Promise<boolean>) => {
                             releaseData.checksum,
                             !automatic,
                         )
-                        if (preparedAsarApplied) {
+                        if (expectedInstalledChecksum) {
                             setProgressPercent(window, asarProgress.base + asarProgress.scale, 'app.asar')
                         }
                     } catch (cacheError) {
@@ -464,27 +515,29 @@ export const modManager = (window: BrowserWindow): (() => Promise<boolean>) => {
                     }
                 }
 
-                if (preparedAsarApplied) {
+                if (expectedInstalledChecksum) {
                     logger.modManager.info('Applied prepared app.asar update from cache')
                 } else if (automatic) {
                     sendFailure(window, { error: t('main.modNetwork.patchError'), type: 'file_copy_error' })
                     return false
-                } else if (releaseData.checksum) {
+                } else {
                     const cacheFile = path.join(CACHE_DIR, `${releaseData.checksum}.asar`)
                     await fs.promises.mkdir(CACHE_DIR, { recursive: true }).catch(err => {
                         logger.modManager.warn('Failed to create cache dir:', err)
                     })
 
-                    const currentHash = fileExists(paths.modAsar) ? await readChecksum(paths.modAsar) : null
-                    if (currentHash === releaseData.checksum) {
+                    const currentHash =
+                        !isCompressedArchiveLink(releaseData.link) && fileExists(paths.modAsar) ? await readChecksum(paths.modAsar) : null
+                    if (currentHash === releaseChecksum) {
+                        expectedInstalledChecksum = releaseChecksum
                         logger.modManager.info('app.asar hash matches, skipping download')
                         if (hasUnpacked) {
                             setProgressPercent(window, PROGRESS_UNPACKED.base, 'app.asar.unpacked')
                         } else {
                             setProgressPercent(window, PROGRESS_ASAR_ONLY.scale, 'app.asar')
                         }
-                    } else if (
-                        !(await tryUseCacheOrDownload(
+                    } else {
+                        expectedInstalledChecksum = await tryUseCacheOrDownload(
                             window,
                             cacheFile,
                             tempFilePath,
@@ -494,27 +547,17 @@ export const modManager = (window: BrowserWindow): (() => Promise<boolean>) => {
                             CACHE_DIR,
                             asarProgress,
                             onFailure,
-                        ))
-                    ) {
-                        return false
+                        )
+                        if (!expectedInstalledChecksum) return false
                     }
-                } else {
-                    if (
-                        !(await downloadAndUpdateFile(
-                            window,
-                            releaseData.link,
-                            tempFilePath,
-                            paths.modAsar,
-                            paths.backupAsar,
-                            releaseData.checksum,
-                            CACHE_DIR,
-                            asarProgress,
-                            'app.asar',
-                            onFailure,
-                        ))
-                    ) {
-                        return false
-                    }
+                }
+
+                if ((await readInstalledAsarChecksum(paths.modAsar)) !== expectedInstalledChecksum) {
+                    await restoreAutomaticAsar()
+                    const failure = { error: t('main.modNetwork.integrityError'), type: 'checksum_mismatch' }
+                    if (onFailure) onFailure(failure)
+                    else sendFailure(window, failure)
+                    return false
                 }
 
                 if (releaseData.unpackLink) {
@@ -543,23 +586,20 @@ export const modManager = (window: BrowserWindow): (() => Promise<boolean>) => {
                         !automatic,
                     )
                     if (!unpackedOk) {
-                        if (rollbackAsarPath) {
-                            await copyFile(rollbackAsarPath, paths.modAsar)
-                            await updateIntegrityHashInExe(path.resolve(paths.music, '..', 'Яндекс Музыка.exe'), paths.modAsar, false)
-                        }
+                        await restoreAutomaticAsar()
                         return false
                     }
                 }
-
-                const actualAsarChecksum = await readInstalledAsarChecksum(paths.modAsar)
-                logger.modManager.info('Calculated actual asar checksum:', actualAsarChecksum)
 
                 State.set('mod', {
                     version: releaseData.version,
                     musicVersion: ymMetadata?.version,
                     realMusicVersion: musicVersion,
                     name: releaseData.name,
-                    checksum: actualAsarChecksum,
+                    checksum: expectedInstalledChecksum,
+                    releaseChecksum,
+                    releaseSource: releaseData.source,
+                    asarPath: paths.modAsar,
                     unpackedChecksum: releaseData.unpackedChecksum,
                     installed: true,
                     sourceType: releaseData.channel === 'branch' ? 'branch' : 'stable',
@@ -580,6 +620,7 @@ export const modManager = (window: BrowserWindow): (() => Promise<boolean>) => {
                     unpackedChecksum,
                     checksum,
                     channel,
+                    source: installSource,
                     branch,
                     commit,
                     preparedAsarPath: preparedArtifacts?.asarPath,
@@ -615,6 +656,7 @@ export const modManager = (window: BrowserWindow): (() => Promise<boolean>) => {
                                     unpackedChecksum: fallbackRelease.unpackedChecksum || undefined,
                                     checksum: fallbackRelease.checksum_v2 || undefined,
                                     channel: 'stable',
+                                    source: 'github',
                                     branch: '',
                                     commit: '',
                                 },
@@ -661,6 +703,7 @@ export const modManager = (window: BrowserWindow): (() => Promise<boolean>) => {
                 preparedRequestIdentity = null
             }
             installSucceeded = true
+            finishMutation?.()
             if (await sendSuccessAfterLaunch(window, wasClosed, RendererEvents.DOWNLOAD_SUCCESS, { success: true })) return
         } catch (error: any) {
             logger.modManager.error('Unexpected error:', error)
@@ -683,7 +726,7 @@ export const modManager = (window: BrowserWindow): (() => Promise<boolean>) => {
             installingMod = null
             const pendingManualInstall = queuedManualInstall
             queuedManualInstall = null
-            if (pendingManualInstall && (!installSucceeded || getModUpdateIdentity(pendingManualInstall) !== getModUpdateIdentity(request))) {
+            if (pendingManualInstall && (!installSucceeded || getModUpdateIdentity(pendingManualInstall) !== getModUpdateIdentity(requested))) {
                 void installMod(pendingManualInstall)
             }
         }
@@ -698,7 +741,7 @@ export const modManager = (window: BrowserWindow): (() => Promise<boolean>) => {
     })
 
     ipcMain.on(MainEvents.REMOVE_MOD, async () => {
-        if (installingMod) return
+        if (installingMod || isInstalledModMutationInProgress()) return
         const finishMutation = beginInstalledModMutation()
         try {
             const paths = await resolveBasePaths()

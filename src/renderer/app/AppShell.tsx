@@ -2,6 +2,7 @@ import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } fro
 
 import { useTranslation } from 'react-i18next'
 
+import { MOD_INTEGRITY_RECHECK_MS } from '@common/types/modIntegrity'
 import { STABLE_MOD_SOURCE } from '@common/types/modSource'
 import { normalizeSupportedLanguage, rememberLanguage } from '@app/i18n'
 import { useAppAuthorization } from '@app/model/useAppAuthorization'
@@ -115,11 +116,22 @@ function App() {
 
     useEffect(() => {
         if (!localSettingsReady) return
-        const handleFocus = () => {
-            void refreshInstalledMod().catch(error => console.error('Failed to refresh installed mod:', error))
+        let refreshing = false
+        const refresh = () => {
+            if (refreshing) return
+            refreshing = true
+            void refreshInstalledMod()
+                .catch(error => console.error('Failed to refresh installed mod:', error))
+                .finally(() => {
+                    refreshing = false
+                })
         }
-        window.addEventListener('focus', handleFocus)
-        return () => window.removeEventListener('focus', handleFocus)
+        const timer = window.setInterval(refresh, MOD_INTEGRITY_RECHECK_MS)
+        window.addEventListener('focus', refresh)
+        return () => {
+            window.clearInterval(timer)
+            window.removeEventListener('focus', refresh)
+        }
     }, [localSettingsReady, refreshInstalledMod])
 
     const fetchModInfo = useCallback(

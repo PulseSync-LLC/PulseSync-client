@@ -95,7 +95,7 @@ export async function downloadAndUpdateFile(
     progress?: DownloadProgress,
     name?: string,
     onFailure?: (failure: ModDownloadFailure) => void,
-): Promise<boolean> {
+): Promise<string | null> {
     const preparedFilePath = `${tempFilePath}.prepared.${process.pid}.${Date.now()}.asar`
     const progressBase = progress?.base ?? 0
     const progressScale = progress?.scale ?? 1
@@ -108,7 +108,7 @@ export async function downloadAndUpdateFile(
             if (currentHash === checksum) {
                 logger.modManager.info('app.asar hash matches, skipping download')
                 reportArtifactProgress(window, completedProgress, artifactName)
-                return true
+                return checksum
             }
         }
 
@@ -125,7 +125,7 @@ export async function downloadAndUpdateFile(
         })
 
         reportArtifactProgress(window, progressBase + networkProgressScale, artifactName)
-        const ok = await prepareAndInstallAsarArtifact(tempFilePath, preparedFilePath, link, savePath, backupPath, checksum)
+        const preparedChecksum = await prepareAndInstallAsarArtifact(tempFilePath, preparedFilePath, link, savePath, backupPath, checksum)
         if (checksum && cacheDir) {
             try {
                 const cacheFile = path.join(cacheDir, `${checksum}.asar`)
@@ -139,16 +139,16 @@ export async function downloadAndUpdateFile(
 
         unlinkIfExists(tempFilePath)
 
-        if (!ok) {
+        if (!preparedChecksum) {
             reportFailure(window, { error: t('main.modNetwork.patchError'), type: 'patch_error' }, onFailure)
-            return false
+            return null
         }
 
         reportArtifactProgress(window, completedProgress, artifactName)
         if (progress?.resetOnComplete ?? true) {
             resetProgress(window)
         }
-        return true
+        return preparedChecksum
     } catch (err: any) {
         unlinkIfExists(tempFilePath)
         unlinkIfExists(preparedFilePath)
@@ -165,7 +165,7 @@ export async function downloadAndUpdateFile(
 
         if (isLinuxAccessError(err)) {
             reportFailure(window, { error: t('main.modManager.linuxPermissionsRequired'), type: 'linux_permissions_required' }, onFailure)
-            return false
+            return null
         }
 
         if (isAsarIntegrityFailure(err)) {
@@ -177,7 +177,7 @@ export async function downloadAndUpdateFile(
         } else {
             reportFailure(window, { error: err?.message || t('main.modDownload.networkError'), type: 'download_error' }, onFailure)
         }
-        return false
+        return null
     }
 }
 
@@ -189,7 +189,7 @@ export async function prepareAndInstallAsarArtifact(
     backupPath: string,
     checksum?: string,
     allowMusicReinstall = true,
-): Promise<boolean> {
+): Promise<string | null> {
     const extension = path.extname(new URL(link).pathname).toLowerCase()
     const startedAt = Date.now()
 
@@ -208,7 +208,8 @@ export async function prepareAndInstallAsarArtifact(
         for (const warning of workerResult.warnings) {
             logger.modManager.warn('ASAR worker warning:', warning)
         }
-        return await installPreparedAsarAndPatchBundle(savePath, workerResult.preparedPath, backupPath, allowMusicReinstall)
+        const installed = await installPreparedAsarAndPatchBundle(savePath, workerResult.preparedPath, backupPath, allowMusicReinstall)
+        return installed ? workerResult.preparedChecksum : null
     } finally {
         await fs.promises.rm(preparedFilePath, { force: true }).catch(() => {})
     }
@@ -240,13 +241,12 @@ export async function downloadAndExtractUnpacked(
             const installed = readUnpackedMarker(targetPath)
             if (installed && installed === checksum) {
                 try {
-                    await validateUnpackedArtifactInWorker({ asarPath, unpackedPath: targetPath })
-                    logger.modManager.info('app.asar.unpacked matches ASAR, skipping')
-                    reportArtifactProgress(window, completedProgress, artifactName)
-                    if (progress?.resetOnComplete ?? true) {
-                        resetProgress(window)
+                    if (await validateUnpackedArtifactInWorker({ asarPath, unpackedPath: targetPath })) {
+                        logger.modManager.info('app.asar.unpacked matches ASAR, skipping')
+                        reportArtifactProgress(window, completedProgress, artifactName)
+                        if (progress?.resetOnComplete ?? true) resetProgress(window)
+                        return true
                     }
-                    return true
                 } catch (error) {
                     if (!(error instanceof ArtifactWorkerError) || error.code !== 'UNPACKED_ASAR_MISMATCH') throw error
                     logger.modManager.warn('Installed unpacked files do not match ASAR, reinstalling:', error.message)
@@ -387,7 +387,7 @@ export async function downloadAndExtractUnpacked(
                     sourceKind === 'directory' &&
                     archivePath === preparedCacheDirectory &&
                     error instanceof ArtifactWorkerError &&
-                    error.stage === 'extract'
+                    (error.stage === 'extract' || error.code === 'UNPACKED_ASAR_MISMATCH')
                 if (canRecoverDirectoryCache) {
                     const invalidPreparedCacheDirectory = preparedCacheDirectory as string
                     logger.modManager.warn('Extracted unpacked cache is invalid, rebuilding:', error)
@@ -413,7 +413,7 @@ export async function downloadAndExtractUnpacked(
                     legacyPreparedCacheFile !== null &&
                     archivePath === legacyPreparedCacheFile &&
                     error instanceof ArtifactWorkerError &&
-                    DERIVED_CACHE_RECOVERY_STAGES.has(error.stage)
+                    (DERIVED_CACHE_RECOVERY_STAGES.has(error.stage) || error.code === 'UNPACKED_ASAR_MISMATCH')
                 if (canRecoverLegacyPreparedCache) {
                     const invalidLegacyPreparedCacheFile = legacyPreparedCacheFile as string
                     logger.modManager.warn('Legacy prepared unpacked ZIP is invalid, rebuilding:', error)

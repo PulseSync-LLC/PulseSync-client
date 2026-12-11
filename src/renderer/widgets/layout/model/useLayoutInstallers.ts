@@ -59,7 +59,17 @@ export function useLayoutInstallers({ app, modInfo, musicInstalled, openModal, s
         const branch = String(mod.branch || '')
         const commit = String(mod.commit || '')
 
-        return { version, name, musicVersion, installed, sourceType, branch, commit }
+        return {
+            version,
+            name,
+            musicVersion,
+            installed,
+            sourceType,
+            branch,
+            commit,
+            integrityStatus: mod.integrityStatus,
+            integrityBlocked: mod.integrityBlocked === true,
+        }
     }, [])
 
     const isUserDeveloper = useCallback((userPerms?: string) => {
@@ -263,6 +273,8 @@ export function useLayoutInstallers({ app, modInfo, musicInstalled, openModal, s
                     sourceType: installedMod.sourceType,
                     branch: installedMod.branch,
                     commit: installedMod.commit,
+                    integrityStatus: installedMod.integrityStatus ?? 'UNKNOWN',
+                    integrityBlocked: installedMod.integrityBlocked,
                     updated: prevApp.mod.installed ? true : prevApp.mod.updated,
                 },
             }))
@@ -346,7 +358,12 @@ export function useLayoutInstallers({ app, modInfo, musicInstalled, openModal, s
             )
             return
         }
-        if (!latestRelease?.downloadUrl) {
+        const releases =
+            !latestRelease?.downloadUrl && appRef.current.mod.integrityBlocked
+                ? ((await desktopApi.mods.getReleases().catch(() => [])) as ModInterface[] | undefined)
+                : undefined
+        const release = latestRelease?.downloadUrl ? latestRelease : releases?.[0]
+        if (!release?.downloadUrl) {
             toast.custom(
                 'error',
                 hasInstalledMod ? t('layout.noModUpdatesAvailable') : t('layout.noModInstallsAvailable'),
@@ -365,7 +382,7 @@ export function useLayoutInstallers({ app, modInfo, musicInstalled, openModal, s
         })
         downloadToastIdRef.current = id
 
-        installModRelease(latestRelease)
+        installModRelease(release)
     }, [hasInstalledMod, isUpdating, latestRelease, modals.LINUX_ASAR_PATH, openModal, t])
 
     return {

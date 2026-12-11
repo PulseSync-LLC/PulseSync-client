@@ -262,11 +262,25 @@ export const getFolderSize = async (folderPath: string): Promise<number> => {
     return total
 }
 
-export const checkAsar = () => {
-    if ((State.get('mod.installed') || State.get('mod.version')) && !fso.existsSync(asarBackup)) {
-        State.delete('mod')
-    } else if (fso.existsSync(asarBackup)) {
-        State.set('mod.installed', true)
+export const checkAsar = async (afterMusicReinstall = false) => {
+    if (!asarBackup || !musicPath) return
+    try {
+        if ((await fsp.stat(asarBackup)).isFile() && !State.get('mod.installed')) {
+            State.set('mod.installed', true)
+        }
+    } catch (error) {
+        // The backup is used for uninstall. Its absence at startup says nothing about the installed release.
+        if (!afterMusicReinstall || (error as NodeJS.ErrnoException).code !== 'ENOENT') return
+        const asarPath = path.join(musicPath, 'app.asar')
+        const installedPath = State.get('mod.asarPath') || resolveModAsarPath(musicPath, State.get('settings.modSavePath'))
+        if (asarPath !== installedPath) return
+        if (
+            await fsp.stat(asarPath).then(
+                stats => stats.isFile(),
+                () => false,
+            )
+        )
+            State.delete('mod')
     }
 }
 
@@ -400,7 +414,7 @@ export const downloadYandexMusic = async (_type?: string) => {
                     return
                 }
 
-                checkAsar()
+                await checkAsar(true)
             } catch {
                 try {
                     await execFileAsync('hdiutil', ['detach', '-force', mountPoint])
@@ -417,8 +431,9 @@ export const downloadYandexMusic = async (_type?: string) => {
                         return
                     }
                     unlinkDownload(downloadPath)
-                    checkAsar()
-                    resolve()
+                    void checkAsar(true)
+                        .catch(error => logger.main.warn('Could not refresh mod state after reinstalling Yandex Music:', error))
+                        .finally(resolve)
                 })
             }, 100)
         })

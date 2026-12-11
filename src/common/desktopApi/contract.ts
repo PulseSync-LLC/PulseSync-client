@@ -6,6 +6,7 @@ import type { ListeningOperation, ListeningView } from '../listening/types'
 import type { DesktopLocalizationSnapshot } from '../localization/catalog'
 import type { ClientBuildIdentity } from '../types/clientBuildIdentity'
 import type { ClientHardwareIdentity } from '../types/clientHardwareIdentity'
+import type { ModIntegrityStatus } from '../types/modIntegrity'
 import type { ModReleaseChannel, ModSourceCatalog, ModSourceSelection } from '../types/modSource'
 export { DESKTOP_API_VERSION } from './version'
 
@@ -24,7 +25,7 @@ export interface DesktopRuntimeInfo {
 
 export interface DesktopStateSnapshot {
     settings: Record<string, unknown>
-    mod: Record<string, unknown>
+    mod: Record<string, unknown> & { integrityStatus?: ModIntegrityStatus; integrityBlocked?: boolean }
     app: Record<string, unknown>
     addons: Record<string, unknown>
 }

@@ -1,0 +1,3 @@
+export const MOD_INTEGRITY_RECHECK_MS = 30_000
+
+export type ModIntegrityStatus = 'NOT_INSTALLED' | 'UNKNOWN' | 'CHECKING' | 'VALID' | 'MODIFIED' | 'UNAVAILABLE' | 'UPDATING'

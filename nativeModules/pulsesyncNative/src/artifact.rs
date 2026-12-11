@@ -4,6 +4,8 @@ use crate::integrity::read_asar_header_string;
 use flate2::read::GzDecoder;
 use napi_derive::napi;
 use sha2::{Digest, Sha256};
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
@@ -55,6 +57,8 @@ pub struct NativeArtifactResult {
     pub code: Option<String>,
     pub message: Option<String>,
     pub prepared_path: Option<String>,
+    pub prepared_checksum: Option<String>,
+    pub unpacked_integrity_complete: Option<bool>,
     pub durations: NativeArtifactDurations,
     pub warnings: Vec<NativeArtifactWarning>,
 }
@@ -170,6 +174,8 @@ fn success(
         code: None,
         message: None,
         prepared_path,
+        prepared_checksum: None,
+        unpacked_integrity_complete: None,
         durations,
         warnings,
     }
@@ -186,6 +192,8 @@ fn failure(
         code: error.code,
         message: Some(error.message),
         prepared_path: None,
+        prepared_checksum: None,
+        unpacked_integrity_complete: None,
         durations,
         warnings,
     }
@@ -229,6 +237,23 @@ impl<R: Read> Read for HashingReader<R> {
     }
 }
 
+struct HashingWriter<W> {
+    inner: W,
+    hasher: Sha256,
+}
+
+impl<W: Write> Write for HashingWriter<W> {
+    fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
+        let written = self.inner.write(buffer)?;
+        self.hasher.update(&buffer[..written]);
+        Ok(written)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.inner.flush()
+    }
+}
+
 fn verify_checksum(actual: String, expected: Option<&str>) -> Result<(), ArtifactError> {
     if expected.is_some_and(|expected| !actual.eq_ignore_ascii_case(expected)) {
         return Err(ArtifactError::checksum_mismatch());
@@ -237,8 +262,11 @@ fn verify_checksum(actual: String, expected: Option<&str>) -> Result<(), Artifac
 }
 
 fn hash_file_impl(path: &Path) -> io::Result<String> {
-    let file = File::open(path)?;
-    let mut reader = BufReader::with_capacity(1024 * 1024, file);
+    hash_open_file(File::open(path)?)
+}
+
+fn hash_open_file(file: File) -> io::Result<String> {
+    let mut reader = file;
     let mut hasher = Sha256::new();
     let mut buffer = vec![0_u8; 1024 * 1024];
 
@@ -264,7 +292,7 @@ fn stream_archive_to_file(
     archive_extension: &str,
     output_path: &Path,
     expected_checksum: Option<&str>,
-) -> Result<(), ArtifactError> {
+) -> Result<String, ArtifactError> {
     if let Some(parent) = output_path.parent() {
         fs::create_dir_all(parent).map_err(|error| ArtifactError::from_io("write", error))?;
     }
@@ -273,7 +301,10 @@ fn stream_archive_to_file(
     let hashing_reader = HashingReader::new(BufReader::with_capacity(1024 * 1024, input));
     let output =
         File::create(output_path).map_err(|error| ArtifactError::from_io("write", error))?;
-    let mut output = BufWriter::with_capacity(1024 * 1024, output);
+    let mut output = HashingWriter {
+        inner: BufWriter::with_capacity(1024 * 1024, output),
+        hasher: Sha256::new(),
+    };
     let extension = archive_extension.to_ascii_lowercase();
 
     let actual_checksum = if extension == ".gz" {
@@ -303,7 +334,8 @@ fn stream_archive_to_file(
     output
         .flush()
         .map_err(|error| ArtifactError::from_io("write", error))?;
-    verify_checksum(actual_checksum, expected_checksum)
+    verify_checksum(actual_checksum, expected_checksum)?;
+    Ok(digest_hex(output.hasher.finalize().as_slice()))
 }
 
 #[napi]
@@ -322,7 +354,11 @@ pub fn prepare_asar_artifact(request: PrepareAsarArtifactRequest) -> NativeArtif
     durations.decompress_ms = elapsed_ms(started_at);
 
     match result {
-        Ok(()) => success(Some(request.output_path), durations, warnings),
+        Ok(checksum) => {
+            let mut result = success(Some(request.output_path), durations, warnings);
+            result.prepared_checksum = Some(checksum);
+            result
+        }
         Err(error) => {
             let _ = fs::remove_file(output_path);
             failure(error, durations, warnings)
@@ -421,80 +457,265 @@ fn write_prepared_cache(
         .map_err(|error| ArtifactError::from_io("cache", error))
 }
 
-fn validate_unpacked_files(node: &serde_json::Value, root: &Path) -> Result<(), String> {
+#[derive(PartialEq, Eq)]
+struct UnpackedFingerprint {
+    size: u64,
+    identity: (u64, u64),
+    modified: (i64, i64),
+    changed: (i64, i64),
+}
+
+impl UnpackedFingerprint {
+    #[cfg(unix)]
+    fn read(file: &File) -> io::Result<Self> {
+        use std::os::unix::fs::MetadataExt;
+        let metadata = file.metadata()?;
+        Ok(Self {
+            size: metadata.len(),
+            identity: (metadata.dev(), metadata.ino()),
+            modified: (metadata.mtime(), metadata.mtime_nsec()),
+            changed: (metadata.ctime(), metadata.ctime_nsec()),
+        })
+    }
+
+    #[cfg(windows)]
+    fn read(file: &File) -> io::Result<Self> {
+        use std::mem::{MaybeUninit, size_of};
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::Storage::FileSystem::{
+            BY_HANDLE_FILE_INFORMATION, FILE_BASIC_INFO, FileBasicInfo, GetFileInformationByHandle,
+            GetFileInformationByHandleEx,
+        };
+        let handle = file.as_raw_handle();
+        let mut identity = MaybeUninit::<BY_HANDLE_FILE_INFORMATION>::uninit();
+        let mut basic = MaybeUninit::<FILE_BASIC_INFO>::uninit();
+        if unsafe { GetFileInformationByHandle(handle, identity.as_mut_ptr()) } == 0
+            || unsafe {
+                GetFileInformationByHandleEx(
+                    handle,
+                    FileBasicInfo,
+                    basic.as_mut_ptr().cast(),
+                    size_of::<FILE_BASIC_INFO>() as u32,
+                )
+            } == 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        let (identity, basic) = unsafe { (identity.assume_init(), basic.assume_init()) };
+        Ok(Self {
+            size: (u64::from(identity.nFileSizeHigh) << 32) | u64::from(identity.nFileSizeLow),
+            identity: (
+                u64::from(identity.dwVolumeSerialNumber),
+                (u64::from(identity.nFileIndexHigh) << 32) | u64::from(identity.nFileIndexLow),
+            ),
+            modified: (basic.LastWriteTime, 0),
+            changed: (basic.ChangeTime, 0),
+        })
+    }
+}
+
+struct CheckedUnpackedFile {
+    fingerprint: UnpackedFingerprint,
+    expected_hash: Option<String>,
+}
+
+type CheckedUnpackedFiles = HashMap<PathBuf, CheckedUnpackedFile>;
+
+thread_local! {
+    static CHECKED_INSTALLED_UNPACKED: RefCell<CheckedUnpackedFiles> = RefCell::default();
+}
+
+fn unpacked_mismatch(message: String) -> ArtifactError {
+    ArtifactError {
+        stage: "checksum",
+        code: Some("UNPACKED_ASAR_MISMATCH".to_owned()),
+        message,
+    }
+}
+
+fn open_unpacked_file(path: &Path) -> Result<File, ArtifactError> {
+    let metadata = fs::metadata(path).map_err(|error| {
+        if matches!(
+            error.kind(),
+            io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+        ) {
+            return unpacked_mismatch(format!(
+                "Required unpacked file is missing: {}",
+                path.display()
+            ));
+        }
+        ArtifactError::from_io("read", error)
+    })?;
+    if !metadata.is_file() {
+        return Err(unpacked_mismatch(format!(
+            "Unpacked path is not a file: {}",
+            path.display()
+        )));
+    }
+    let file = File::open(path).map_err(|error| ArtifactError::from_io("read", error))?;
+    if !file
+        .metadata()
+        .map_err(|error| ArtifactError::from_io("read", error))?
+        .is_file()
+    {
+        return Err(ArtifactError::new(
+            "read",
+            "Unpacked path changed while opening",
+        ));
+    }
+    Ok(file)
+}
+
+fn validate_unpacked_files(
+    node: &serde_json::Value,
+    root: &Path,
+    cached: &CheckedUnpackedFiles,
+    checked: &mut CheckedUnpackedFiles,
+) -> Result<bool, ArtifactError> {
+    let mut hashes_complete = true;
     if let Some(files) = node.get("files").and_then(serde_json::Value::as_object) {
         for (name, entry) in files {
             if name.is_empty() || name == "." || name == ".." || name.contains(['/', '\\', ':']) {
-                return Err(format!("Invalid ASAR entry name: {name}"));
+                return Err(ArtifactError::new(
+                    "read",
+                    format!("Invalid ASAR entry name: {name}"),
+                ));
             }
-            validate_unpacked_files(entry, &root.join(name))?;
+            hashes_complete &= validate_unpacked_files(entry, &root.join(name), cached, checked)?;
         }
     } else if node.get("unpacked").and_then(serde_json::Value::as_bool) == Some(true)
         && node.get("link").is_none()
     {
-        let metadata = fs::metadata(root).map_err(|error| {
-            format!("Unable to read unpacked file '{}': {error}", root.display())
-        })?;
-        if !metadata.is_file()
-            || node.get("size").and_then(serde_json::Value::as_u64) != Some(metadata.len())
-        {
-            return Err(format!(
+        let file = open_unpacked_file(root)?;
+        let fingerprint = UnpackedFingerprint::read(&file)
+            .map_err(|error| ArtifactError::from_io("read", error))?;
+        if node.get("size").and_then(serde_json::Value::as_u64) != Some(fingerprint.size) {
+            return Err(unpacked_mismatch(format!(
                 "Unpacked file size does not match ASAR: {}",
                 root.display()
-            ));
+            )));
         }
-        if let Some(integrity) = node.get("integrity") {
-            if integrity
-                .get("algorithm")
-                .and_then(serde_json::Value::as_str)
-                != Some("SHA256")
-            {
-                return Err(format!(
-                    "Unsupported ASAR integrity algorithm: {}",
-                    root.display()
-                ));
-            }
-            let actual = hash_file_impl(root).map_err(|error| error.to_string())?;
-            if integrity.get("hash").and_then(serde_json::Value::as_str) != Some(actual.as_str()) {
-                return Err(format!(
+        let expected_hash = node
+            .get("integrity")
+            .map(|integrity| {
+                integrity
+                    .get("hash")
+                    .and_then(serde_json::Value::as_str)
+                    .filter(|hash| {
+                        hash.len() == 64 && hash.bytes().all(|byte| byte.is_ascii_hexdigit())
+                    })
+                    .filter(|_| {
+                        integrity
+                            .get("algorithm")
+                            .and_then(serde_json::Value::as_str)
+                            == Some("SHA256")
+                    })
+                    .ok_or_else(|| {
+                        ArtifactError::new(
+                            "read",
+                            format!("Unsupported ASAR integrity data: {}", root.display()),
+                        )
+                    })
+            })
+            .transpose()?;
+        if let Some(hash) = expected_hash {
+            let reuse = cached.get(root).is_some_and(|entry| {
+                entry.fingerprint == fingerprint && entry.expected_hash.as_deref() == Some(hash)
+            });
+            let matches = reuse
+                || hash_open_file(file)
+                    .map_err(|error| ArtifactError::from_io("read", error))?
+                    .eq_ignore_ascii_case(hash);
+            ensure_unpacked_unchanged(root, &fingerprint)?;
+            if !matches {
+                return Err(unpacked_mismatch(format!(
                     "Unpacked file checksum does not match ASAR: {}",
                     root.display()
-                ));
+                )));
             }
         }
+        hashes_complete = expected_hash.is_some();
+        checked.insert(
+            root.to_path_buf(),
+            CheckedUnpackedFile {
+                fingerprint,
+                expected_hash: expected_hash.map(str::to_owned),
+            },
+        );
     }
-    Ok(())
+    Ok(hashes_complete)
+}
+
+fn ensure_unpacked_unchanged(
+    path: &Path,
+    fingerprint: &UnpackedFingerprint,
+) -> Result<(), ArtifactError> {
+    let current = File::open(path)
+        .and_then(|file| UnpackedFingerprint::read(&file))
+        .map_err(|error| ArtifactError::from_io("read", error))?;
+    if current == *fingerprint {
+        return Ok(());
+    }
+    Err(ArtifactError {
+        stage: "read",
+        code: Some("UNPACKED_CHANGED".to_owned()),
+        message: format!(
+            "Unpacked file changed while being checked: {}",
+            path.display()
+        ),
+    })
 }
 
 fn validate_asar_unpacked_impl(
     asar_path: &Path,
     unpacked_path: &Path,
-) -> Result<(), ArtifactError> {
-    let result = (|| {
-        let header = read_asar_header_string(asar_path)?;
-        let node: serde_json::Value =
-            serde_json::from_slice(&header).map_err(|error| error.to_string())?;
-        if !node.get("files").is_some_and(serde_json::Value::is_object) {
-            return Err("Invalid ASAR file tree".to_owned());
-        }
-        validate_unpacked_files(&node, unpacked_path)
-    })();
-    result.map_err(|message| ArtifactError {
-        stage: "checksum",
-        code: Some("UNPACKED_ASAR_MISMATCH".to_owned()),
-        message,
-    })
+    cached: &mut CheckedUnpackedFiles,
+) -> Result<bool, ArtifactError> {
+    let header = read_asar_header_string(asar_path)
+        .map_err(|message| ArtifactError::new("read", message))?;
+    let node: serde_json::Value = serde_json::from_slice(&header)
+        .map_err(|error| ArtifactError::new("read", error.to_string()))?;
+    if !node.get("files").is_some_and(serde_json::Value::is_object) {
+        return Err(ArtifactError::new("read", "Invalid ASAR file tree"));
+    }
+    let mut checked = HashMap::new();
+    let hashes_complete = validate_unpacked_files(&node, unpacked_path, cached, &mut checked)?;
+    for (path, entry) in &checked {
+        ensure_unpacked_unchanged(path, &entry.fingerprint)?;
+    }
+    *cached = checked;
+    Ok(hashes_complete)
 }
 
 #[napi]
-pub fn validate_asar_unpacked(asar_path: String, unpacked_path: String) -> NativeArtifactResult {
+pub fn validate_asar_unpacked(
+    asar_path: String,
+    unpacked_path: String,
+    installed: Option<bool>,
+) -> NativeArtifactResult {
     let mut durations = NativeArtifactDurations::default();
     let started_at = Instant::now();
-    let result = validate_asar_unpacked_impl(Path::new(&asar_path), Path::new(&unpacked_path));
+    let validate = |cache: &mut CheckedUnpackedFiles| {
+        validate_asar_unpacked_impl(Path::new(&asar_path), Path::new(&unpacked_path), cache)
+    };
+    let result = if installed == Some(true) {
+        CHECKED_INSTALLED_UNPACKED.with(|cache| validate(&mut cache.borrow_mut()))
+    } else {
+        validate(&mut HashMap::new())
+    };
     durations.checksum_ms = elapsed_ms(started_at);
     match result {
-        Ok(()) => success(None, durations, Vec::new()),
-        Err(error) => failure(error, durations, Vec::new()),
+        Ok(hashes_complete) => {
+            let mut result = success(None, durations, Vec::new());
+            result.unpacked_integrity_complete = Some(hashes_complete);
+            result
+        }
+        Err(mut error) => {
+            if installed == Some(true) && error.code.as_deref() == Some("UNPACKED_ASAR_MISMATCH") {
+                error.code = Some("INSTALLED_UNPACKED_MISMATCH".to_owned());
+            }
+            failure(error, durations, Vec::new())
+        }
     }
 }
 
@@ -556,7 +777,7 @@ fn run_unpacked_install(
 
     if let Some(asar_path) = request.asar_path.as_deref() {
         let started_at = Instant::now();
-        validate_asar_unpacked_impl(Path::new(asar_path), &extracted_root)?;
+        validate_asar_unpacked_impl(Path::new(asar_path), &extracted_root, &mut HashMap::new())?;
         durations.checksum_ms += elapsed_ms(started_at);
     }
 

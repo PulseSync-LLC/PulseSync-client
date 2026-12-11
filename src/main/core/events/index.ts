@@ -353,10 +353,12 @@ const registerSystemEvents = (window: BrowserWindow): void => {
     ipcMain.handle(MainEvents.REMEMBER_CLOUD_BASELINE, (_event, session, snapshot) => rememberCloudBaseline(session, snapshot))
     ipcMain.handle(MainEvents.APPLY_CLOUD_SNAPSHOT, (_event, session, snapshot, expected) => applyCloudSnapshot(session, snapshot, expected))
     ipcMain.on(MainEvents.ELECTRON_STORE_SET, (_event, key, val) => {
-        if (typeof key === 'string' && key !== 'tokens' && !key.startsWith('tokens.')) State.set(key, val)
+        if (typeof key !== 'string' || /^(tokens|mod)(\.|$)/u.test(key)) return
+        State.set(key, val)
     })
     ipcMain.on(MainEvents.ELECTRON_STORE_DELETE, (_event, key) => {
-        if (typeof key === 'string' && key !== 'tokens' && !key.startsWith('tokens.')) State.delete(key)
+        if (typeof key !== 'string' || /^(tokens|mod)(\.|$)/u.test(key)) return
+        State.delete(key)
     })
     ipcMain.handle(MainEvents.MARK_APP_PATCH_NOTES_SEEN, (_event, ids: unknown) => {
         if (!Array.isArray(ids) || !ids.every((id): id is string => typeof id === 'string')) throw new Error('Invalid patch note IDs')
