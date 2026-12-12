@@ -10,7 +10,7 @@ const noopAsync = async (): Promise<void> => undefined
 
 const defaultNewsContextValue: NewsContextValue = {
     news: [],
-    loading: false,
+    loading: true,
     error: null,
     refresh: noopAsync,
 }
@@ -49,7 +49,7 @@ export function NewsProvider({ children, enabled = true }: NewsProviderProps) {
     const value = useMemo<NewsContextValue>(
         () => ({
             news: enabled ? (data?.getVisibleNews ?? []) : [],
-            loading: enabled ? loading : false,
+            loading: !enabled || loading,
             error: error ?? null,
             refresh,
         }),

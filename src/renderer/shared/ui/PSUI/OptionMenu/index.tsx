@@ -1,6 +1,6 @@
 import { DropdownMenu, type DropdownMenuItem } from '@pulsesync/uikit/navigation'
 import { useTranslation } from 'react-i18next'
-import { MdCreateNewFolder, MdDeleteOutline, MdFolderOpen, MdRefresh } from 'react-icons/md'
+import { MdArrowOutward, MdCreateNewFolder, MdDeleteOutline, MdDriveFolderUpload, MdFolderOpen, MdNoteAdd, MdRefresh } from 'react-icons/md'
 
 import * as styles from '@shared/ui/PSUI/OptionMenu/OptionMenu.module.scss'
 
@@ -11,12 +11,21 @@ interface OptionMenuProps {
     onReloadAddons: () => void
     onOpenAddonsDirectory: () => void
     onCreateNewAddon: () => void
-    onOpenProject?: () => void
-    onCreateCategory?: () => void
-    onDeleteCategory?: (categoryId: string, categoryName: string) => void
-    categories?: DesktopAddonOrganizationCategory[]
+    onOpenProject: () => void
+    onCreateCategory: () => void
+    onDeleteCategory: (categoryId: string, categoryName: string) => void
+    categories: DesktopAddonOrganizationCategory[]
     onOpenChange?: (open: boolean) => void
     children: ReactNode
+}
+
+function folderActionLabel(label: string) {
+    return (
+        <span className={styles.folderAction}>
+            <span className={styles.folderActionText}>{label}</span>
+            <MdArrowOutward aria-hidden />
+        </span>
+    )
 }
 
 export default function OptionMenu({
@@ -26,27 +35,21 @@ export default function OptionMenu({
     onOpenProject,
     onCreateCategory,
     onDeleteCategory,
-    categories = [],
+    categories,
     onOpenChange,
     children,
 }: OptionMenuProps) {
     const { t } = useTranslation()
     const items: DropdownMenuItem[] = [
-        { key: 'reload', label: t('options.reloadAddons'), icon: <MdRefresh />, onClick: onReloadAddons },
-        { key: 'directory', label: t('options.addonsDirectory'), icon: <MdFolderOpen />, onClick: onOpenAddonsDirectory },
-        { key: 'create-addon', label: t('options.createAddon'), icon: <MdCreateNewFolder />, onClick: onCreateNewAddon, divider: true },
-        ...(onOpenProject ? [{ key: 'open-project', label: t('extensions.project.open'), icon: <MdFolderOpen />, onClick: onOpenProject }] : []),
-        ...(onCreateCategory
-            ? [
-                  {
-                      key: 'create-category',
-                      label: t('extensions.organization.createCategory'),
-                      icon: <MdCreateNewFolder />,
-                      onClick: onCreateCategory,
-                  },
-              ]
-            : []),
-        ...(onDeleteCategory && categories.length
+        { key: 'create-addon', label: t('options.createAddon'), icon: <MdNoteAdd />, onClick: onCreateNewAddon },
+        {
+            key: 'create-category',
+            label: t('extensions.organization.createCategory'),
+            icon: <MdCreateNewFolder />,
+            onClick: onCreateCategory,
+            divider: !categories.length,
+        },
+        ...(categories.length
             ? [
                   {
                       key: 'delete-category',
@@ -57,13 +60,28 @@ export default function OptionMenu({
                           label: category.name,
                           onClick: () => onDeleteCategory(category.id, category.name),
                       })),
+                      divider: true,
                   },
               ]
             : []),
+        {
+            key: 'open-project',
+            label: folderActionLabel(t('options.openLocalProject')),
+            icon: <MdDriveFolderUpload />,
+            onClick: onOpenProject,
+        },
+        {
+            key: 'directory',
+            label: folderActionLabel(t('options.addonsDirectory')),
+            icon: <MdFolderOpen />,
+            divider: true,
+            onClick: onOpenAddonsDirectory,
+        },
+        { key: 'reload', label: t('options.reloadAddons'), icon: <MdRefresh />, onClick: onReloadAddons },
     ]
 
     return (
-        <DropdownMenu items={items} menuClassName={styles.menu} placement="right-start" onOpenChange={onOpenChange}>
+        <DropdownMenu items={items} menuClassName={styles.menu} placement="bottom-end" onOpenChange={onOpenChange}>
             {children}
         </DropdownMenu>
     )

@@ -9,8 +9,9 @@ import { createModuleManifest, type ModuleManifest } from '../addonModules'
 import { readLocalModules } from '../addonModules/local'
 import { type Descriptor, sha256, throwModuleError } from '../addonModules/protocol'
 import { getAddonsRoot, resolveExistingFileInsideBase } from '../utils/addonPaths'
-import { resolveAddonDirectory, resolveAddonDisplayName, resolveAddonId } from '../utils/addonRegistry'
+import { resolveAddonDirectory, resolveAddonIdentity } from '../utils/addonRegistry'
 import { sanitizeLegacyScript } from '../utils/legacyScriptSanitizer'
+import { recoverWebHostStoreAddonIdentity } from '../utils/storeAddonIdentity'
 import { validateWebHostAddonRuntime } from '../utils/webHostAddonRuntime'
 import { readAddonSettings } from './addonSettings'
 
@@ -128,8 +129,6 @@ const hashAddonState = (snapshot: AddonStateSnapshot): string =>
 
 const WEB_HOST_ADDON_PROTOCOL_VERSION = 1
 const WEB_HOST_THEME_PROTOCOL_VERSION = 2
-const WEB_HOST_VALIDATION_CACHE_MAX_CHARACTERS = 8 * 1024 * 1024
-const WEB_HOST_VALIDATION_CACHE_MAX_ENTRIES = 32
 
 const hashWebHostAddons = (addons: WebHostAssetPayload[], allowedUrls: string[], clientCapabilities: string[]): string =>
     createHash('sha256')
@@ -147,39 +146,17 @@ const hashWebHostAddons = (addons: WebHostAssetPayload[], allowedUrls: string[],
         .digest('hex')
 
 export const createAddonService = ({ state, logger, getIo, getAuthorized, getSelectedAddon }: CreateAddonServiceOptions) => {
+    let syncQueue: Promise<unknown> = Promise.resolve()
+    const enqueueSync = <T>(task: () => Promise<T>): Promise<T> => {
+        const operation = syncQueue.then(task)
+        syncQueue = operation.catch(error => {
+            logger.http.warn('Addon synchronization failed:', error)
+        })
+        return operation
+    }
     const developmentAddons = new Set<string>()
     const lastAddonSettings = new Map<string, string>()
     const pendingDataSyncTimers = new Map<string, ReturnType<typeof setTimeout>>()
-    const webHostValidationCache = new Map<string, { code: string; result: ReturnType<typeof validateWebHostAddonRuntime> }>()
-    let cachedCodeCharacters = 0
-
-    const validateWebHostCode = (filePath: string, code: string): ReturnType<typeof validateWebHostAddonRuntime> => {
-        const cached = webHostValidationCache.get(filePath)
-        if (cached) {
-            webHostValidationCache.delete(filePath)
-            cachedCodeCharacters -= cached.code.length
-            if (cached.code === code) {
-                webHostValidationCache.set(filePath, cached)
-                cachedCodeCharacters += code.length
-                return cached.result
-            }
-        }
-        const result = validateWebHostAddonRuntime(code)
-        if (code.length <= WEB_HOST_VALIDATION_CACHE_MAX_CHARACTERS) {
-            while (
-                webHostValidationCache.size >= WEB_HOST_VALIDATION_CACHE_MAX_ENTRIES ||
-                cachedCodeCharacters + code.length > WEB_HOST_VALIDATION_CACHE_MAX_CHARACTERS
-            ) {
-                const oldest = webHostValidationCache.keys().next().value
-                if (oldest === undefined) break
-                cachedCodeCharacters -= webHostValidationCache.get(oldest)!.code.length
-                webHostValidationCache.delete(oldest)
-            }
-            webHostValidationCache.set(filePath, { code, result })
-            cachedCodeCharacters += code.length
-        }
-        return result
-    }
 
     const readStoredAddonScripts = (): string[] => {
         const scripts = state.get('addons.scripts')
@@ -213,6 +190,8 @@ export const createAddonService = ({ state, logger, getIo, getAuthorized, getSel
                     .filter(Boolean),
             ),
         )
+
+    const selectedStateKey = () => JSON.stringify([getSelectedThemeDirectory(), getSelectedScriptDirectories()])
 
     const getMusicRecipients = (targetSocket?: Socket): Socket[] => {
         const io = getIo()
@@ -282,7 +261,7 @@ export const createAddonService = ({ state, logger, getIo, getAuthorized, getSel
         return Array.from(enabled)
     }
 
-    const readThemePayload = (useDefault = false): ThemePayload | null => {
+    const readThemePayload = async (useDefault = false): Promise<ThemePayload | null> => {
         const themesPath = getAddonsRoot()
         const themeFolder = useDefault ? 'Default' : getSelectedThemeDirectory()
         const themePath = path.join(themesPath, themeFolder)
@@ -300,7 +279,7 @@ export const createAddonService = ({ state, logger, getIo, getAuthorized, getSel
             const css = metadata.css && fs.existsSync(cssPath) && fs.statSync(cssPath).isFile() ? fs.readFileSync(cssPath, 'utf8') : ''
             const script =
                 scriptPath && fs.existsSync(scriptPath) && fs.statSync(scriptPath).isFile()
-                    ? sanitizeLegacyScript(fs.readFileSync(scriptPath, 'utf8'))
+                    ? await sanitizeLegacyScript(fs.readFileSync(scriptPath, 'utf8'))
                     : ''
 
             return {
@@ -314,7 +293,7 @@ export const createAddonService = ({ state, logger, getIo, getAuthorized, getSel
         }
     }
 
-    const readExtensionPayloads = (): RefreshedAddonPayload[] => {
+    const readExtensionPayloads = async (): Promise<RefreshedAddonPayload[]> => {
         const scripts = getSelectedScriptDirectories()
 
         const addonsFolder = getAddonsRoot()
@@ -325,46 +304,46 @@ export const createAddonService = ({ state, logger, getIo, getAuthorized, getSel
             return []
         }
 
-        return dirs
-            .map<RefreshedAddonPayload | null>(folderName => {
-                const metadataPath = path.join(addonsFolder, folderName, 'metadata.json')
-                if (!fs.existsSync(metadataPath)) return null
+        const addons: RefreshedAddonPayload[] = []
+        for (const folderName of dirs) {
+            const metadataPath = path.join(addonsFolder, folderName, 'metadata.json')
+            if (!fs.existsSync(metadataPath)) continue
 
-                try {
-                    const meta = JSON.parse(fs.readFileSync(metadataPath, 'utf8'))
-                    const metaName = typeof meta.name === 'string' ? meta.name.trim() : ''
-                    const addonName = metaName || folderName
-                    if (!scripts.includes(folderName) && !(metaName.length > 0 && scripts.includes(metaName))) return null
-                    if ((!meta.type || (meta.type !== 'theme' && meta.type !== 'script')) && folderName !== 'Default') return null
+            try {
+                const meta = JSON.parse(fs.readFileSync(metadataPath, 'utf8'))
+                const metaName = typeof meta.name === 'string' ? meta.name.trim() : ''
+                const addonName = metaName || folderName
+                if (!scripts.includes(folderName) && !(metaName.length > 0 && scripts.includes(metaName))) continue
+                if ((!meta.type || (meta.type !== 'theme' && meta.type !== 'script')) && folderName !== 'Default') continue
 
-                    let css: string | null = null
-                    if (meta.css) {
-                        const cssFile = path.join(addonsFolder, folderName, meta.css)
-                        if (fs.existsSync(cssFile)) css = fs.readFileSync(cssFile, 'utf8')
-                    }
-
-                    let script: string | null = null
-                    if (meta.script) {
-                        const scriptFile = path.join(addonsFolder, folderName, meta.script)
-                        if (fs.existsSync(scriptFile)) script = sanitizeLegacyScript(fs.readFileSync(scriptFile, 'utf8'))
-                    }
-
-                    return {
-                        addon: folderName,
-                        name: addonName,
-                        directoryName: folderName,
-                        id: typeof meta.id === 'string' ? meta.id : undefined,
-                        css,
-                        script,
-                    }
-                } catch {
-                    return null
+                let css: string | null = null
+                if (meta.css) {
+                    const cssFile = path.join(addonsFolder, folderName, meta.css)
+                    if (fs.existsSync(cssFile)) css = fs.readFileSync(cssFile, 'utf8')
                 }
-            })
-            .filter((addon): addon is RefreshedAddonPayload => addon !== null)
+
+                let script: string | null = null
+                if (meta.script) {
+                    const scriptFile = path.join(addonsFolder, folderName, meta.script)
+                    if (fs.existsSync(scriptFile)) script = await sanitizeLegacyScript(fs.readFileSync(scriptFile, 'utf8'))
+                }
+
+                addons.push({
+                    addon: folderName,
+                    name: addonName,
+                    directoryName: folderName,
+                    id: typeof meta.id === 'string' ? meta.id : undefined,
+                    css,
+                    script,
+                })
+            } catch {
+                continue
+            }
+        }
+        return addons
     }
 
-    const readWebHostAddonPayloads = (requestedId?: string): WebHostAddonPayload[] => {
+    const readWebHostAddonPayloads = async (requestedId?: string): Promise<WebHostAddonPayload[]> => {
         const scripts = getSelectedScriptDirectories()
         const addonsFolder = getAddonsRoot()
         let dirs: string[] = []
@@ -374,85 +353,86 @@ export const createAddonService = ({ state, logger, getIo, getAuthorized, getSel
             return []
         }
 
-        return dirs
-            .map<WebHostAddonPayload | null>(folderName => {
-                const metadataPath = path.join(addonsFolder, folderName, 'metadata.json')
-                if (!fs.existsSync(metadataPath)) return null
+        const addons: Promise<WebHostAddonPayload>[] = []
+        for (const folderName of dirs) {
+            const metadataPath = path.join(addonsFolder, folderName, 'metadata.json')
+            if (!fs.existsSync(metadataPath)) continue
 
-                try {
-                    const meta = JSON.parse(fs.readFileSync(metadataPath, 'utf8'))
-                    if (meta.type !== 'web-addon') return null
-                    const id = typeof meta.id === 'string' && meta.id.trim() ? meta.id.trim() : folderName
-                    if (requestedId !== undefined && id !== requestedId) return null
-                    if (meta.requirements !== undefined) {
-                        const requirements = meta.requirements
-                        if (
-                            !requirements ||
-                            typeof requirements !== 'object' ||
-                            Array.isArray(requirements) ||
-                            !Number.isSafeInteger(requirements.minHostApi ?? 1) ||
-                            (requirements.minHostApi ?? 1) < 1 ||
-                            (requirements.capabilities !== undefined &&
-                                (!Array.isArray(requirements.capabilities) ||
-                                    requirements.capabilities.length > 64 ||
-                                    requirements.capabilities.some(
-                                        (value: unknown) => typeof value !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/.test(value),
-                                    )))
-                        )
-                            throw new Error('Invalid WebHost requirements')
-                    }
-
-                    const metaName = typeof meta.name === 'string' ? meta.name.trim() : ''
-                    const addonName = metaName || folderName
-                    if (!scripts.includes(folderName) && !(metaName.length > 0 && scripts.includes(metaName))) return null
-
-                    const addonRoot = path.join(addonsFolder, folderName)
-                    const cssFile = typeof meta.css === 'string' ? resolveExistingFileInsideBase(addonRoot, meta.css) : null
-                    const scriptFile = typeof meta.script === 'string' ? resolveExistingFileInsideBase(addonRoot, meta.script) : null
-                    const css = cssFile && fs.existsSync(cssFile) && fs.statSync(cssFile).isFile() ? fs.readFileSync(cssFile, 'utf8') : ''
-                    const rawCode =
-                        scriptFile && fs.existsSync(scriptFile) && fs.statSync(scriptFile).isFile() ? fs.readFileSync(scriptFile, 'utf8') : ''
-                    const validation = validateWebHostCode(scriptFile || metadataPath, rawCode)
-                    if (!validation.ok) {
-                        logger.http.warn(`[PulseSync Addons] Blocked isolated addon ${id}: ${validation.category}: ${validation.reason}`)
-                        return null
-                    }
-
-                    const local =
-                        developmentAddons.has(folderName) && meta.installSource !== 'store'
-                            ? readLocalModules(addonRoot, meta.allowedUrls)
-                            : undefined
-
-                    return {
-                        type: 'web-addon',
-                        id,
-                        name: addonName,
-                        directoryName: folderName,
-                        version: typeof meta.version === 'string' ? meta.version : undefined,
-                        css,
-                        code: validation.code,
-                        allowedUrls: Array.isArray(meta.allowedUrls)
-                            ? meta.allowedUrls.filter((value: unknown): value is string => typeof value === 'string')
-                            : [],
-                        ...(meta.requirements ? { requirements: meta.requirements } : {}),
-                        ...(meta.cssScope === 'addon' || meta.cssScope === 'global' ? { cssScope: meta.cssScope } : {}),
-                        ...(local
-                            ? { securityManifest: local.securityManifest, localModules: local.localModules, catalogAddonId: id }
-                            : meta.modules
-                              ? {
-                                    securityManifest: createModuleManifest(meta.modules, meta.allowedUrls),
-                                    catalogAddonId: typeof meta.storeAddonId === 'string' ? meta.storeAddonId : id,
-                                }
-                              : {}),
-                    }
-                } catch (error) {
-                    logger.http.warn(
-                        `[PulseSync Addons] Failed to read isolated addon ${folderName}: ${error instanceof Error ? error.message : String(error)}`,
+            try {
+                const meta = JSON.parse(fs.readFileSync(metadataPath, 'utf8'))
+                if (meta.type !== 'web-addon') continue
+                const storedId = typeof meta.id === 'string' && meta.id.trim() ? meta.id.trim() : folderName
+                if (requestedId !== undefined && storedId !== requestedId) continue
+                const addonRoot = path.join(addonsFolder, folderName)
+                if (meta.requirements !== undefined) {
+                    const requirements = meta.requirements
+                    if (
+                        !requirements ||
+                        typeof requirements !== 'object' ||
+                        Array.isArray(requirements) ||
+                        !Number.isSafeInteger(requirements.minHostApi ?? 1) ||
+                        (requirements.minHostApi ?? 1) < 1 ||
+                        (requirements.capabilities !== undefined &&
+                            (!Array.isArray(requirements.capabilities) ||
+                                requirements.capabilities.length > 64 ||
+                                requirements.capabilities.some(
+                                    (value: unknown) => typeof value !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/.test(value),
+                                )))
                     )
-                    return null
+                        throw new Error('Invalid WebHost requirements')
                 }
-            })
-            .filter((addon): addon is WebHostAddonPayload => addon !== null)
+
+                const metaName = typeof meta.name === 'string' ? meta.name.trim() : ''
+                const addonName = metaName || folderName
+                if (!scripts.includes(folderName) && !(metaName.length > 0 && scripts.includes(metaName))) continue
+
+                const cssFile = typeof meta.css === 'string' ? resolveExistingFileInsideBase(addonRoot, meta.css) : null
+                const scriptFile = typeof meta.script === 'string' ? resolveExistingFileInsideBase(addonRoot, meta.script) : null
+                const css = cssFile && fs.existsSync(cssFile) && fs.statSync(cssFile).isFile() ? fs.readFileSync(cssFile, 'utf8') : ''
+                const rawCode = scriptFile && fs.existsSync(scriptFile) && fs.statSync(scriptFile).isFile() ? fs.readFileSync(scriptFile, 'utf8') : ''
+                const validation = await validateWebHostAddonRuntime(rawCode)
+                if (!validation.ok) {
+                    logger.http.warn(`[PulseSync Addons] Blocked isolated addon ${storedId}: ${validation.category}: ${validation.reason}`)
+                    continue
+                }
+                const local =
+                    developmentAddons.has(folderName) && meta.installSource !== 'store' ? readLocalModules(addonRoot, meta.allowedUrls) : undefined
+
+                const payload: WebHostAddonPayload = {
+                    type: 'web-addon',
+                    id: storedId,
+                    name: addonName,
+                    directoryName: folderName,
+                    version: typeof meta.version === 'string' ? meta.version : undefined,
+                    css,
+                    code: validation.code,
+                    allowedUrls: Array.isArray(meta.allowedUrls)
+                        ? meta.allowedUrls.filter((value: unknown): value is string => typeof value === 'string')
+                        : [],
+                    ...(meta.requirements ? { requirements: meta.requirements } : {}),
+                    ...(meta.cssScope === 'addon' || meta.cssScope === 'global' ? { cssScope: meta.cssScope } : {}),
+                    ...(local
+                        ? { securityManifest: local.securityManifest, localModules: local.localModules, catalogAddonId: storedId }
+                        : meta.modules
+                          ? {
+                                securityManifest: createModuleManifest(meta.modules, meta.allowedUrls),
+                                catalogAddonId: typeof meta.storeAddonId === 'string' ? meta.storeAddonId : storedId,
+                            }
+                          : {}),
+                }
+                addons.push(
+                    requestedId === undefined
+                        ? recoverWebHostStoreAddonIdentity(addonRoot, meta).then(id => ({ ...payload, id: id || storedId }))
+                        : Promise.resolve(payload),
+                )
+            } catch (error) {
+                logger.http.warn(
+                    `[PulseSync Addons] Failed to read isolated addon ${folderName}: ${error instanceof Error ? error.message : String(error)}`,
+                )
+                continue
+            }
+        }
+        return Promise.all(addons)
     }
 
     const readWebHostThemePayload = (): WebHostThemePayload | null => {
@@ -498,14 +478,14 @@ export const createAddonService = ({ state, logger, getIo, getAuthorized, getSel
     }
 
     const createWebHostSnapshotReader = (allowedUrls: string[]) => {
-        let addonPayloads: WebHostAddonPayload[] | undefined
+        let addonPayloads: Promise<WebHostAddonPayload[]> | undefined
         const snapshots = new Map<number, { snapshot: WebHostAddonsSnapshot; handlesTheme: boolean }>()
-        return (protocolVersion: number) => {
+        return async (protocolVersion: number) => {
             const version = Math.min(WEB_HOST_THEME_PROTOCOL_VERSION, Math.max(0, protocolVersion))
             const cached = snapshots.get(version)
             if (cached) return cached
             const addons: WebHostAssetPayload[] =
-                version >= WEB_HOST_ADDON_PROTOCOL_VERSION ? [...(addonPayloads ??= readWebHostAddonPayloads())] : []
+                version >= WEB_HOST_ADDON_PROTOCOL_VERSION ? [...(await (addonPayloads ??= readWebHostAddonPayloads()))] : []
             const clientCapabilities = ['typed-settings-v1', 'net-per-addon-v1']
             let handlesTheme = false
             if (version >= WEB_HOST_THEME_PROTOCOL_VERSION) {
@@ -523,20 +503,26 @@ export const createAddonService = ({ state, logger, getIo, getAuthorized, getSel
         }
     }
 
-    const readAddonStateSnapshot = (): AddonStateSnapshot => ({
-        theme: readThemePayload() || readThemePayload(true),
-        extensions: readExtensionPayloads(),
+    const readAddonStateSnapshot = async (): Promise<AddonStateSnapshot> => ({
+        theme: (await readThemePayload()) || (await readThemePayload(true)),
+        extensions: await readExtensionPayloads(),
     })
 
-    const emitAddonStateSnapshot = (socket: Socket, snapshot: AddonStateSnapshot, allowedUrls: string[], includeTheme = true): void => {
-        const legacyTheme = includeTheme ? snapshot.theme : readThemePayload(true)
+    const emitAddonStateSnapshot = (
+        socket: Socket,
+        snapshot: AddonStateSnapshot,
+        allowedUrls: string[],
+        defaultTheme: ThemePayload | null = null,
+        includeTheme = true,
+    ): void => {
+        const legacyTheme = includeTheme ? snapshot.theme : defaultTheme
         if (legacyTheme) socket.emit('THEME', { theme: legacyTheme })
         socket.emit(MainEvents.REFRESH_EXTENSIONS, { addons: snapshot.extensions })
         socket.emit('ALLOWED_URLS', { allowedUrls })
     }
 
-    const emitWebHostAddonsSnapshot = (socket: Socket, snapshot: WebHostAddonsSnapshot): void => {
-        sendAllAddonSettings({ targetSocket: socket })
+    const emitWebHostAddonsSnapshot = (socket: Socket, snapshot: WebHostAddonsSnapshot, settings = readAllAddonSettings()): void => {
+        socket.emit('ADDON_SETTINGS_SNAPSHOT', { settings })
         socket.emit(MainEvents.WEBHOST_ADDONS_SNAPSHOT, snapshot)
     }
 
@@ -546,93 +532,94 @@ export const createAddonService = ({ state, logger, getIo, getAuthorized, getSel
     const supportsWebHostAddons = (socket: Socket, protocolVersion?: number): boolean =>
         getWebHostAddonProtocolVersion(socket, protocolVersion) >= WEB_HOST_ADDON_PROTOCOL_VERSION
 
-    const setAddon = (_theme: string) => {
-        const recipients = getMusicRecipients()
-        if (!recipients.length) return
-
+    const readThemeForSelection = async (): Promise<ThemePayload | null> => {
         const themesPath = getAddonsRoot()
         const selected = getSelectedThemeDirectory()
         const themePath = path.join(themesPath, selected)
         const metadataPath = path.join(themePath, 'metadata.json')
-        if (!fs.existsSync(metadataPath)) return
+        if (!fs.existsSync(metadataPath)) return null
 
         const metadata = JSON.parse(fs.readFileSync(metadataPath, 'utf8'))
         const cssPath = path.join(themePath, metadata.css || '')
         const jsPath = metadata.script ? path.join(themePath, metadata.script) : null
         const css = fs.existsSync(cssPath) ? fs.readFileSync(cssPath, 'utf8') : ''
         let js = jsPath && fs.existsSync(jsPath) ? fs.readFileSync(jsPath, 'utf8') : ''
-        js = sanitizeLegacyScript(js)
+        js = await sanitizeLegacyScript(js)
 
         const themeData = { name: metadata.name || selected, css: css || '{}', script: js || '' }
         if ((!metadata.type || (metadata.type !== 'theme' && metadata.type !== 'script')) && metadata.name !== 'Default') {
-            return
+            return null
         }
-
-        const allowedUrls = getAllAllowedUrls()
-        const readWebHostAddonsSnapshot = createWebHostSnapshotReader(allowedUrls)
-        for (const sock of recipients) {
-            const protocolVersion = getWebHostAddonProtocolVersion(sock)
-            const webHost = readWebHostAddonsSnapshot(protocolVersion)
-            if (webHost.handlesTheme) {
-                const defaultTheme = readThemePayload(true)
-                if (defaultTheme) sock.emit('THEME', { theme: defaultTheme })
-                emitWebHostAddonsSnapshot(sock, webHost.snapshot)
-            } else {
-                sock.emit('THEME', { theme: themeData, allowedUrls })
-                if (protocolVersion >= WEB_HOST_THEME_PROTOCOL_VERSION) emitWebHostAddonsSnapshot(sock, webHost.snapshot)
-            }
-            sock.emit('ALLOWED_URLS', { allowedUrls })
-        }
+        return themeData
     }
 
-    const sendAddon = (withJs: boolean, themeDef?: boolean) => {
-        const recipients = getMusicRecipients()
-        if (!recipients.length) return
-        const themeData = readThemePayload(Boolean(themeDef))
-        if (!themeData) return
-        const allowedUrls = getAllAllowedUrls()
-        const readWebHostAddonsSnapshot = createWebHostSnapshotReader(allowedUrls)
-
-        recipients.forEach(sock => {
-            const protocolVersion = getWebHostAddonProtocolVersion(sock)
-            const webHost = readWebHostAddonsSnapshot(protocolVersion)
-            if (!themeDef && webHost.handlesTheme) {
-                const defaultTheme = readThemePayload(true)
-                if (defaultTheme) sock.emit('THEME', { theme: defaultTheme })
-                emitWebHostAddonsSnapshot(sock, webHost.snapshot)
-            } else if (withJs) {
-                sock.emit('THEME', { theme: themeData })
-            } else {
-                sock.emit('UPDATE_CSS', {
-                    theme: { css: themeData.css, name: themeData.name },
-                })
-            }
-            if (!webHost.handlesTheme && protocolVersion >= WEB_HOST_THEME_PROTOCOL_VERSION) {
-                emitWebHostAddonsSnapshot(sock, webHost.snapshot)
-            }
-            sock.emit('ALLOWED_URLS', { allowedUrls })
-        })
-    }
-
-    const sendExtensions = async (): Promise<number> => {
+    const sendAddonAssets = async ({
+        theme,
+        extensions = false,
+        withJs = true,
+        useDefault = false,
+    }: {
+        theme?: 'files' | 'selection'
+        extensions?: boolean
+        withJs?: boolean
+        useDefault?: boolean
+    }): Promise<number> => {
+        const selection = selectedStateKey()
         const sockets = getMusicRecipients()
-        if (!sockets.length) return 0
-        const found = readExtensionPayloads()
+        const forceSettings = theme === 'selection' && extensions
+        if (!sockets.length) {
+            if (forceSettings) readAllAddonSettings(true)
+            return 0
+        }
+        const themeData = theme === 'selection' ? await readThemeForSelection() : theme === 'files' ? await readThemePayload(useDefault) : null
+        if (!themeData && !extensions) return 0
+        const defaultTheme = themeData ? await readThemePayload(true) : null
+        const found = extensions ? await readExtensionPayloads() : undefined
         const allowedUrls = getAllAllowedUrls()
         const readWebHostAddonsSnapshot = createWebHostSnapshotReader(allowedUrls)
+        const minVersion = extensions ? WEB_HOST_ADDON_PROTOCOL_VERSION : WEB_HOST_THEME_PROTOCOL_VERSION
+        let settings: ReturnType<typeof readAllAddonSettings> | undefined
         let recipients = 0
+        const sendWebHost = (socket: Socket, snapshot: WebHostAddonsSnapshot) => {
+            settings ??= readAllAddonSettings(forceSettings)
+            emitWebHostAddonsSnapshot(socket, snapshot, settings)
+            recipients++
+        }
 
-        sockets.forEach(sock => {
-            sock.emit(MainEvents.REFRESH_EXTENSIONS, { addons: found })
-            if (supportsWebHostAddons(sock)) {
-                recipients += 1
-                emitWebHostAddonsSnapshot(sock, readWebHostAddonsSnapshot(getWebHostAddonProtocolVersion(sock)).snapshot)
+        for (const sock of sockets) {
+            const version = getWebHostAddonProtocolVersion(sock)
+            const webHost = version >= minVersion ? await readWebHostAddonsSnapshot(version) : undefined
+            if (selectedStateKey() !== selection) return recipients
+            if (!getMusicRecipients(sock).length || !sock.connected) continue
+            const webHostWithTheme = themeData && version >= WEB_HOST_THEME_PROTOCOL_VERSION && webHost && (!useDefault || !webHost.handlesTheme)
+            if (themeData) {
+                if (!useDefault && webHost?.handlesTheme) {
+                    if (defaultTheme) sock.emit('THEME', { theme: defaultTheme })
+                } else if (theme === 'selection') {
+                    sock.emit('THEME', { theme: themeData, allowedUrls })
+                } else if (withJs) {
+                    sock.emit('THEME', { theme: themeData })
+                } else {
+                    sock.emit('UPDATE_CSS', { theme: { css: themeData.css, name: themeData.name } })
+                }
+                if (webHostWithTheme) sendWebHost(sock, webHost.snapshot)
+                sock.emit('ALLOWED_URLS', { allowedUrls })
             }
-            sock.emit('ALLOWED_URLS', { allowedUrls })
-        })
+            if (found) {
+                sock.emit(MainEvents.REFRESH_EXTENSIONS, { addons: found })
+                if (webHost && !webHostWithTheme) sendWebHost(sock, webHost.snapshot)
+                if (!themeData) sock.emit('ALLOWED_URLS', { allowedUrls })
+                if (forceSettings && !webHost) {
+                    settings ??= readAllAddonSettings(true)
+                    sock.emit('ADDON_SETTINGS_SNAPSHOT', { settings })
+                }
+            }
+        }
 
         return recipients
     }
+
+    const sendExtensions = () => sendAddonAssets({ extensions: true })
 
     const reloadDevelopmentAddon = async (directoryName: string): Promise<{ enabled: true; recipients: number }> => {
         if (!directoryName || directoryName === '.' || directoryName === '..' || path.basename(directoryName) !== directoryName) {
@@ -659,7 +646,7 @@ export const createAddonService = ({ state, logger, getIo, getAuthorized, getSel
             throw new Error('Development addon script is missing or invalid')
         }
         const addonId = typeof metadata.id === 'string' && metadata.id.trim() ? metadata.id.trim() : addonDirectory
-        const validation = validateWebHostCode(scriptPath, fs.readFileSync(scriptPath, 'utf8'))
+        const validation = await validateWebHostAddonRuntime(await fs.promises.readFile(scriptPath, 'utf8'))
         if (!validation.ok) {
             throw new Error(`Blocked isolated addon ${addonId}: ${validation.category}: ${validation.reason}`)
         }
@@ -672,21 +659,21 @@ export const createAddonService = ({ state, logger, getIo, getAuthorized, getSel
             state.set('addons.scripts', [...storedScripts, addonDirectory])
         }
 
-        return { enabled: true, recipients: await sendExtensions() }
+        return { enabled: true, recipients: await enqueueSync(sendExtensions) }
     }
 
     const sendAddonSettings = ({ addonName, targetSocket, force = false }: { addonName: string; targetSocket?: Socket; force?: boolean }): void => {
         if (!addonName) return
-        const addonDirectory = resolveAddonDirectory(addonName)
-        if (!addonDirectory) return
+        const identity = resolveAddonIdentity(addonName)
+        if (!identity) return
+        const addonDirectory = identity.directoryName
         if (!getEnabledAddonNames().includes(addonDirectory)) {
             return
         }
 
         const settings = readAddonSettings(addonDirectory)
         const serialized = JSON.stringify(settings)
-        const addonDisplayName = resolveAddonDisplayName(addonDirectory) || addonDirectory
-        const addonId = resolveAddonId(addonDirectory) || addonDirectory
+        const { name: addonDisplayName, id: addonId } = identity
         const addonKeys = Array.from(new Set([addonDisplayName, addonId]))
         if (!force && addonKeys.every(addonKey => lastAddonSettings.get(addonKey) === serialized)) {
             return
@@ -704,19 +691,13 @@ export const createAddonService = ({ state, logger, getIo, getAuthorized, getSel
         }
     }
 
-    const sendAllAddonSettings = ({
-        targetSocket,
-        force = false,
-    }: {
-        targetSocket?: Socket
-        force?: boolean
-    } = {}): void => {
+    const readAllAddonSettings = (force = false) => {
         const snapshot = getEnabledAddonNames().reduce(
             (acc, addonName) => {
-                const addonDirectory = resolveAddonDirectory(addonName)
-                if (!addonDirectory) return acc
-                const addonDisplayName = resolveAddonDisplayName(addonDirectory) || addonDirectory
-                const addonId = resolveAddonId(addonDirectory) || addonDirectory
+                const identity = resolveAddonIdentity(addonName)
+                if (!identity) return acc
+                const addonDirectory = identity.directoryName
+                const { name: addonDisplayName, id: addonId } = identity
                 const settings = readAddonSettings(addonDirectory)
                 acc[addonDisplayName] = settings
                 acc[addonId] = settings
@@ -731,14 +712,15 @@ export const createAddonService = ({ state, logger, getIo, getAuthorized, getSel
             lastAddonSettings.set(addonName, JSON.stringify(settings))
         })
 
-        for (const sock of getMusicRecipients(targetSocket)) {
-            sock.emit('ADDON_SETTINGS_SNAPSHOT', {
-                settings: snapshot,
-            })
-        }
+        return snapshot
     }
 
-    const sendDataToMusic = ({
+    const sendAllAddonSettings = ({ targetSocket, force = false }: { targetSocket?: Socket; force?: boolean } = {}): void => {
+        const settings = readAllAddonSettings(force)
+        for (const sock of getMusicRecipients(targetSocket)) sock.emit('ADDON_SETTINGS_SNAPSHOT', { settings })
+    }
+
+    const sendDataToMusic = async ({
         targetSocket,
         currentAddonStateHashVersion,
         currentAddonStateHash,
@@ -746,11 +728,13 @@ export const createAddonService = ({ state, logger, getIo, getAuthorized, getSel
     }: DataToMusicOptions = {}) => {
         const io = getIo()
         if (!io) return
+        const selection = selectedStateKey()
         const recipients = getMusicRecipients(targetSocket)
         if (!recipients.length) return
 
         const syncKey = targetSocket?.id || '__all__'
-        const snapshot = readAddonStateSnapshot()
+        const snapshot = await readAddonStateSnapshot()
+        const defaultTheme = await readThemePayload(true)
         const desiredAddonStateHash = hashAddonState(snapshot)
         const stateMatches =
             currentAddonStateHashVersion === 1 &&
@@ -762,8 +746,10 @@ export const createAddonService = ({ state, logger, getIo, getAuthorized, getSel
         const readWebHostAddonsSnapshot = createWebHostSnapshotReader(allowedUrls)
         for (const socket of recipients) {
             const protocolVersion = getWebHostAddonProtocolVersion(socket, webHostAddonProtocolVersion)
-            const webHost = readWebHostAddonsSnapshot(protocolVersion)
-            if (!stateMatches) emitAddonStateSnapshot(socket, snapshot, allowedUrls, !webHost.handlesTheme)
+            const webHost = await readWebHostAddonsSnapshot(protocolVersion)
+            if (selectedStateKey() !== selection) return
+            if (!getMusicRecipients(socket).length || !socket.connected) continue
+            if (!stateMatches) emitAddonStateSnapshot(socket, snapshot, allowedUrls, defaultTheme, !webHost.handlesTheme)
             else socket.emit('ALLOWED_URLS', { allowedUrls })
             if (supportsWebHostAddons(socket, protocolVersion)) emitWebHostAddonsSnapshot(socket, webHost.snapshot)
         }
@@ -818,8 +804,8 @@ export const createAddonService = ({ state, logger, getIo, getAuthorized, getSel
     }
 
     return {
-        readModuleAddon: (id: string) => {
-            const matches = readWebHostAddonPayloads(id)
+        readModuleAddon: async (id: string) => {
+            const matches = await readWebHostAddonPayloads(id)
             const addon = matches.length === 1 ? matches[0] : undefined
             return addon?.securityManifest && addon.catalogAddonId
                 ? {
@@ -831,8 +817,8 @@ export const createAddonService = ({ state, logger, getIo, getAuthorized, getSel
                   }
                 : undefined
         },
-        readLocalModuleBytes: (id: string, alias: string, expectedHash: string) => {
-            const matches = readWebHostAddonPayloads(id)
+        readLocalModuleBytes: async (id: string, alias: string, expectedHash: string) => {
+            const matches = await readWebHostAddonPayloads(id)
             const addon = matches.length === 1 ? matches[0] : undefined
             if (!addon?.localModules?.[alias] || addon.localModules[alias].sha256 !== expectedHash) return throwModuleError('aborted')
             const local = readLocalModules(path.join(getAddonsRoot(), addon.directoryName), addon.securityManifest?.allowedUrls)
@@ -842,13 +828,18 @@ export const createAddonService = ({ state, logger, getIo, getAuthorized, getSel
             if (sha256(bytes) !== expectedHash) return throwModuleError('aborted')
             return bytes.toString('base64')
         },
-        setAddon,
-        sendAddon,
-        sendExtensions,
+        setAddon: async (_theme: string) => {
+            await enqueueSync(() => sendAddonAssets({ theme: 'selection' }))
+        },
+        sendAddon: async (withJs: boolean, themeDef?: boolean) => {
+            await enqueueSync(() => sendAddonAssets({ theme: 'files', withJs, useDefault: themeDef }))
+        },
+        refreshAddons: (theme: 'files' | 'selection') => enqueueSync(() => sendAddonAssets({ theme, extensions: true })),
+        sendExtensions: () => enqueueSync(sendExtensions),
         reloadDevelopmentAddon,
         sendAddonSettings,
         sendAllAddonSettings,
-        sendDataToMusic,
+        sendDataToMusic: (options?: DataToMusicOptions) => enqueueSync(() => sendDataToMusic(options)),
         getCurrentTrack,
         sendPremiumUserToClients,
     }

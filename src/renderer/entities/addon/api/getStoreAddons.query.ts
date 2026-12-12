@@ -30,8 +30,6 @@ export default gql`
                 ratingCount
                 myRating
                 submittedById
-                submittedByUsername
-                submittedByNickname
                 currentRelease {
                     id
                     version
@@ -39,7 +37,6 @@ export default gql`
                     releaseChannels
                     description
                     authors
-                    changelog
                     tags
                     usedAiDuringDevelopment
                     usesOfficialTemplate
@@ -51,32 +48,6 @@ export default gql`
                     downloadUrl
                     githubUrl
                     approvedAt
-                    assetsPurgedAt
-                    status
-                    moderationNote
-                    createdAt
-                    updatedAt
-                }
-                releases {
-                    id
-                    version
-                    visibility
-                    releaseChannels
-                    description
-                    authors
-                    changelog
-                    tags
-                    usedAiDuringDevelopment
-                    usesOfficialTemplate
-                    avatarUrl
-                    bannerUrl
-                    previewUrl
-                    bannerLeftColor
-                    bannerRightColor
-                    downloadUrl
-                    githubUrl
-                    approvedAt
-                    assetsPurgedAt
                     status
                     moderationNote
                     createdAt

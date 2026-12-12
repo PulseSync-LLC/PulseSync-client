@@ -1,5 +1,6 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
+import cn from 'clsx'
 import { useTranslation } from 'react-i18next'
 
 import config from '@common/appConfig'
@@ -75,9 +76,37 @@ function NewsCard({ className, descriptionClassName, item, onOpen, formatDate }:
     )
 }
 
+function NewsSkeleton({ visible }: { visible: boolean }) {
+    return (
+        <div className={cn(styles.newsScroller, styles.newsSkeletonState)} hidden={!visible} aria-hidden="true" inert>
+            <div className={styles.newsScrollerInner}>
+                {Array.from({ length: 3 }, (_, index) => (
+                    <div className={index === 0 ? styles.newsFeaturedCard : styles.newsListItem} key={index}>
+                        <div className={cn(styles.newsFeaturedMedia, styles.newsSkeletonShape)} />
+                        <div className={styles.newsFeaturedContent}>
+                            <div className={cn(styles.newsSkeletonShape, styles.newsSkeletonMeta)} />
+                            <div className={cn(styles.newsSkeletonShape, styles.newsSkeletonTitle)} />
+                            <div className={cn(styles.newsSkeletonShape, styles.newsSkeletonDescription)} />
+                            <div className={cn(styles.newsSkeletonShape, styles.newsSkeletonDescriptionShort)} />
+                        </div>
+                    </div>
+                ))}
+            </div>
+        </div>
+    )
+}
+
 export default function HomeNewsSection() {
     const { t, i18n } = useTranslation()
     const { news, loading, error, refresh } = useNews()
+    const showSkeleton = loading && news.length === 0
+    const loadingStatus = useRef<HTMLSpanElement>(null)
+
+    useEffect(() => {
+        if (loadingStatus.current) {
+            loadingStatus.current.textContent = showSkeleton ? t('common.loading') : ''
+        }
+    }, [showSkeleton, t])
 
     const formatDate = useCallback(
         (value: number) => {
@@ -108,35 +137,6 @@ export default function HomeNewsSection() {
     }, [])
 
     const renderState = () => {
-        if (loading) {
-            return (
-                <div className={styles.newsSkeletonState} aria-hidden="true">
-                    <div className={styles.newsSkeletonFeatured}>
-                        <div className={styles.newsSkeletonImage} />
-                        <div className={styles.newsSkeletonContent}>
-                            <div className={styles.newsSkeletonMeta} />
-                            <div className={styles.newsSkeletonTitle} />
-                            <div className={styles.newsSkeletonDescription} />
-                            <div className={styles.newsSkeletonDescriptionShort} />
-                        </div>
-                    </div>
-                    <div className={styles.newsSkeletonList}>
-                        {Array.from({ length: 6 }).map((_, index) => (
-                            <div key={index} className={styles.newsSkeletonItem}>
-                                <div className={styles.newsSkeletonThumb} />
-                                <div className={styles.newsSkeletonItemContent}>
-                                    <div className={styles.newsSkeletonMeta} />
-                                    <div className={styles.newsSkeletonItemTitle} />
-                                    <div className={styles.newsSkeletonDescription} />
-                                    <div className={styles.newsSkeletonDescriptionShort} />
-                                </div>
-                            </div>
-                        ))}
-                    </div>
-                </div>
-            )
-        }
-
         if (error) {
             return (
                 <div className={styles.newsState}>
@@ -166,10 +166,12 @@ export default function HomeNewsSection() {
                 <h2 className={styles.panelTitle}>{t('pages.home.news')}</h2>
             </div>
 
-            <div className={styles.newsBody}>
-                {!news.length ? (
-                    renderState()
-                ) : (
+            <span className={styles.newsLoadingStatus} ref={loadingStatus} role="status" />
+
+            <div className={styles.newsBody} aria-busy={showSkeleton}>
+                <NewsSkeleton visible={showSkeleton} />
+                {!showSkeleton && !news.length && renderState()}
+                {news.length > 0 && (
                     <div className={styles.newsScroller}>
                         <div className={styles.newsScrollerInner}>
                             {news.map((item, index) => (

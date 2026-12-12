@@ -17,7 +17,7 @@ import { hashArtifactInWorker } from './network/artifactWorkerClient'
 
 import type { RendererEvent } from '../../../common/types/rendererEvents'
 import type { Paths } from './mod-files'
-import type { RemoteModInfo } from './network/modCatalog'
+import type { ModReleaseEntry } from './network/releaseCatalog'
 import type { BrowserWindow } from 'electron'
 
 const State = getState()
@@ -81,7 +81,7 @@ export async function tryUseCacheOrDownload(
     cacheDir: string,
     progress?: { base?: number; scale?: number; resetOnComplete?: boolean },
     onFailure?: (failure: { error: string; type: string }) => void,
-): Promise<boolean> {
+): Promise<string | null> {
     if (fileExists(cacheFile)) {
         try {
             logger.modManager.info(`Using cached app.asar from ${cacheFile}`)
@@ -91,13 +91,13 @@ export async function tryUseCacheOrDownload(
             setProgress(window, processingProgress)
             sendProgress(window, Math.round(processingProgress * 100), 'app.asar')
             const preparedFilePath = `${tempFilePath}.prepared.${process.pid}.${Date.now()}.asar`
-            const ok = await prepareAndInstallAsarArtifact(cacheFile, preparedFilePath, link, paths.modAsar, paths.backupAsar, checksum)
-            if (ok) {
+            const preparedChecksum = await prepareAndInstallAsarArtifact(cacheFile, preparedFilePath, link, paths.modAsar, paths.backupAsar, checksum)
+            if (preparedChecksum) {
                 const completedProgress = progressBase + progressScale
                 setProgress(window, completedProgress)
                 sendProgress(window, Math.round(completedProgress * 100), 'app.asar')
                 logger.modManager.info('Successfully restored app.asar from cache')
-                return true
+                return preparedChecksum
             }
             logger.modManager.warn('Failed to apply cached file, redownloading')
         } catch (e: any) {
@@ -136,12 +136,7 @@ export async function readChecksum(filePath: string): Promise<string | null> {
 }
 
 export function clearModState(): void {
-    State.delete('mod.version')
-    State.delete('mod.musicVersion')
-    State.delete('mod.name')
-    State.delete('mod.checksum')
-    State.delete('mod.unpackedChecksum')
-    State.set('mod.installed', false)
+    State.delete('mod')
 }
 
 export async function cleanupModArtifacts(paths: Paths): Promise<void> {
@@ -162,7 +157,12 @@ export async function cleanupModArtifacts(paths: Paths): Promise<void> {
     }
 }
 
-export async function persistInstalledModState(paths: Paths, matchedMod: RemoteModInfo, resolvedChecksum: string): Promise<void> {
+export async function persistInstalledModState(
+    paths: Paths,
+    matchedMod: ModReleaseEntry,
+    preparedChecksum: string,
+    releaseChecksum: string,
+): Promise<void> {
     const ymMetadata = await getInstalledYmMetadata()
     const prevMod = (State.get('mod') as Record<string, unknown> | undefined) ?? {}
 
@@ -173,8 +173,11 @@ export async function persistInstalledModState(paths: Paths, matchedMod: RemoteM
         realMusicVersion: matchedMod.realMusicVersion,
         name: matchedMod.name,
         installed: true,
-        checksum: resolvedChecksum,
-        unpackedChecksum: matchedMod.channel === 'branch' ? (matchedMod.unpackedChecksum ?? '') : '',
+        checksum: preparedChecksum,
+        releaseChecksum,
+        releaseSource: matchedMod.source,
+        asarPath: paths.modAsar,
+        unpackedChecksum: matchedMod.unpackedChecksum ?? '',
         sourceType: matchedMod.channel === 'branch' ? 'branch' : 'stable',
         branch: matchedMod.channel === 'branch' ? (matchedMod.branch ?? '') : '',
         commit: matchedMod.channel === 'branch' ? (matchedMod.commit ?? '') : '',

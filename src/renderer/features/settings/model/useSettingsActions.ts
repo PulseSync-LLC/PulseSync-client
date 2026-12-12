@@ -61,12 +61,11 @@ export function useSettingsActions(enabled: boolean) {
         const handleSuccess = () => {
             toast.custom('success', t('common.doneTitle'), t('mod.removedSuccess'), { id: toastId })
             setApp((previous: SettingsInterface) => {
-                const updated = {
+                const updated: SettingsInterface = {
                     ...previous,
-                    mod: { ...previous.mod, installed: false, version: '' },
+                    mod: { ...previous.mod, installed: false, version: '', integrityBlocked: false, integrityStatus: 'NOT_INSTALLED' },
                 }
                 void checkModUpdates(updated, { silentNotInstalled: true })
-                void desktopApi.settings.resetModState()
                 return updated
             })
         }
@@ -89,6 +88,7 @@ export function useSettingsActions(enabled: boolean) {
     }
 
     const downloadObsWidget = () => {
+        if (widgetInstalled !== false) return
         const handleProgress = ({ progress }: { progress: number }) => {
             if (widgetDownloadToastIdRef.current) {
                 toast.update(widgetDownloadToastIdRef.current, {

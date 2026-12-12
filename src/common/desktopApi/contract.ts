@@ -1,9 +1,12 @@
 import type { AddonProject, AddonProjectDocument, AddonProjectOpenRequest } from '../addons/project'
 import type { DesktopAddonRecoveryRequest, DesktopAddonRecoverySnapshot } from '../addons/recovery'
+import type { DesktopBackgroundApi } from '../background'
 import type { CloudSettingsLocalState, CloudSettingsSession, CloudSettingsSnapshot } from '../cloudSettings'
+import type { ListeningOperation, ListeningView } from '../listening/types'
 import type { DesktopLocalizationSnapshot } from '../localization/catalog'
 import type { ClientBuildIdentity } from '../types/clientBuildIdentity'
 import type { ClientHardwareIdentity } from '../types/clientHardwareIdentity'
+import type { ModIntegrityStatus } from '../types/modIntegrity'
 import type { ModReleaseChannel, ModSourceCatalog, ModSourceSelection } from '../types/modSource'
 export { DESKTOP_API_VERSION } from './version'
 
@@ -22,7 +25,7 @@ export interface DesktopRuntimeInfo {
 
 export interface DesktopStateSnapshot {
     settings: Record<string, unknown>
-    mod: Record<string, unknown>
+    mod: Record<string, unknown> & { integrityStatus?: ModIntegrityStatus; integrityBlocked?: boolean }
     app: Record<string, unknown>
     addons: Record<string, unknown>
 }
@@ -180,7 +183,14 @@ export type DesktopUnsubscribe = () => void
 
 export interface PulseSyncDesktopApi {
     readonly apiVersion: string
+    background?: DesktopBackgroundApi
     getRuntimeInfo(): Promise<DesktopRuntimeInfo>
+    listening: {
+        get(): Promise<ListeningView>
+        run(operation: ListeningOperation): Promise<{ ok: boolean; error?: string; invitation?: string }>
+        stop(): Promise<void>
+        onChange(listener: (view: ListeningView & { open?: boolean }) => void): DesktopUnsubscribe
+    }
     lifecycle: {
         ready(): void
     }
@@ -277,6 +287,7 @@ export interface PulseSyncDesktopApi {
         selectLinuxAsarPath(defaultPath?: string): Promise<DesktopSelectLinuxAsarPathResult>
         refreshModInfo(): void
         requestTrackInfo(): void
+        onPlaybackStatus?(listener: (status: string) => void): DesktopUnsubscribe
         deleteYandexMusicApp(): void
         onClientReady(listener: () => void): DesktopUnsubscribe
         onYandexMusicUpdateRequired(listener: () => void): DesktopUnsubscribe
@@ -285,6 +296,7 @@ export interface PulseSyncDesktopApi {
         onTrackPlayedEnough(listener: (payload: unknown) => void): DesktopUnsubscribe
     }
     mods: {
+        getInstalledState?(): Promise<DesktopStateSnapshot['mod']>
         getReleases(): Promise<unknown>
         getSources(): Promise<ModSourceCatalog>
         selectSource(selection: ModSourceSelection): Promise<{ release: unknown; selection: ModSourceSelection }>
@@ -348,6 +360,7 @@ export interface PulseSyncDesktopApi {
         downloadObs(): void
         removeObs(): void
         getObsPath(): Promise<string | null>
+        openObsPreview(): Promise<boolean>
         onDownloadProgress(listener: (payload: unknown) => void): DesktopUnsubscribe
         onDownloadSuccess(listener: () => void): DesktopUnsubscribe
         onDownloadFailure(listener: (payload: unknown) => void): DesktopUnsubscribe

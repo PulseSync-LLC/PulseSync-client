@@ -23,16 +23,20 @@ import {
 import { getUpdateSource, normalizeUpdateSource, setUpdateSource } from '../../shared/updater/updateSource'
 import isAppDev from '../../shared/utils/isAppDev'
 import { cancelBrowserAuthFlow, openBrowserAuthFlow } from '../auth/browserAuth'
-import { deleteAuthToken, getAuthToken } from '../auth/session'
+import { currentAuthSessionId, deleteAuthToken, getAuthToken } from '../auth/session'
+import { registerBackgroundEvents } from '../background'
+import { backgroundTasks } from '../backgroundTasks'
 import { applyCloudSnapshot, readCloudLocalState, rememberCloudBaseline, setCloudPendingDelete } from '../cloudSettings'
 import { inSleepMode, mainWindow } from '../createWindow'
 import { get_current_track, sendAuthorizationStatus } from '../httpServer'
+import { listening, registerListeningEvents } from '../listening'
 import { refreshInstalledModState } from '../mod/integrity'
 import { getModSourceSelection, normalizeModSourceSelection, setModSourceSelection } from '../mod/modSource'
 import { getModBranchBuildSummaries, getModReleaseForSelection } from '../mod/network/releaseCatalog'
 import { nativeGetHardwareIdentity } from '../nativeModules'
 import { obsWidgetManager } from '../obsWidget/obsWidgetManager'
-import { checkRendererUpdate, installRendererUpdate } from '../rendererUpdate'
+import { realtime } from '../realtime'
+import { checkRendererUpdate, installRendererUpdate, publishRendererUpdateStatus } from '../rendererUpdate'
 import { isAllowedRemoteRendererUrl } from '../security/remoteRendererPolicy'
 import { setAutoStartEnabled } from '../startup/loginItem'
 import { updated } from '../startup/runtimeState'
@@ -128,10 +132,7 @@ async function registerAppReadyEvents(): Promise<void> {
                 fromCache: details.fromCache,
             })
             if (details.resourceType === 'stylesheet' && details.error !== 'net::ERR_ABORTED') {
-                captureMainException(
-                    new Error(`Remote renderer stylesheet request failed (${details.error}): ${resourceUrl}`),
-                    'renderer/stylesheet',
-                )
+                captureMainException(new Error(`Remote renderer stylesheet request failed (${details.error}): ${resourceUrl}`), 'renderer/stylesheet')
             }
         }
         if (isRemoteRendererCacheMiss(details)) {
@@ -352,10 +353,12 @@ const registerSystemEvents = (window: BrowserWindow): void => {
     ipcMain.handle(MainEvents.REMEMBER_CLOUD_BASELINE, (_event, session, snapshot) => rememberCloudBaseline(session, snapshot))
     ipcMain.handle(MainEvents.APPLY_CLOUD_SNAPSHOT, (_event, session, snapshot, expected) => applyCloudSnapshot(session, snapshot, expected))
     ipcMain.on(MainEvents.ELECTRON_STORE_SET, (_event, key, val) => {
-        if (typeof key === 'string' && key !== 'tokens' && !key.startsWith('tokens.')) State.set(key, val)
+        if (typeof key !== 'string' || /^(tokens|mod)(\.|$)/u.test(key)) return
+        State.set(key, val)
     })
     ipcMain.on(MainEvents.ELECTRON_STORE_DELETE, (_event, key) => {
-        if (typeof key === 'string' && key !== 'tokens' && !key.startsWith('tokens.')) State.delete(key)
+        if (typeof key !== 'string' || /^(tokens|mod)(\.|$)/u.test(key)) return
+        State.delete(key)
     })
     ipcMain.handle(MainEvents.MARK_APP_PATCH_NOTES_SEEN, (_event, ids: unknown) => {
         if (!Array.isArray(ids) || !ids.every((id): id is string => typeof id === 'string')) throw new Error('Invalid patch note IDs')
@@ -378,6 +381,7 @@ const registerSystemEvents = (window: BrowserWindow): void => {
     }))
     ipcMain.on(MainEvents.UI_READY, () => {
         markUiReady()
+        publishRendererUpdateStatus()
         tryOpenPendingAddon()
         get_current_track()
     })
@@ -406,7 +410,6 @@ const registerUpdateEvents = (): void => {
     })
 
     ipcMain.on(MainEvents.UPDATER_START, async () => {
-        updater.start()
         if (!updaterStartListenerBound) {
             updaterStartListenerBound = true
             updater.onUpdate(version => {
@@ -414,19 +417,28 @@ const registerUpdateEvents = (): void => {
                 updateAvailable = true
             })
         }
+        updater.start()
         if (updater.getStatus() === UpdateStatus.DOWNLOADED) await updater.check(true)
     })
 }
 
 const registerAuthEvents = (): void => {
     ipcMain.on(MainEvents.AUTH_STATUS, (_event, data: any) => {
+        // Rehydrating the UI can fail temporarily while the main-owned session remains valid.
+        // Confirmed logout and revocation clear it through authSessionEvents.
+        if (!data.status && authorized && realtime.userId && currentAuthSessionId()) return
         authorized = data.status
+        backgroundTasks.setUser(data.status && typeof data.user?.id === 'string' ? data.user.id : '')
+        if (!data.status) realtime.stop()
         setMainErrorTrackingUser(data.status ? data.user : null)
         sendAuthorizationStatus(authorized)
         tryOpenPendingAddon()
     })
     ipcMain.handle(MainEvents.AUTH_GET_TOKEN, () => getAuthToken())
-    ipcMain.handle(MainEvents.AUTH_DELETE_TOKEN, () => deleteAuthToken())
+    ipcMain.handle(MainEvents.AUTH_DELETE_TOKEN, () => {
+        listening.stop()
+        return deleteAuthToken()
+    })
     ipcMain.handle(MainEvents.START_BROWSER_AUTH, () => openBrowserAuthFlow())
     ipcMain.handle(MainEvents.CANCEL_BROWSER_AUTH, async () => {
         cancelBrowserAuthFlow()
@@ -455,6 +467,15 @@ const registerSleepModeEvent = (): void => {
 }
 
 export const handleEvents = (window: BrowserWindow): void => {
+    registerBackgroundEvents(window, {
+        authorized: () => authorized,
+        clearAuthorization: () => {
+            authorized = false
+            setMainErrorTrackingUser(null)
+            sendAuthorizationStatus(false)
+        },
+    })
+    registerListeningEvents(window)
     registerWindowEvents()
     registerAppReadyEvents()
     registerSystemEvents(window)

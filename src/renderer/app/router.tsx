@@ -3,6 +3,7 @@ import React, { lazy, Suspense, useContext } from 'react'
 import { createHashRouter, Navigate } from 'react-router'
 
 import { CLIENT_EXPERIMENTS, useExperiments } from '@app/providers/experiments'
+import { useListening } from '@app/providers/ListeningProvider'
 import HomePage from '@pages/home'
 import Preloader from '@widgets/preloader'
 import UserContext from '@entities/user/model/context'
@@ -16,12 +17,18 @@ const ExtensionPage = lazy(() => import('@pages/extension'))
 const JointPage = lazy(() => import('@pages/joint'))
 const StorePage = lazy(() => import('@pages/store'))
 
-function withErrorBoundary(node: React.ReactNode) {
+function withErrorBoundary(node: React.ReactNode, waitForAuthorization = true) {
+    const route = waitForAuthorization ? <WaitForAuthorization>{node}</WaitForAuthorization> : node
     return (
         <ErrorBoundary>
-            <Suspense fallback={<Preloader />}>{node}</Suspense>
+            <Suspense fallback={<Preloader />}>{route}</Suspense>
         </ErrorBoundary>
     )
+}
+
+function WaitForAuthorization({ children }: { children: React.ReactNode }) {
+    const { loading } = useContext(UserContext)
+    return loading ? <Preloader /> : children
 }
 
 function RequireAuthorized({ children }: { children: React.ReactNode }) {
@@ -66,10 +73,18 @@ function UsersRoute() {
     return <UsersPage />
 }
 
+function JointRoute() {
+    const { isExperimentEnabled, loading } = useExperiments()
+    const listening = useListening()
+    if (loading || listening.loading) return null
+    if (!isExperimentEnabled(CLIENT_EXPERIMENTS.ClientListenTogether, false) || !listening.available) return <Navigate to="/home" replace />
+    return <JointPage />
+}
+
 export function createAppRouter() {
     return createHashRouter([
         { path: '/', element: <Navigate to="/home" replace /> },
-        { path: '/home', element: withErrorBoundary(<HomePage />) },
+        { path: '/home', element: withErrorBoundary(<HomePage />, false) },
         {
             path: '/extensions',
             element: withErrorBoundary(
@@ -91,6 +106,6 @@ export function createAppRouter() {
             ),
         },
         { path: '/store', element: withErrorBoundary(<StoreRoute />) },
-        { path: '/joint', element: withErrorBoundary(<JointPage />) },
+        { path: '/joint', element: withErrorBoundary(<JointRoute />) },
     ])
 }

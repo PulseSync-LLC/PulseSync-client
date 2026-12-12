@@ -5,7 +5,8 @@ import path from 'path'
 import { HANDLE_EVENTS_FILENAME, HANDLE_EVENTS_SETTINGS_FILENAME } from '@common/addons/handleEvents'
 
 import logger from '../../shared/logger'
-import { sendAddon, sendAddonSettings, sendAllAddonSettings, sendExtensions } from '../httpServer'
+import { refreshAddons, sendAddonSettings, sendAllAddonSettings } from '../httpServer'
+import { markBackgroundAddonsChanged, setBackgroundAddonWatchRoot } from '../utils/backgroundAddonFiles'
 import { loadPulseSyncNative } from './pulsesyncNative'
 
 const nativeModule = loadPulseSyncNative()
@@ -27,8 +28,7 @@ const scheduleAddonRefresh = (): void => {
     if (addonRefreshTimer) clearTimeout(addonRefreshTimer)
     addonRefreshTimer = setTimeout(() => {
         addonRefreshTimer = null
-        sendAddon(true)
-        void sendExtensions()
+        void refreshAddons('files')
     }, ADDON_REFRESH_DEBOUNCE_MS)
 }
 
@@ -44,6 +44,7 @@ const tryExtractAddonNameFromWatchPath = (filename: string): string | null => {
 }
 
 export function startThemeWatcher(themesPath: string, intervalMs: number = 1000): void {
+    setBackgroundAddonWatchRoot()
     themeWatcher?.close()
     themeWatcher = null
     if (themeWatcherRetryTimer) clearInterval(themeWatcherRetryTimer)
@@ -75,10 +76,25 @@ export function startThemeWatcher(themesPath: string, intervalMs: number = 1000)
                 logger.main.warn(`Unknown event ${eventType} on ${filename}`)
         }
     }
+    const root = path.resolve(themesPath)
+    const recheckMs = Math.max(ADDON_WATCH_RECHECK_MS, intervalMs)
+    const useNativeFallback = (): void => {
+        if (!nativeModule || nativeWatchedRoots.has(root)) return
+        try {
+            nativeModule.watch(root, recheckMs, onChange)
+            nativeWatchedRoots.add(root)
+            if (themeWatcherRetryTimer) clearInterval(themeWatcherRetryTimer)
+            themeWatcherRetryTimer = null
+            logger.main.info(`Watching addons using native polling every ${recheckMs}ms`)
+        } catch (error) {
+            logger.main.warn('Native addon filesystem watcher unavailable:', error)
+        }
+    }
     const connectWatcher = () => {
-        if (themeWatcher) return
+        if (themeWatcher || nativeWatchedRoots.has(root)) return
         try {
             const watcher = watch(themesPath, { recursive: true, persistent: false }, (eventType, filename) => {
+                markBackgroundAddonsChanged()
                 if (!filename) {
                     sendAllAddonSettings({ force: true })
                     scheduleAddonRefresh()
@@ -98,27 +114,32 @@ export function startThemeWatcher(themesPath: string, intervalMs: number = 1000)
             })
             watcher.on('error', error => {
                 watcher.close()
-                if (themeWatcher === watcher) themeWatcher = null
-                logger.main.warn('Addon filesystem watcher failed; retrying with the next recheck:', error)
+                if (themeWatcher === watcher) {
+                    themeWatcher = null
+                    setBackgroundAddonWatchRoot()
+                }
+                logger.main.warn('Addon filesystem watcher failed; switching to the fallback:', error)
+                useNativeFallback()
             })
             watcher.on('close', () => {
-                if (themeWatcher === watcher) themeWatcher = null
+                if (themeWatcher === watcher) {
+                    themeWatcher = null
+                    setBackgroundAddonWatchRoot()
+                }
             })
             themeWatcher = watcher
+            setBackgroundAddonWatchRoot(root)
         } catch (error) {
             logger.main.warn('Addon filesystem watcher unavailable:', error)
+            useNativeFallback()
         }
     }
     connectWatcher()
-    const recheckMs = Math.max(ADDON_WATCH_RECHECK_MS, intervalMs)
-    themeWatcherRetryTimer = setInterval(connectWatcher, recheckMs)
-    themeWatcherRetryTimer.unref()
-    const root = path.resolve(themesPath)
-    if (nativeModule && !nativeWatchedRoots.has(root)) {
-        nativeModule.watch(root, recheckMs, onChange)
-        nativeWatchedRoots.add(root)
+    if (!nativeWatchedRoots.has(root)) {
+        themeWatcherRetryTimer = setInterval(connectWatcher, recheckMs)
+        themeWatcherRetryTimer.unref()
+        logger.main.info(`Watching addons using filesystem events with a ${recheckMs}ms recheck`)
     }
-    logger.main.info(`Watching addons using filesystem events with a ${recheckMs}ms recheck`)
 }
 
 export const nativeGetHardwareIdentity = (): { hash: string; source: string; algorithm: 'sha256' } | null => {

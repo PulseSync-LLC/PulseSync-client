@@ -1,7 +1,6 @@
 import './i18n'
 
 import { ApolloProvider } from '@apollo/client/react'
-import { Toaster } from 'react-hot-toast'
 
 import AppPage from '@app/AppShell'
 import { ModalProvider } from '@app/providers/modal'
@@ -9,6 +8,7 @@ import BrowserDownloadBanner from '@widgets/browserDownloadBanner'
 import ModalContainer from '@widgets/modalContainer/ModalContainer'
 import client from '@shared/api/apolloClient'
 import ErrorBoundary from '@shared/ui/errorBoundary/errorBoundary'
+import { ToastStack } from '@shared/ui/toast'
 
 function App() {
     if (!window.pulsesyncDesktop) {
@@ -17,18 +17,7 @@ function App() {
 
     return (
         <>
-            <Toaster
-                position="top-center"
-                reverseOrder={false}
-                containerStyle={{
-                    zIndex: 100050,
-                }}
-                toastOptions={{
-                    style: {
-                        zIndex: 100050,
-                    },
-                }}
-            />
+            <ToastStack />
             <ErrorBoundary>
                 <ApolloProvider client={client}>
                     <ModalProvider>

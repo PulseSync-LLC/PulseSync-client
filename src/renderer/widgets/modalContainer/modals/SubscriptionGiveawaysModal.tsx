@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react'
 
 import cn from 'clsx'
 import { useTranslation } from 'react-i18next'
-import { MdAccessTime, MdClose, MdRedeem, MdRefresh } from 'react-icons/md'
+import { LuGift } from 'react-icons/lu'
+import { MdAccessTime, MdClose, MdRefresh } from 'react-icons/md'
 import ReactMarkdown from 'react-markdown'
 import remarkBreaks from 'remark-breaks'
 import remarkGfm from 'remark-gfm'
@@ -255,7 +256,7 @@ const SubscriptionGiveawaysModal: React.FC = () => {
         }
 
         if (!giveawayItems.length) {
-            return renderState(<MdRedeem size={18} />, t('header.giveaways.emptyTitle'), t('header.giveaways.emptyText'))
+            return renderState(<LuGift size={18} aria-hidden="true" />, t('header.giveaways.emptyTitle'), t('header.giveaways.emptyText'))
         }
 
         return (

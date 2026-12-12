@@ -84,6 +84,7 @@ export default function StoreVirtualList({ addons, scrollElementRef, children }:
                     key={row.key}
                     ref={virtualizer.measureElement}
                     data-index={row.index}
+                    data-tray-focus={`addon:${addons[row.index].id}`}
                     className={st.storeVirtualRow}
                     style={{ transform: `translateY(${row.start - scrollMargin}px)` }}
                     onFocusCapture={() => setFocusedId(addons[row.index].id)}

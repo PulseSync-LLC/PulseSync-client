@@ -6,6 +6,9 @@ import Modal from 'react-modal'
 import App from '@app/App'
 import { captureRendererException, initRendererErrorTracking } from '@app/errorTracking'
 
+import './styles/theme-tokens.css'
+import '../../styles/globals.css'
+
 const rootElement = document.getElementById('root')
 if (!rootElement) {
     throw new Error('Root element not found')

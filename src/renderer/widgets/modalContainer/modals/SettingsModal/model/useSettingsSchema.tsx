@@ -1,14 +1,16 @@
+import { lazy } from 'react'
+
 import { useTranslation } from 'react-i18next'
 import { MdCode, MdExtension, MdInfoOutline, MdInsights, MdLink, MdScience, MdSettings, MdSystemUpdateAlt, MdWidgets } from 'react-icons/md'
-
-import DeveloperToolsPanel from '@features/developerTools/DeveloperToolsPanel'
-import ExperimentOverridesPanel from '@features/developerTools/ExperimentOverridesPanel'
 
 import type SettingsInterface from '@entities/settings/model/settings.interface'
 import type { useSettingsActions } from '@features/settings/model/useSettingsActions'
 import type { DeveloperSetting, SettingsCategorySchema } from '@widgets/modalContainer/modals/SettingsModal/model/types'
 
 type SettingsActions = ReturnType<typeof useSettingsActions>
+
+const DeveloperToolsPanel = lazy(() => import('@features/developerTools/DeveloperToolsPanel'))
+const ExperimentOverridesPanel = lazy(() => import('@features/developerTools/ExperimentOverridesPanel'))
 
 interface UseSettingsSchemaOptions {
     actions: SettingsActions
@@ -86,7 +88,9 @@ export function useSettingsSchema({
                                               ? t('settingsModal.cloud.restoreError')
                                               : actions.cloudSettings.error
                                                 ? t('settingsModal.cloud.error')
-                                                : t('settingsModal.cloud.description'),
+                                                : actions.cloudSettings.addonRestoreUnavailable
+                                                  ? t('settingsModal.cloud.restoreUnavailable')
+                                                  : t('settingsModal.cloud.description'),
                                         checked: actions.cloudSettings.enabled,
                                         disabled:
                                             !actions.cloudSettings.available || actions.cloudSettings.busy || actions.cloudSettings.pendingDelete,
@@ -320,15 +324,27 @@ export function useSettingsSchema({
                             {
                                 id: 'obs-widget',
                                 title: t('contextMenu.obsWidget.title'),
-                                meta: t(actions.widgetInstalled ? 'settingsModal.status.installed' : 'settingsModal.status.notInstalled'),
+                                meta: t(
+                                    actions.widgetInstalled === null
+                                        ? 'common.loading'
+                                        : actions.widgetInstalled
+                                          ? 'settingsModal.status.installed'
+                                          : 'settingsModal.status.notInstalled',
+                                ),
                                 items: [
                                     {
                                         id: 'download-obs-widget',
                                         kind: 'action',
                                         label: t('contextMenu.obsWidget.download', {
-                                            status: t(actions.widgetInstalled ? 'contextMenu.status.installed' : 'contextMenu.status.notInstalled'),
+                                            status: t(
+                                                actions.widgetInstalled === null
+                                                    ? 'common.loading'
+                                                    : actions.widgetInstalled
+                                                      ? 'contextMenu.status.installed'
+                                                      : 'contextMenu.status.notInstalled',
+                                            ),
                                         }),
-                                        disabled: actions.widgetInstalled,
+                                        disabled: actions.widgetInstalled !== false,
                                         onClick: actions.downloadObsWidget,
                                     },
                                     {

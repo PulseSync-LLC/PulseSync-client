@@ -1,0 +1,137 @@
+export interface ListeningItem {
+    itemId: string
+    trackId: string
+    albumId: string | null
+}
+export interface ListeningActual {
+    itemId: string
+    status: 'playing' | 'paused' | 'buffering'
+    positionMs: number
+    durationMs: number | null
+    playbackRate: number
+}
+export interface ListeningParticipant {
+    userId: string
+    role: 'host' | 'listener'
+    connection: 'online' | 'reconnecting'
+    following: 'following' | 'buffering' | 'unavailable' | 'suspended'
+    reason: 'track_unavailable' | 'playback_failed' | 'device_taken_over' | 'client_unavailable' | null
+    rttMs?: number | null
+}
+export interface ListeningRoom {
+    roomId: string
+    ownerUserId: string
+    hostUserId: string | null
+    status: 'open' | 'suspended' | 'closed'
+    epoch: number
+    revision: number
+    queueRevision: number
+    participants: ListeningParticipant[]
+    participantLimit?: 3 | 10
+    controller: { controllerId: string; userId: string; connection: 'online' | 'reconnecting' } | null
+    queue: { items: ListeningItem[]; currentItemId: string | null; repeatMode?: 'none' | 'context' | 'one'; shuffle?: boolean }
+    playback: {
+        actual: ListeningActual
+        anchorServerMs: number
+        sourceSeq: number
+        appliedCommandId: string | null
+        clockUncertaintyMs: number | null
+    } | null
+    hostOffer: { offerId: string; fromUserId: string; targetUserId: string; epoch: number; expiresAt: number } | null
+    serverNowMs: number
+}
+export type ListeningAction =
+    | { type: 'setPaused'; paused: boolean }
+    | { type: 'seek'; positionMs: number }
+    | { type: 'selectItem'; itemId: string }
+    | { type: 'next' | 'previous' }
+    | { type: 'setRate'; playbackRate: number }
+export type ListeningOperation =
+    | { type: 'create' | 'leave' | 'close' | 'invite' | 'accept' | 'decline' }
+    | { type: 'join'; invitation: string }
+    | { type: 'offer'; userId: string }
+    | { type: 'transfer' | 'kick'; userId: string }
+    | { type: 'control'; action: ListeningAction }
+export interface ListeningView {
+    available: boolean
+    canCreateRoom?: boolean
+    connection: 'idle' | 'connecting' | 'connected' | 'reconnecting'
+    userId: string | null
+    room: ListeningRoom | null
+    modReady: boolean
+    error: string | null
+    moderationAvailable?: boolean
+    diagnostics?: {
+        rttMs: number | null
+        clockUncertaintyMs: number | null
+        snapshotAgeMs: number | null
+        sourceAgeMs: number | null
+        reconnectAttempt: number
+        retryInMs: number | null
+        lastDisconnectReason: string | null
+        sourceError: string | null
+        synchronization?: ModListeningSource['synchronization']
+    }
+}
+export const LISTENING_IPC = { get: 'listening:get', run: 'listening:run', stop: 'listening:stop', changed: 'listening:changed' } as const
+export const LISTENING_MOD = {
+    hello: 'LISTENING_HELLO',
+    source: 'LISTENING_SOURCE',
+    frame: 'LISTENING_FRAME',
+    applied: 'LISTENING_APPLIED',
+    open: 'LISTENING_OPEN',
+    leave: 'LISTENING_LEAVE',
+    room: 'LISTENING_ROOM',
+    member: 'LISTENING_MEMBER',
+} as const
+export interface ModListeningRoom {
+    roomId: string
+    connected: boolean
+    participants: {
+        userId: string
+        name: string
+        avatarUrl: string | null
+        role: 'host' | 'listener'
+        self: boolean
+        connection: 'online' | 'reconnecting'
+        canTransfer?: boolean
+        canKick?: boolean
+    }[]
+}
+export type ModListeningRoomResult = { ok: true; room: ModListeningRoom } | { ok: false; error: string }
+export interface ModListeningSource {
+    synchronization?: 'preparing' | 'timeout' | null
+    repeatMode?: 'none' | 'context' | 'one'
+    shuffle?: boolean
+    capturedAtMs: number
+    items: { trackId: string; albumId: string | null }[]
+    currentIndex: number
+    status: ListeningActual['status']
+    positionMs: number
+    durationMs: number | null
+    playbackRate: number
+    reason: ListeningParticipant['reason']
+}
+export interface ModListeningFrame {
+    protocolVersion: 1
+    enabled: boolean
+    canLeave?: boolean
+    roomPanel?: boolean
+    role: 'host' | 'listener' | null
+    roomId: string | null
+    epoch: number
+    revision: number
+    validForMs: number
+    repeatMode?: 'none' | 'context' | 'one'
+    shuffle?: boolean
+    target: {
+        item: ListeningItem
+        status: ListeningActual['status']
+        positionMs: number
+        playbackRate: number
+        durationMs?: number | null
+        uncertaintyMs?: number
+    } | null
+    queue: ListeningItem[]
+    command: { commandId: string; action: ListeningAction; item?: ListeningItem } | null
+}

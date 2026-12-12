@@ -26,8 +26,9 @@ export type ApplicationBootstrapRuntime = {
     bootstrapUi?: BootstrapUiController
     activeRuntime: ActiveRuntimeV3
     getLastCheckAt(): number | null
-    handoffPreparedUpdate(): Promise<boolean>
+    handoffPreparedUpdate(canApply?: () => Promise<boolean>): Promise<boolean | 'deferred'>
     leaseId: string
+    preparedUpdate?: Extract<PrepareUpdateResultV1, { state: 'prepared' }>
     runUpdate(options: Parameters<typeof updateCoordinator.run>[0]): ReturnType<typeof updateCoordinator.run>
 }
 
@@ -148,10 +149,11 @@ export class StartupCoordinator {
                 return
             }
             if (result?.state === 'prepared') {
-                if (await handoffPreparedUpdate()) return
-                // Arming may expire a failed transaction; prepare it again before another handoff.
-                failure = new Error('Bootstrapper handoff failed before arming')
-                retryable = true
+                this.publishLaunching()
+                // The installed core may no longer support the published renderer.
+                // Activate the prepared runtime before depending on its UI to install it.
+                if ((await handoffPreparedUpdate()) === true) return
+                throw new Error('Bootstrapper did not accept the prepared startup update')
             }
             if (result?.state === 'blocked') {
                 failure = new Error(`Bootstrap update blocked: ${result.block.code}`, { cause: result })

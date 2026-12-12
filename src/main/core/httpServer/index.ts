@@ -15,6 +15,8 @@ import { mainWindow } from '../createWindow'
 import { authorized } from '../events'
 import { checkIsDeeplink, createDeeplinkCommandsHandler, navigateToDeeplink } from '../handleDeeplinks'
 import mainHttpClient from '../http/client'
+import { listening } from '../listening'
+import { realtime } from '../realtime'
 import { isFirstInstance } from '../singleInstance'
 import { selectedAddon } from '../startup/runtimeState'
 import { getState } from '../state'
@@ -24,6 +26,7 @@ import { registerServerIpcEvents } from './events/registerServerIpcEvents'
 import { registerSocketClientEvents } from './events/registerSocketClientEvents'
 import { createHttpRequestHandler } from './httpRequestHandler'
 import { registerModSocketIntegrity } from './modIntegrity'
+import { sendPlayerEvent } from './playerSubscriptions'
 
 import type { Track } from '@entities/track/model/track.interface'
 import type { Socket } from 'socket.io'
@@ -31,6 +34,7 @@ import type { Socket } from 'socket.io'
 let data: Track = trackInitials
 let server: http.Server | null = null
 let io: IOServer | null = null
+let stopModIntegrityMonitoring: (() => void) | null = null
 let attempt = 0
 let isStarting = false
 const State = getState()
@@ -174,6 +178,8 @@ const closeServer = async (): Promise<void> => {
     const oldServer = server
     const oldIO = io
     clearUserValidationTokenRefreshTimer()
+    stopModIntegrityMonitoring?.()
+    stopModIntegrityMonitoring = null
 
     return new Promise(resolve => {
         if (oldIO) {
@@ -211,10 +217,11 @@ const initializeServer = () => {
         },
     })
 
-    registerModSocketIntegrity(io)
+    stopModIntegrityMonitoring = registerModSocketIntegrity(io)
 
     io.on('connection', (socket: Socket) => {
         if (socket.data.modIntegrityVerified === true) {
+            listening.mod.register(socket)
             addonRecovery.registerSocket(socket)
             registerAddonModuleTransport(
                 socket,
@@ -310,23 +317,28 @@ registerServerIpcEvents({
 })
 
 const updateData = (newData: any) => {
-    if (newData.type === 'refresh') {
-        return mainWindow.webContents.send(RendererEvents.TRACK_INFO, {
-            type: 'refresh',
-        })
-    }
-    data = newData
-    mainWindow.webContents.send(RendererEvents.TRACK_INFO, data)
+    const previousStatus = realtime.playbackStatus
+    realtime.updateTrack(newData)
+    if (newData.type !== 'refresh') data = newData
+    sendPlayerEvent(RendererEvents.TRACK_INFO, newData.type === 'refresh' ? { type: 'refresh' } : newData)
+    if (previousStatus !== realtime.playbackStatus) sendPlayerEvent(RendererEvents.PLAYBACK_STATUS, realtime.playbackStatus)
 }
 
 export const setAddon = addonService.setAddon
 export const sendAddon = addonService.sendAddon
+export const refreshAddons = addonService.refreshAddons
 export const sendExtensions = addonService.sendExtensions
 export const sendAddonSettings = addonService.sendAddonSettings
 export const sendAllAddonSettings = addonService.sendAllAddonSettings
 export const get_current_track = addonService.getCurrentTrack
+export const getMusicSocketForIdleUpdate = (): Socket | undefined => {
+    const sockets = [...(io?.sockets.sockets.values() ?? [])].filter(socket => socket.connected && socket.data.modIntegrityVerified === true)
+    return sockets.length === 1 ? sockets[0] : undefined
+}
+
 export const sendAuthorizationStatus = (isAuthorized: boolean): void => {
     if (!isAuthorized) {
+        listening.stop()
         userValidationTokenGeneration += 1
         cachedUserValidationToken = null
         clearUserValidationTokenRefreshTimer()

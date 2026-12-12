@@ -1,23 +1,142 @@
-import { useEffect, useMemo } from 'react'
+import { lazy, useContext, useEffect, useMemo, useState } from 'react'
 
 import { CssVarsProvider } from '@mui/joy'
+import { useTranslation } from 'react-i18next'
 import { RouterProvider } from 'react-router/dom'
 
-import { ExperimentsProvider } from '@app/providers/experiments'
+import { CLIENT_EXPERIMENTS, ExperimentsProvider, useExperiments } from '@app/providers/experiments'
 import LegacyAddonRestrictionsController from '@app/providers/experiments/LegacyAddonRestrictionsController'
+import ListeningProvider from '@app/providers/ListeningProvider'
+import { useModalContext } from '@app/providers/modal'
 import { NewsProvider } from '@app/providers/news'
 import { NotificationsProvider } from '@app/providers/notifications'
 import PlayerProvider from '@app/providers/PlayerProvider'
 import { useSocketContext } from '@app/providers/socket'
-import ExtensionPublicationModal from '@widgets/modalContainer/modals/ExtensionPublicationModal'
-import SettingsModal from '@widgets/modalContainer/modals/SettingsModal'
+import { LayoutInstallersContext, useLayoutInstallers } from '@widgets/layout/model/useLayoutInstallers'
+import ModIntegrityRepairModal from '@widgets/modalContainer/modals/ModIntegrityRepairModal'
 import UpdateChannelOverrideModal from '@widgets/modalContainer/modals/UpdateChannelOverrideModal'
 import Preloader from '@widgets/preloader'
 import { useCloudSettings } from '@features/settings/model/useCloudSettings'
 import UserContext from '@entities/user/model/context'
+import { desktopApi } from '@shared/desktop/desktopApi'
+import DeferredContent from '@shared/ui/DeferredContent'
 
 import type { AppProvidersProps } from '@app/AppShell.types'
 import type { UserContextValue } from '@entities/user/model/context/types'
+
+const SettingsModal = lazy(() => import('@widgets/modalContainer/modals/SettingsModal'))
+const ExtensionPublicationModal = lazy(() => import('@widgets/modalContainer/modals/ExtensionPublicationModal'))
+
+function BackgroundPreferencesBridge() {
+    const { user, loading: appLoading, isModUpdating, addons } = useContext(UserContext)
+    const { loading, isExperimentEnabled, localOverrides } = useExperiments()
+    const { Modals, isModalOpen } = useModalContext()
+    const [route, setRoute] = useState(() => window.location.hash.slice(1).split('?')[0])
+    const [hasDraftOrDialog, setHasDraftOrDialog] = useState(false)
+    const modalOpen = Object.values(Modals).some(modal => isModalOpen(modal))
+    const trackSendingEnabled = isExperimentEnabled(CLIENT_EXPERIMENTS.ClientTrackSending, false)
+    const metricsSendingEnabled = isExperimentEnabled(CLIENT_EXPERIMENTS.ClientMetricsSending, false)
+    const listeningEnabled = user.id !== '-1' && isExperimentEnabled(CLIENT_EXPERIMENTS.ClientListenTogether, false)
+    const legacyAddonRestrictionsEnabled = isExperimentEnabled(CLIENT_EXPERIMENTS.ClientLegacyAddonRestrictions, false)
+    const legacyAddonRestrictionsOverrideGroup = localOverrides[CLIENT_EXPERIMENTS.ClientLegacyAddonRestrictions]?.group
+
+    useEffect(() => {
+        const inspect = () => {
+            const dialog = document.querySelector('[role="dialog"], [role="alertdialog"], [aria-modal="true"], [data-tray-draft]')
+            const fields = document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')
+            const draft = [...fields].some(
+                field =>
+                    !field.closest('[data-tray-search]') &&
+                    !['hidden', 'checkbox', 'radio', 'range', 'button', 'submit', 'reset'].includes(field.type) &&
+                    field.value.trim() !== '',
+            )
+            setHasDraftOrDialog(!!dialog || draft)
+        }
+        inspect()
+        const relevantSelector = 'input, textarea, [role="dialog"], [role="alertdialog"], [aria-modal="true"], [data-tray-draft]'
+        const containsRelevantElement = (node: Node) =>
+            node instanceof Element && (node.matches(relevantSelector) || node.querySelector(relevantSelector) !== null)
+        const observer = new MutationObserver(records => {
+            if (
+                records.some(
+                    record =>
+                        record.type === 'attributes' ||
+                        (record.target instanceof Element && record.target.matches(relevantSelector)) ||
+                        [...record.addedNodes, ...record.removedNodes].some(containsRelevantElement),
+                )
+            )
+                inspect()
+        })
+        observer.observe(document.body, {
+            childList: true,
+            subtree: true,
+            attributes: true,
+            attributeFilter: ['role', 'aria-modal', 'type', 'value', 'data-tray-draft', 'data-tray-search'],
+        })
+        document.addEventListener('input', inspect)
+        document.addEventListener('change', inspect)
+        return () => {
+            observer.disconnect()
+            document.removeEventListener('input', inspect)
+            document.removeEventListener('change', inspect)
+        }
+    }, [])
+
+    useEffect(() => {
+        const changed = () => setRoute(window.location.hash.slice(1).split('?')[0])
+        window.addEventListener('hashchange', changed)
+        return () => window.removeEventListener('hashchange', changed)
+    }, [])
+
+    useEffect(() => {
+        if (!desktopApi.background || loading || appLoading) return
+        void desktopApi.background
+            .setPreferences({
+                userId: user.id,
+                trackSendingEnabled,
+                metricsSendingEnabled,
+                listeningEnabled,
+                legacyAddonRestrictionsEnabled,
+                legacyAddonRestrictionsOverrideGroup,
+                suspendAllowed: !isModUpdating && !modalOpen && !hasDraftOrDialog && ['/home', '/users', '/store', '/joint'].includes(route),
+            })
+            .catch(error => console.error('Could not configure background tasks:', error))
+    }, [
+        loading,
+        appLoading,
+        user.id,
+        isModUpdating,
+        modalOpen,
+        hasDraftOrDialog,
+        route,
+        trackSendingEnabled,
+        metricsSendingEnabled,
+        listeningEnabled,
+        legacyAddonRestrictionsEnabled,
+        legacyAddonRestrictionsOverrideGroup,
+        addons,
+    ])
+    return null
+}
+
+function DeferredSettingsModal({ onNavigate }: { onNavigate: (path: string) => void }) {
+    const { Modals, isModalOpen } = useModalContext()
+    const isOpen = isModalOpen(Modals.SETTINGS)
+    return (
+        <DeferredContent active={isOpen}>
+            <SettingsModal onNavigate={onNavigate} />
+        </DeferredContent>
+    )
+}
+
+function DeferredPublicationModal() {
+    const { Modals, isModalOpen } = useModalContext()
+    return (
+        <DeferredContent active={isModalOpen(Modals.EXTENSION_PUBLICATION_MODAL)}>
+            <ExtensionPublicationModal />
+        </DeferredContent>
+    )
+}
 
 export default function AppProviders({
     user,
@@ -25,6 +144,7 @@ export default function AppProviders({
     isAutonomousMode,
     authorize,
     loading,
+    localSettingsReady,
     musicInstalled,
     setMusicInstalled,
     musicVersion,
@@ -42,18 +162,29 @@ export default function AppProviders({
     addons,
     setMod,
     modInfo,
-    modInfoFetched,
     preparedModUpdate,
     isModUpdating,
-    allAchievements,
-    setAllAchievements,
+    achievementCatalogRevision,
     checkModUpdates,
     refreshAddons,
     notificationsValue,
     router,
     onLegacyAddonRestrictionsChange,
 }: AppProvidersProps) {
-    const { socket, socketConnected, emitGateway } = useSocketContext()
+    const { socketConnected, emitGateway } = useSocketContext()
+    const { t } = useTranslation()
+    const { Modals, openModal } = useModalContext()
+    const modInstallers = useLayoutInstallers({
+        app,
+        modInfo,
+        musicInstalled,
+        openModal,
+        setApp,
+        setMusicInstalled,
+        setMusicVersion,
+        t,
+        modals: Modals,
+    })
     const cloudSettings = useCloudSettings(user.id, !loading && !isAutonomousMode, setApp, setAddons)
 
     useEffect(() => {
@@ -78,7 +209,6 @@ export default function AppProviders({
             setMusicVersion,
             widgetInstalled,
             setWidgetInstalled,
-            socket,
             socketConnected,
             app,
             setApp,
@@ -92,11 +222,9 @@ export default function AppProviders({
             addons,
             setMod,
             modInfo,
-            modInfoFetched,
             preparedModUpdate,
             isModUpdating,
-            allAchievements,
-            setAllAchievements,
+            achievementCatalogRevision,
             checkModUpdates,
             refreshAddons,
             emitGateway,
@@ -110,9 +238,8 @@ export default function AppProviders({
             emitGateway,
             isAppDeprecated,
             loading,
-            allAchievements,
+            achievementCatalogRevision,
             modInfo,
-            modInfoFetched,
             preparedModUpdate,
             isModUpdating,
             musicInstalled,
@@ -120,9 +247,7 @@ export default function AppProviders({
             refreshAddons,
             setApp,
             cloudSettings,
-            setAllAchievements,
             setIsAppDeprecated,
-            socket,
             socketConnected,
             updateAvailable,
             user,
@@ -134,17 +259,25 @@ export default function AppProviders({
     return (
         <div className="app-wrapper">
             <UserContext.Provider value={userContextValue}>
-                <ExtensionPublicationModal />
+                <DeferredPublicationModal />
                 <NewsProvider key={user.id} enabled={!loading}>
                     <ExperimentsProvider userId={user.id} userPerm={user.perms} enabled={!loading}>
-                        <LegacyAddonRestrictionsController addons={addons} onChange={onLegacyAddonRestrictionsChange} user={user} />
-                        <SettingsModal onNavigate={path => void router.navigate(path)} />
-                        <UpdateChannelOverrideModal />
-                        <NotificationsProvider value={notificationsValue}>
-                            <PlayerProvider>
-                                <CssVarsProvider>{loading ? <Preloader /> : <RouterProvider router={router} />}</CssVarsProvider>
-                            </PlayerProvider>
-                        </NotificationsProvider>
+                        <BackgroundPreferencesBridge />
+                        <ListeningProvider>
+                            <LegacyAddonRestrictionsController addons={addons} onChange={onLegacyAddonRestrictionsChange} user={user} />
+                            <DeferredSettingsModal onNavigate={path => void router.navigate(path)} />
+                            <UpdateChannelOverrideModal />
+                            <NotificationsProvider value={notificationsValue}>
+                                <PlayerProvider>
+                                    <CssVarsProvider>
+                                        <ModIntegrityRepairModal onReinstall={modInstallers.startUpdate} ready={localSettingsReady} />
+                                        <LayoutInstallersContext.Provider value={modInstallers}>
+                                            {localSettingsReady ? <RouterProvider router={router} /> : <Preloader />}
+                                        </LayoutInstallersContext.Provider>
+                                    </CssVarsProvider>
+                                </PlayerProvider>
+                            </NotificationsProvider>
+                        </ListeningProvider>
                     </ExperimentsProvider>
                 </NewsProvider>
             </UserContext.Provider>

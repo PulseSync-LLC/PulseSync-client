@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { useTranslation } from 'react-i18next'
 
@@ -7,6 +7,7 @@ import toast from '@shared/ui/toast'
 
 import { synchronizeCloudSettings } from './cloudSettingsSync'
 
+import type { BackgroundCloudState } from '@common/background'
 import type { CloudSettingsStatus } from '@common/cloudSettings'
 import type Addon from '@entities/addon/model/addon.interface'
 import type SettingsInterface from '@entities/settings/model/settings.interface'
@@ -25,9 +26,22 @@ export const useCloudSettings = (
     const [busy, setBusy] = useState(false)
     const [error, setError] = useState(false)
     const session = useRef('')
+    const snapshotRequest = useRef(0)
     const supported = desktopApi.settings.supportsCloudSync()
     const activeUser = ready && userId !== '-1' && supported ? userId : ''
     session.current = activeUser
+
+    const hydrateSettings = useCallback(async () => {
+        const request = ++snapshotRequest.current
+        const snapshot = await desktopApi.settings.getSnapshot()
+        if (session.current !== activeUser || request !== snapshotRequest.current) return
+        setApp(previous => {
+            const settings = { ...previous.settings, ...snapshot.settings }
+            return JSON.stringify(settings) === JSON.stringify(previous.settings) ? previous : { ...previous, settings }
+        })
+        const language = snapshot.settings.language
+        if (typeof language === 'string' && i18n.language !== language) await i18n.changeLanguage(language)
+    }, [activeUser, i18n, setApp])
 
     const synchronize = useCallback(
         async (enabled?: boolean) => {
@@ -46,16 +60,9 @@ export const useCloudSettings = (
                 if (session.current !== activeUser) return
                 setAddons(Array.isArray(addons) ? addons : [])
             }
-            const snapshot = await desktopApi.settings.getSnapshot()
-            if (session.current !== activeUser) return
-            setApp(previous => {
-                const settings = { ...previous.settings, ...snapshot.settings }
-                return JSON.stringify(settings) === JSON.stringify(previous.settings) ? previous : { ...previous, settings }
-            })
-            const language = snapshot.settings.language
-            if (typeof language === 'string' && i18n.language !== language) await i18n.changeLanguage(language)
+            await hydrateSettings()
         },
-        [activeUser, i18n, setApp, setAddons],
+        [activeUser, hydrateSettings, setAddons],
     )
 
     useEffect(() => {
@@ -63,8 +70,34 @@ export const useCloudSettings = (
         setStatus({ enabled: false, pendingDelete: false })
         setError(false)
         if (!activeUser) return
-        let running = false
         let disposed = false
+        const background = desktopApi.background
+        if (background?.getCloudState) {
+            let revision = -1
+            const onError = () => {
+                if (!disposed) setError(true)
+            }
+            const apply = (next: BackgroundCloudState | null) => {
+                if (disposed || !next || next.userId !== activeUser || next.revision <= revision) return
+                revision = next.revision
+                if (next.status) {
+                    setStatus(next.status)
+                    setAvailable(true)
+                }
+                setError(next.error)
+                void hydrateSettings().catch(onError)
+            }
+            const unsubscribe = background.onChange(event => {
+                if (event.type === 'cloud-settings-changed') apply(event.state)
+            })
+            void background.getCloudState(activeUser).then(apply, onError)
+            return () => {
+                disposed = true
+                unsubscribe()
+            }
+        }
+
+        let running = false
         const sync = async () => {
             if (running || disposed) return
             running = true
@@ -84,7 +117,7 @@ export const useCloudSettings = (
             clearInterval(timer)
             window.removeEventListener('focus', sync)
         }
-    }, [activeUser, synchronize])
+    }, [activeUser, hydrateSettings, synchronize])
 
     const setEnabled = useCallback(
         async (enabled: boolean) => {
@@ -92,7 +125,14 @@ export const useCloudSettings = (
             setBusy(true)
             if (!enabled) setStatus({ enabled: false, pendingDelete: true })
             try {
-                await synchronize(enabled)
+                const background = desktopApi.background
+                if (background?.getCloudState) {
+                    const next = await background.synchronizeCloud(activeUser, enabled)
+                    if (session.current === activeUser) {
+                        setStatus(next)
+                        setError(next.offline === true)
+                    }
+                } else await synchronize(enabled)
             } catch {
                 if (session.current === activeUser) {
                     setError(true)
@@ -105,5 +145,8 @@ export const useCloudSettings = (
         [activeUser, synchronize, t],
     )
 
-    return { ...status, available: available && !!activeUser, busy, error, setEnabled }
+    return useMemo(
+        () => ({ ...status, available: available && !!activeUser, busy, error, setEnabled }),
+        [status, available, activeUser, busy, error, setEnabled],
+    )
 }

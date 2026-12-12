@@ -2,6 +2,7 @@ import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } fro
 
 import { useTranslation } from 'react-i18next'
 
+import { MOD_INTEGRITY_RECHECK_MS } from '@common/types/modIntegrity'
 import { STABLE_MOD_SOURCE } from '@common/types/modSource'
 import { normalizeSupportedLanguage, rememberLanguage } from '@app/i18n'
 import { useAppAuthorization } from '@app/model/useAppAuthorization'
@@ -19,9 +20,7 @@ import { prepareModReleaseUpdate } from '@entities/mod/lib/installModRelease'
 import { getModReleaseIdentity, isModReleaseUpdateAvailable } from '@entities/mod/lib/modReleaseUpdate'
 import modInitials from '@entities/mod/model/mod.initials'
 import settingsInitials from '@entities/settings/model/settings.initials'
-import GetAchievementsQuery from '@entities/user/api/getAchievements.query'
 import userInitials from '@entities/user/model/user.initials'
-import apolloClient from '@shared/api/apolloClient'
 import client from '@shared/api/apolloClient'
 import { desktopApi } from '@shared/desktop/desktopApi'
 import { usePextDnDImport } from '@shared/lib/usePextDnDImport'
@@ -36,31 +35,6 @@ import type { ModInterface } from '@entities/mod/model/modInterface'
 import type SettingsInterface from '@entities/settings/model/settings.interface'
 import type UserInterface from '@entities/user/model/user.interface'
 
-type AchievementCatalogItem = {
-    id: string
-    title: string
-    description: string
-    imageUrl: string
-    progressTotal: number
-    points: number
-    difficulty: string
-    hint: string
-}
-
-type GetAchievementsData = {
-    getAchievements?: {
-        achievements?: AchievementCatalogItem[]
-        totalPages?: number
-    } | null
-}
-
-type GetAchievementsVars = {
-    page: number
-    pageSize: number
-    search?: string
-    sortOptions?: Array<unknown>
-}
-
 const STORE_ADDON_UPDATE_CHECK_INTERVAL_MS = 10 * 60 * 1000
 const MOD_UPDATE_TOAST_ID = 'mod-update-check'
 
@@ -74,14 +48,14 @@ function App() {
     const [preparedModUpdate, setPreparedModUpdate] = useState<DesktopInstallModRequest | null>(null)
     const [isModUpdating, setIsModUpdating] = useState(false)
     const [addons, setAddons] = useState<Addon[]>(AddonInitials)
-    const [allAchievements, setAllAchievements] = useState<AchievementCatalogItem[]>([])
+    const [achievementCatalogRevision, setAchievementCatalogRevision] = useState(0)
     const [navigateTo, setNavigateTo] = useState<string | null>(null)
     const [navigateState, setNavigateState] = useState<Addon | null>(null)
     const [loading, setLoading] = useState(true)
+    const [localSettingsReady, setLocalSettingsReady] = useState(false)
     const [musicInstalled, setMusicInstalled] = useState<boolean | null>(null)
     const [musicVersion, setMusicVersion] = useState<string | null>(null)
-    const [modInfoFetched, setModInfoFetched] = useState(false)
-    const [widgetInstalled, setWidgetInstalled] = useState(false)
+    const [widgetInstalled, setWidgetInstalled] = useState<boolean | null>(null)
     const [isAppDeprecated, setIsAppDeprecated] = useState(false)
     const [legacyAddonRestrictions, setLegacyAddonRestrictions] = useState<LegacyAddonRestrictionsState>({ enabled: false, loading: true })
     const toastReference = useRef<string | null>(null)
@@ -92,6 +66,7 @@ function App() {
     const [appInfo] = useState<AppInfoInterface[]>([])
     const appRef = useRef(app)
     const isAutonomousMode = user.id === '-1'
+    const backgroundOwnsAddonUpdates = typeof desktopApi.background?.checkAddonUpdates === 'function'
 
     useEffect(() => {
         tRef.current = t
@@ -114,6 +89,7 @@ function App() {
     const { notificationsValue, handleNotificationCreated, handleNotificationRead, handleNotificationsReadAll } = useNotificationsController(user.id)
 
     const router = useMemo(() => createAppRouter(), [])
+    const restoredAuthCallback = useRef(router.state.location.pathname === '/auth/callback')
     const { authorize } = useAppAuthorization({
         router,
         setIsAppDeprecated,
@@ -123,24 +99,43 @@ function App() {
         userId: user.id,
     })
 
+    useEffect(() => {
+        if (loading || !restoredAuthCallback.current) return
+        restoredAuthCallback.current = false
+        if (isAutonomousMode && router.state.location.pathname === '/auth/callback') void router.navigate('/home', { replace: true })
+    }, [isAutonomousMode, loading, router])
+
     const refreshInstalledMod = useCallback(async () => {
-        const snapshot = await desktopApi.settings.getSnapshot()
-        const mod = { ...settingsInitials.mod, ...snapshot.mod }
-        appRef.current = { ...appRef.current, mod }
-        setApp(previous => ({ ...previous, mod }))
+        const mod = { ...settingsInitials.mod, ...(await desktopApi.mods.getInstalledState()) }
+        if (JSON.stringify(appRef.current.mod) !== JSON.stringify(mod)) {
+            appRef.current = { ...appRef.current, mod }
+            setApp(previous => ({ ...previous, mod }))
+        }
         return mod
     }, [])
 
     useEffect(() => {
-        const handleFocus = () => {
-            void refreshInstalledMod().catch(error => console.error('Failed to refresh installed mod:', error))
+        if (!localSettingsReady) return
+        let refreshing = false
+        const refresh = () => {
+            if (refreshing) return
+            refreshing = true
+            void refreshInstalledMod()
+                .catch(error => console.error('Failed to refresh installed mod:', error))
+                .finally(() => {
+                    refreshing = false
+                })
         }
-        window.addEventListener('focus', handleFocus)
-        return () => window.removeEventListener('focus', handleFocus)
-    }, [refreshInstalledMod])
+        const timer = window.setInterval(refresh, MOD_INTEGRITY_RECHECK_MS)
+        window.addEventListener('focus', refresh)
+        return () => {
+            window.clearInterval(timer)
+            window.removeEventListener('focus', refresh)
+        }
+    }, [localSettingsReady, refreshInstalledMod])
 
     const fetchModInfo = useCallback(
-        async (app: SettingsInterface, options?: { manual?: boolean; silentNotInstalled?: boolean }) => {
+        async (app: SettingsInterface, options?: { manual?: boolean; silentNotInstalled?: boolean; useHydratedMod?: boolean }) => {
             const isManualCheck = !!options?.manual
             const silentNotInstalled = !!options?.silentNotInstalled
             const manualToastId = isManualCheck
@@ -155,22 +150,25 @@ function App() {
             }
 
             try {
-                await refreshInstalledMod()
-                const mods = (await desktopApi.mods.getReleases()) as ModInterface[] | undefined
-                if (!mods) {
+                const [mods] = await Promise.all([
+                    desktopApi.mods.getReleases() as Promise<ModInterface[] | undefined>,
+                    options?.useHydratedMod ? Promise.resolve() : refreshInstalledMod(),
+                ])
+                if (!Array.isArray(mods)) {
                     console.error('Invalid response format for mod releases:', mods)
                     updateManualToast('error', tRef.current('common.errorTitle'), tRef.current('common.somethingWrongTitle'))
                     return
                 }
 
-                if (mods.length === 0) {
+                const latest = mods[0]
+                if (!latest?.downloadUrl) {
+                    setMod([])
                     updateManualToast('info', tRef.current('updates.mod.notFoundTitle'), tRef.current('updates.mod.notFoundMessage'))
                     return
                 }
 
                 setMod(mods)
 
-                const latest = mods[0]
                 if (app.settings.modSource.type === 'branch' && latest.channel === 'stable') {
                     setApp(previous => {
                         const currentSource = previous.settings.modSource
@@ -233,67 +231,31 @@ function App() {
                 } else {
                     toast.custom('error', tRef.current('common.errorTitle'), tRef.current('common.somethingWrongTitle'))
                 }
-            } finally {
-                setModInfoFetched(true)
             }
         },
         [refreshInstalledMod],
     )
 
-    const refreshAddons = useCallback(async () => {
+    const reloadAddons = useCallback(async () => {
         const nextAddons = await desktopApi.addons.list()
         setAddons(Array.isArray(nextAddons) ? nextAddons : [])
-        await router.navigate('/extensions', { replace: true })
-    }, [router])
-
-    const fetchAchievements = useCallback(async () => {
-        try {
-            const pageSize = 100
-            const baseVars = {
-                pageSize,
-                search: '',
-                sortOptions: [] as Array<unknown>,
-            }
-
-            const firstPage = await apolloClient.query<GetAchievementsData, GetAchievementsVars>({
-                query: GetAchievementsQuery,
-                variables: {
-                    ...baseVars,
-                    page: 1,
-                },
-                fetchPolicy: 'no-cache',
-            })
-
-            const firstAchievements = firstPage.data?.getAchievements?.achievements || []
-            const totalPages = Math.max(1, Number(firstPage.data?.getAchievements?.totalPages || 1))
-
-            if (totalPages <= 1) {
-                setAllAchievements(firstAchievements)
-                return
-            }
-
-            const pageRequests = Array.from({ length: totalPages - 1 }, (_, index) =>
-                apolloClient.query<GetAchievementsData, GetAchievementsVars>({
-                    query: GetAchievementsQuery,
-                    variables: {
-                        ...baseVars,
-                        page: index + 2,
-                    },
-                    fetchPolicy: 'no-cache',
-                }),
-            )
-
-            const otherPages = await Promise.all(pageRequests)
-            const merged = [...firstAchievements, ...otherPages.flatMap(page => page.data?.getAchievements?.achievements || [])]
-            const unique = Array.from(new Map(merged.map(item => [item.id, item])).values())
-            setAllAchievements(unique)
-        } catch (achievementsError) {
-            console.error('Failed to fetch achievements:', achievementsError)
-        }
     }, [])
+
+    const refreshAddons = useCallback(async () => {
+        await reloadAddons()
+        await router.navigate('/extensions', { replace: true })
+    }, [reloadAddons, router])
+
+    const handleBackgroundAddonsChanged = useCallback(() => {
+        void reloadAddons().catch(error => console.error('Failed to reload installed addons:', error))
+    }, [reloadAddons])
 
     const syncStoreAddonUpdates = useCallback(
         async (installedAddons: Addon[]) => {
+            if (backgroundOwnsAddonUpdates) {
+                await desktopApi.background?.checkAddonUpdates().catch(error => console.error('Failed to request store addon updates:', error))
+                return
+            }
             if (isAutonomousMode || legacyAddonRestrictions.loading) {
                 return
             }
@@ -396,41 +358,44 @@ function App() {
                 storeAddonUpdateCheckInFlightRef.current = false
             }
         },
-        [isAutonomousMode, legacyAddonRestrictions.enabled, legacyAddonRestrictions.loading, legacyAddonRestrictions.overrideGroup, setAddons],
+        [
+            backgroundOwnsAddonUpdates,
+            isAutonomousMode,
+            legacyAddonRestrictions.enabled,
+            legacyAddonRestrictions.loading,
+            legacyAddonRestrictions.overrideGroup,
+        ],
     )
 
-    const handleSocketAchievementsUpdate = useCallback(
-        async (payload: unknown) => {
-            await fetchAchievements()
+    const handleSocketAchievementsUpdate = useCallback(async (payload: unknown) => {
+        setAchievementCatalogRevision(revision => revision + 1)
 
-            if (!payload || typeof payload !== 'object') return
+        if (!payload || typeof payload !== 'object') return
 
-            const {
-                userId: incomingUserId,
+        const {
+            userId: incomingUserId,
+            userAchievements: incomingUserAchievements,
+            levelInfoV2: incomingLevelInfo,
+        } = payload as {
+            userId?: string
+            userAchievements?: unknown
+            levelInfoV2?: unknown
+        }
+
+        if (!incomingUserId || !Array.isArray(incomingUserAchievements)) return
+
+        setUser(prev => {
+            if (prev.id !== incomingUserId) return prev
+            return {
+                ...prev,
                 userAchievements: incomingUserAchievements,
-                levelInfoV2: incomingLevelInfo,
-            } = payload as {
-                userId?: string
-                userAchievements?: unknown
-                levelInfoV2?: unknown
+                levelInfoV2:
+                    incomingLevelInfo && typeof incomingLevelInfo === 'object'
+                        ? (incomingLevelInfo as UserInterface['levelInfoV2'])
+                        : prev.levelInfoV2,
             }
-
-            if (!incomingUserId || !Array.isArray(incomingUserAchievements)) return
-
-            setUser(prev => {
-                if (prev.id !== incomingUserId) return prev
-                return {
-                    ...prev,
-                    userAchievements: incomingUserAchievements,
-                    levelInfoV2:
-                        incomingLevelInfo && typeof incomingLevelInfo === 'object'
-                            ? (incomingLevelInfo as UserInterface['levelInfoV2'])
-                            : prev.levelInfoV2,
-                }
-            })
-        },
-        [fetchAchievements],
-    )
+        })
+    }, [])
 
     const handleSocketStoreAddonUpdated = useCallback(async () => {
         if (isAutonomousMode || !addons.length) {
@@ -442,14 +407,15 @@ function App() {
 
     const installedStoreRequestKey = useMemo(() => getInstalledStoreAddonUpdatesKey(addons), [addons])
     const checkInstalledStoreUpdates = useEffectEvent(() => syncStoreAddonUpdates(addons))
+    const legacyAddonUpdatePolicy = backgroundOwnsAddonUpdates ? null : legacyAddonRestrictions
 
     useEffect(() => {
-        if (isAutonomousMode || !installedStoreRequestKey || user.id === '-1') return
+        if (user.id === '-1' || !installedStoreRequestKey || legacyAddonUpdatePolicy?.loading) return
         void checkInstalledStoreUpdates()
-    }, [installedStoreRequestKey, isAutonomousMode, syncStoreAddonUpdates, user.id])
+    }, [installedStoreRequestKey, legacyAddonUpdatePolicy, user.id])
 
     useEffect(() => {
-        if (user.id === '-1') {
+        if (backgroundOwnsAddonUpdates || isAutonomousMode) {
             return
         }
 
@@ -460,16 +426,14 @@ function App() {
         return () => {
             window.clearInterval(intervalId)
         }
-    }, [user.id])
+    }, [backgroundOwnsAddonUpdates, isAutonomousMode])
 
     useAppInitialization({
         appRef,
-        fetchAchievements,
         fetchModInfo,
-        router,
         setAddons,
-        setAllAchievements,
         setApp,
+        setLocalSettingsReady,
         setMusicInstalled,
         setMusicVersion,
         setWidgetInstalled,
@@ -500,7 +464,7 @@ function App() {
     const handleSocketLogout = useCallback(async () => {
         await client.clearStore()
         setUser(userInitials)
-        setAllAchievements([])
+        setAchievementCatalogRevision(0)
         await router.navigate('/home', { replace: true })
     }, [router])
 
@@ -511,7 +475,8 @@ function App() {
             setUser={setUser}
             onLogout={handleSocketLogout}
             onAchievementsUpdate={handleSocketAchievementsUpdate}
-            onAddonStoreUpdated={handleSocketStoreAddonUpdated}
+            onAddonStoreUpdated={backgroundOwnsAddonUpdates ? undefined : handleSocketStoreAddonUpdated}
+            onLocalAddonsChanged={handleBackgroundAddonsChanged}
             onNotificationCreated={handleNotificationCreated}
             onNotificationRead={handleNotificationRead}
             onNotificationsReadAll={handleNotificationsReadAll}
@@ -522,6 +487,7 @@ function App() {
                 isAutonomousMode={isAutonomousMode}
                 authorize={authorize}
                 loading={loading}
+                localSettingsReady={localSettingsReady}
                 musicInstalled={musicInstalled}
                 setMusicInstalled={setMusicInstalled}
                 musicVersion={musicVersion}
@@ -540,10 +506,8 @@ function App() {
                 setMod={setMod}
                 modInfo={modInfo}
                 isModUpdating={isModUpdating}
-                modInfoFetched={modInfoFetched}
                 preparedModUpdate={preparedModUpdate}
-                allAchievements={allAchievements}
-                setAllAchievements={setAllAchievements}
+                achievementCatalogRevision={achievementCatalogRevision}
                 checkModUpdates={fetchModInfo}
                 refreshAddons={refreshAddons}
                 notificationsValue={notificationsValue}

@@ -1,3 +1,4 @@
+import type { ModIntegrityStatus } from '@common/types/modIntegrity'
 import type { ModReleaseChannel, ModSourceSelection } from '@common/types/modSource'
 
 export interface Settings {
@@ -31,6 +32,8 @@ export interface Mod {
     version: string
     changelog: string[]
     installed: boolean
+    integrityStatus?: ModIntegrityStatus
+    integrityBlocked?: boolean
     updated: boolean
     showModal: boolean
     sourceType: ModReleaseChannel

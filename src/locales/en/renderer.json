@@ -17,6 +17,7 @@
         "delete": "Delete",
         "disable": "Disable",
         "disabled": "Disabled",
+        "dismissNotification": "Dismiss notification",
         "do": "Do",
         "done": "Done",
         "doneTitle": "Done",
@@ -136,6 +137,7 @@
     "settingsModal": {
         "cloud": {
             "restoreError": "Some catalog addons could not be restored. They will be retried automatically.",
+            "restoreUnavailable": "Some addons are unavailable in the catalog. Their settings are kept in the cloud. Other settings have been synced.",
             "title": "Cloud sync",
             "enabled": "Sync settings",
             "description": "Syncs your main client settings, catalog addons and their settings between devices through your account. Turning this off deletes the cloud copy. Local settings and addons are kept.",
@@ -231,6 +233,7 @@
             "copyPath": "Copy widget path",
             "download": "Download OBS widget ({{status}})",
             "openFolder": "Open OBS widget folder",
+            "openPreview": "Open OBS widget preview in browser",
             "remove": "Remove OBS widget",
             "title": "OBS widget"
         },
@@ -656,7 +659,7 @@
             "titleEmpty": "No add-ons found",
             "titleFiltered": "Add-on not found"
         },
-        "optionsLabel": "Options",
+        "optionsLabel": "Add-on actions",
         "pageTitle": "Add-ons",
         "searchPlaceholder": "Search…",
         "supportedVersionsInfo": "This add-on works with Yandex Music versions: {{supported}}.",
@@ -667,8 +670,10 @@
     },
     "filters": {
         "authors": {
-            "title": "AUTHORS"
+            "shortLabel": "Author",
+            "title": "Authors"
         },
+        "resetAll": "Reset filters",
         "sort": {
             "az": "(A-Z)",
             "byAlphabet": "By alphabet{{order}}",
@@ -676,18 +681,21 @@
             "byDate": "By date",
             "bySize": "By size",
             "byType": "By type",
-            "title": "SORT",
+            "enabledFirst": "Enabled first",
+            "title": "Sort",
             "za": "(Z-A)"
         },
         "tags": {
-            "title": "TAGS"
+            "shortLabel": "Tag",
+            "title": "Tags"
         },
         "type": {
             "all": "All",
             "scripts": "Scripts",
+            "shortLabel": "Type",
             "themes": "Themes",
             "webAddons": "WebHost",
-            "title": "TYPE"
+            "title": "Add-on type"
         }
     },
     "header": {
@@ -981,6 +989,9 @@
         "modInstallStart": "Starting mod installation…",
         "modInstallSuccess": "Installation completed successfully!",
         "modInstallTitle": "Mod installation",
+        "modIntegrityTitle": "Mod integrity check failed",
+        "modIntegrityDescription": "The installed mod files do not match an official PulseSync build. Reinstall the mod to restore the integration",
+        "reinstallModAction": "Reinstall",
         "modInstallDescription": "The process will take about a minute",
         "modInstallUpdateError": "Install/update error",
         "modNotInstalled": "Not installed",
@@ -1064,13 +1075,13 @@
         "authorOnlyAccess": "Only the add-on author can edit metadata.",
         "labels": {
             "allowedUrls": "Allowed URLs",
-            "banner": "Banner",
+            "banner": "Add-on banner",
             "css": "CSS",
             "conflictsWith": "Blocked add-ons",
             "dependencies": "Dependencies",
             "description": "Description",
-            "image": "Image",
-            "libraryLogo": "Library logo",
+            "image": "Add-on cover",
+            "libraryLogo": "Logo on the add-on page",
             "name": "Name",
             "script": "Script",
             "supportedVersions": "Supported versions",
@@ -1081,9 +1092,8 @@
         "loadError": "Failed to load metadata",
         "placeholders": {
             "cssPath": "style.css or absolute path",
-            "logoFile": "logo.png",
             "scriptPath": "script.js or absolute path",
-            "selectOrEnterPath": "Select or enter a path"
+            "selectOrEnterPath": "Select a file or enter a path"
         },
         "saveError": "Failed to save",
         "versionFormat": "Version must be in X.Y.Z format"
@@ -1104,6 +1114,7 @@
         "downloadError": "Failed to download widget: {{message}}",
         "downloading": "Downloading OBS widget…",
         "installSuccess": "OBS widget installed successfully",
+        "openPreviewError": "Could not open the OBS widget preview.",
         "pathCopied": "Path copied to clipboard",
         "pathCopyError": "Failed to copy path",
         "pathFetchError": "Failed to get widget path",
@@ -1112,8 +1123,9 @@
         "removing": "Removing OBS widget…"
     },
     "options": {
-        "addonsDirectory": "Add-ons folder",
+        "addonsDirectory": "Open installed add-ons folder",
         "createAddon": "Create add-on",
+        "openLocalProject": "Open project from folder",
         "reloadAddons": "Reload add-ons"
     },
     "pages": {
@@ -1142,7 +1154,137 @@
         },
         "joint": {
             "comingSoon": "Coming soon",
-            "title": "Joint"
+            "title": "Listen together",
+            "description": "Create a private room or join with an invitation code. Each participant plays music through their own Yandex account.",
+            "modRequired": "Open one Yandex Music window with a mod that supports listening rooms.",
+            "create": "Create room",
+            "invitation": "Invitation code",
+            "join": "Join",
+            "copyInvite": "Copy code",
+            "codeCreated": "Code: {{code}} · valid for 10 minutes",
+            "leave": "Leave room",
+            "close": "Close room",
+            "play": "Resume",
+            "pause": "Pause",
+            "previous": "Previous",
+            "next": "Next",
+            "you": "You",
+            "participant": "Participant {{number}}",
+            "host": "host",
+            "listener": "listener",
+            "offer": "Transfer control",
+            "offerHint": "You have been invited to host.",
+            "accept": "Become host",
+            "decline": "Decline",
+            "connection": {
+                "idle": "No room connected",
+                "connecting": "Connecting…",
+                "connected": "Connected",
+                "reconnecting": "Reconnecting…"
+            },
+            "following": {
+                "following": "listening",
+                "buffering": "Preparing playback",
+                "unavailable": "playback unavailable",
+                "suspended": "waiting for host"
+            },
+            "errors": {
+                "UNAVAILABLE": "Could not complete the action. Please try again.",
+                "INVITE_INVALID": "The invitation code is invalid or expired.",
+                "ROOM_FULL": "The room is full.",
+                "SUBSCRIPTION_REQUIRED": "You need an active subscription to create a room.",
+                "ALREADY_IN_ROOM": "You are already in a room.",
+                "MOD_UNAVAILABLE": "Connect one Music app with a current mod.",
+                "RATE_LIMITED": "Too many requests. Please wait a moment.",
+                "ACCESS_UNAVAILABLE": "Room access is currently unavailable.",
+                "CONNECTION_LOST": "Connection lost. Restoring the room.",
+                "FORBIDDEN": "This action is not available to you.",
+                "REVISION_CONFLICT": "The room changed. Please try again.",
+                "PLAYBACK_FAILED": "Music could not apply the command.",
+                "ACCESS_REVOKED": "Room access has been revoked.",
+                "CONNECTION_FAILED": "Could not connect to the service. Retrying.",
+                "HEARTBEAT_TIMEOUT": "The service stopped responding. Reconnecting.",
+                "ACK_TIMEOUT": "The service did not acknowledge the request in time.",
+                "SERVICE_UNAVAILABLE": "The service is temporarily unavailable. Retrying.",
+                "ROOM_ENDED": "Room membership has ended. Create or join a room again.",
+                "ROOM_REMOVED": "You are no longer in this room.",
+                "AUTH_EXPIRED": "The connection ticket expired. Requesting a new one.",
+                "PROTOCOL_INVALID": "Received incompatible state. Update the client and service.",
+                "PROTOCOL_UNSUPPORTED": "Protocol version is unsupported. Update the client.",
+                "STALE_SOURCE": "Player state is stale. Waiting for an update.",
+                "STALE_CONTROLLER": "Room control changed. Refreshing state."
+            },
+            "retry": "Reconnect",
+            "staleParticipants": "Connection to the service was lost. The last known participant state is shown below; listener playback is paused.",
+            "participantConnection": {
+                "online": "online",
+                "reconnecting": "connection lost, reconnecting"
+            },
+            "roomStatus": {
+                "open": "Room is open",
+                "suspended": "Playback is suspended: no host is connected.",
+                "closed": "Room is closed"
+            },
+            "reasons": {
+                "track_unavailable": "track unavailable",
+                "playback_failed": "player error",
+                "device_taken_over": "playback moved to another device",
+                "client_unavailable": "no recent Music state"
+            },
+            "repeat": {
+                "none": "repeat off",
+                "context": "repeat queue",
+                "one": "repeat track"
+            },
+            "diagnostics": {
+                "title": "Connection diagnostics",
+                "unknown": "No data",
+                "seconds": "{{count}} s",
+                "ms": "ms",
+                "reconnect": "Reconnection",
+                "retry": "Attempt {{attempt}} · next retry in {{delay}}",
+                "mod": "Yandex Music",
+                "modConnected": "Connected",
+                "modDisconnected": "Disconnected or multiple windows are open",
+                "rtt": "Service round-trip time (RTT)",
+                "clock": "Synchronization uncertainty",
+                "snapshot": "Last room update",
+                "source": "Last update from your Music",
+                "queue": "Queue",
+                "shuffleOn": "shuffle on",
+                "shuffleOff": "shuffle off",
+                "disconnect": "Last disconnect",
+                "sourceError": "Playback publishing error",
+                "participantIssues": "Participant issues",
+                "synchronization": "Playback synchronization",
+                "synchronizationStatus": {
+                    "preparing": "Preparing playback",
+                    "timeout": "Could not confirm synchronization. Retrying."
+                }
+            },
+            "ui": {
+                "createTitle": "Your room",
+                "createDescription": "Become the host and invite your friends. Participants will follow playback in your Music app.",
+                "joinTitle": "Join with a code",
+                "joinDescription": "Ask the host for an invitation code and enter it below",
+                "roomTitle": "Room",
+                "participantsTitle": "Participants",
+                "overCapacity": "Current participants can stay. New participants can join when space becomes available.",
+                "kickParticipant": "Remove from room",
+                "participantActions": "Participant actions",
+                "inviteTitle": "Invite friends",
+                "createInvite": "Create code",
+                "inviteLifetime": "The code expires 10 minutes after creation",
+                "connectionTitle": "Connection",
+                "service": "Service",
+                "retryAttempt": "Attempt {{attempt}} · connecting",
+                "playback": {
+                    "playing": "Music is playing",
+                    "paused": "Paused",
+                    "buffering": "Preparing playback",
+                    "waiting": "Waiting for playback"
+                }
+            }
         },
         "store": {
             "title": "Add-on catalog"

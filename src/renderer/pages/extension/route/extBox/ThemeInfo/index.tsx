@@ -78,7 +78,6 @@ interface Props {
         releaseChannel?: 'stable' | 'dev',
     ) => void
     setSelectedTags?: React.Dispatch<React.SetStateAction<Set<string>>>
-    setShowFilters?: (show: boolean) => void
 }
 
 function useResolvedImage(url: string | null, fallback: string | null) {
@@ -154,7 +153,6 @@ const ThemeInfo: React.FC<Props> = ({
     onPublishAddon,
     onUpdateAddon,
     setSelectedTags,
-    setShowFilters,
 }) => {
     const { t } = useTranslation()
     const { isExperimentEnabled, loading: experimentsLoading } = useExperiments()
@@ -518,16 +516,7 @@ const ThemeInfo: React.FC<Props> = ({
                     <div className={s.chipList}>
                         {showLegacyRestriction ? <LegacyAddonRestrictionBadge className={s.legacyRestrictionTag} /> : null}
                         {addon.tags?.map(tag => (
-                            <Button
-                                key={tag}
-                                className={s.tag}
-                                onClick={() => {
-                                    if (setSelectedTags && setShowFilters) {
-                                        setSelectedTags(previous => new Set([...previous, tag]))
-                                        setShowFilters(false)
-                                    }
-                                }}
-                            >
+                            <Button key={tag} className={s.tag} onClick={() => setSelectedTags?.(previous => new Set([...previous, tag]))}>
                                 {tag}
                             </Button>
                         ))}

@@ -23,6 +23,7 @@ import MainEvents from '../../common/types/mainEvents'
 import fallbackEn from '../../locales/en/main.json'
 import fallbackRu from '../../locales/ru/main.json'
 import logger from '../shared/logger'
+import { getState } from './state'
 
 import type { MainRendererSource } from './rendererSource'
 
@@ -41,6 +42,7 @@ const fallbackMainResources: Record<(typeof SUPPORTED_LANGUAGES)[number], Transl
 }
 
 let rendererSnapshot: DesktopLocalizationSnapshot | null = null
+let validatedImmutableCatalogKey: string | null = null
 let localizationIpcRegistered = false
 
 const getCachePath = (): string => path.join(app.getPath('userData'), 'localization', CACHE_FILE_NAME)
@@ -151,16 +153,32 @@ const loadRemoteCatalog = async (sourceUrl: string, requiresDesktopApi: string):
     return catalog
 }
 
-export const refreshRemoteLocalization = async (source: MainRendererSource): Promise<void> => {
+export const refreshRemoteLocalization = async (source: MainRendererSource, reuseValidatedCatalog = false): Promise<void> => {
     const sourceUrl = source.manifest.localizationUrl
     if (!sourceUrl) {
+        validatedImmutableCatalogKey = null
         applyCatalog(null)
         return
     }
 
+    const rendererUrl = new URL(source.url)
+    const localizationUrl = new URL(sourceUrl)
+    const immutableVersion =
+        rendererUrl.pathname.endsWith(`/versions/${source.manifest.buildNumber}/index.html`) &&
+        !rendererUrl.search &&
+        !rendererUrl.hash &&
+        localizationUrl.href.replace(/\/$/u, '') === new URL('locales', rendererUrl).href
+    const catalogKey = immutableVersion
+        ? JSON.stringify([source.url, sourceUrl, source.manifest.requiresDesktopApi, getState().get('settings.language')])
+        : null
+
+    if (reuseValidatedCatalog && catalogKey && validatedImmutableCatalogKey === catalogKey) return
+    validatedImmutableCatalogKey = null
+
     try {
         const catalog = await loadRemoteCatalog(sourceUrl, source.manifest.requiresDesktopApi)
         applyCatalog(catalog)
+        validatedImmutableCatalogKey = catalogKey
         await writeCachedCatalog(sourceUrl, catalog).catch(error => logger.main.warn('Failed to cache remote localization', error))
         logger.main.info('Remote localization loaded', { revision: catalog.revision })
         return

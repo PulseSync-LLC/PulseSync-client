@@ -2,7 +2,7 @@ import React from 'react'
 
 import { Accordion, type AccordionItem } from '@pulsesync/uikit/layout'
 import cn from 'clsx'
-import { MdChevronRight, MdFilterList, MdFolder, MdMoreHoriz } from 'react-icons/md'
+import { MdChevronRight, MdFolder, MdMoreHoriz } from 'react-icons/md'
 
 import AddonCard from '@pages/extension/ui/AddonCard'
 import { staticAsset } from '@shared/lib/staticAssets'
@@ -28,11 +28,10 @@ type Props = {
     addonOrganization: DesktopAddonOrganization
     addonImagesReady: boolean
     addons: Addon[]
-    containerRef: React.RefObject<HTMLDivElement | null>
     currentTheme: string
+    enabledAddonsFirst: boolean
     enabledScripts: string[]
     fallbackAddonImage: string
-    filterButtonRef: React.RefObject<HTMLButtonElement | null>
     getImagePath: (addon: Addon) => string
     onAddonClick: (addon: Addon) => void
     onAssignAddonCategory: (addon: Addon, categoryId: string | null) => void
@@ -42,25 +41,20 @@ type Props = {
     onDeleteCategory: (categoryId: string, categoryName: string) => void
     onDisableAddon: (addon: Addon) => void
     onEnableAddon: (addon: Addon) => void
-    onFiltersOpenChange: (open: boolean) => void
+    onEnabledAddonsFirstChange: (enabled: boolean) => void
     onOpenAddonsDirectory: () => void
-    onOptionMenuOpenChange: (open: boolean) => void
     onReloadAddons: () => void
     onSearchChange: (event: React.ChangeEvent<HTMLInputElement>) => void
     onMoveAddon: (addon: Addon, categoryId: string | null, favorite: boolean) => void
     onSetAddonFavorite: (addon: Addon, favorite: boolean) => void
     onSortChange: (option: SortKey) => void
-    optionButtonRef: React.RefObject<HTMLButtonElement | null>
-    optionMenu: boolean
     searchQuery: string
     selectedAddon: Addon | null
     selectedCreators: Set<string>
     selectedTags: Set<string>
     setSelectedCreators: React.Dispatch<React.SetStateAction<Set<string>>>
     setSelectedTags: React.Dispatch<React.SetStateAction<Set<string>>>
-    setSortOrder: React.Dispatch<React.SetStateAction<'asc' | 'desc'>>
     setType: React.Dispatch<React.SetStateAction<AddonTypeFilter>>
-    showFilters: boolean
     sort: SortKey
     sortOrder: 'asc' | 'desc'
     t: TFunction
@@ -69,20 +63,15 @@ type Props = {
     uniqueTags: string[]
 }
 
-function getActiveFiltersCount(type: AddonTypeFilter, sort: SortKey, selectedTags: Set<string>, selectedCreators: Set<string>) {
-    return (type !== 'all' ? 1 : 0) + (sort !== 'type' ? 1 : 0) + selectedTags.size + selectedCreators.size
-}
-
 export default function ExtensionSidebar({
     addonRecovery,
     addonOrganization,
     addonImagesReady,
     addons,
-    containerRef,
     currentTheme,
+    enabledAddonsFirst,
     enabledScripts,
     fallbackAddonImage,
-    filterButtonRef,
     getImagePath,
     onAddonClick,
     onAssignAddonCategory,
@@ -92,25 +81,20 @@ export default function ExtensionSidebar({
     onDeleteCategory,
     onDisableAddon,
     onEnableAddon,
-    onFiltersOpenChange,
+    onEnabledAddonsFirstChange,
     onOpenAddonsDirectory,
-    onOptionMenuOpenChange,
     onReloadAddons,
     onSearchChange,
     onMoveAddon,
     onSetAddonFavorite,
     onSortChange,
-    optionButtonRef,
-    optionMenu,
     searchQuery,
     selectedAddon,
     selectedCreators,
     selectedTags,
     setSelectedCreators,
     setSelectedTags,
-    setSortOrder,
     setType,
-    showFilters,
     sort,
     sortOrder,
     t,
@@ -118,7 +102,7 @@ export default function ExtensionSidebar({
     uniqueCreators,
     uniqueTags,
 }: Props) {
-    const activeFiltersCount = getActiveFiltersCount(type, sort, selectedTags, selectedCreators)
+    const [optionMenuOpen, setOptionMenuOpen] = React.useState(false)
     const [openGroups, setOpenGroups] = React.useState<string[]>(['favorites', 'uncategorized'])
     const [createCategoryOpen, setCreateCategoryOpen] = React.useState(false)
     const [draggingAddonId, setDraggingAddonId] = React.useState<string | null>(null)
@@ -234,17 +218,17 @@ export default function ExtensionSidebar({
                 className={cn(extensionStylesV2.addonGroupTitle, dropTargetKey === key && extensionStylesV2.addonGroupDropTarget)}
                 {...getDropHandlers(key)}
             >
-                {isOpen ? (
-                    <img className={extensionStylesV2.addonGroupToggleIcon} src={staticAsset('assets/icons/ui/addon-group-category.svg')} alt="" />
-                ) : (
-                    <MdChevronRight className={extensionStylesV2.addonGroupToggleIcon} aria-hidden />
-                )}
-                <span className={extensionStylesV2.addonGroupLabel}>{label}</span>
-                <span className={extensionStylesV2.addonGroupCount}>({count})</span>
                 {favorite ? (
                     <img className={extensionStylesV2.addonGroupSemanticIcon} src={staticAsset('assets/icons/ui/addon-group-favorites.svg')} alt="" />
                 ) : (
                     <MdFolder className={extensionStylesV2.addonGroupSemanticIcon} aria-hidden />
+                )}
+                <span className={extensionStylesV2.addonGroupLabel}>{label}</span>
+                <span className={extensionStylesV2.addonGroupCount}>({count})</span>
+                {isOpen ? (
+                    <img className={extensionStylesV2.addonGroupToggleIcon} src={staticAsset('assets/icons/ui/addon-group-category.svg')} alt="" />
+                ) : (
+                    <MdChevronRight className={extensionStylesV2.addonGroupToggleIcon} aria-hidden />
                 )}
             </span>
         )
@@ -333,62 +317,51 @@ export default function ExtensionSidebar({
                 ]}
             />
             <Scrollbar className={extensionStylesV2.leftSide} classNameInner={extensionStylesV2.leftSideInner}>
-                <div ref={containerRef} className={extensionStylesV2.topContainer}>
+                <div className={extensionStylesV2.topContainer}>
                     <div className={extensionStylesV2.searchContainer}>
-                        <img className={extensionStylesV2.searchIcon} src={staticAsset('assets/icons/ui/package-search.svg')} alt="" />
                         <input
-                            type="text"
+                            type="search"
+                            aria-label={t('extensions.searchPlaceholder')}
                             placeholder={t('extensions.searchPlaceholder')}
                             value={searchQuery}
                             onChange={onSearchChange}
                             className={extensionStylesV2.searchInput}
                         />
-                        <AddonFilters
-                            tags={uniqueTags}
-                            creators={uniqueCreators}
-                            sort={sort}
-                            sortOrder={sortOrder}
-                            type={type}
-                            selectedTags={selectedTags}
-                            selectedCreators={selectedCreators}
-                            onSortChange={onSortChange}
-                            setType={setType}
-                            setSelectedTags={setSelectedTags}
-                            setSelectedCreators={setSelectedCreators}
-                            onSortOrderChange={setSortOrder}
-                            onOpenChange={onFiltersOpenChange}
+                        <OptionMenu
+                            onReloadAddons={onReloadAddons}
+                            onOpenAddonsDirectory={onOpenAddonsDirectory}
+                            onCreateNewAddon={onCreateNewAddon}
+                            onOpenProject={onOpenProject}
+                            onCreateCategory={() => setCreateCategoryOpen(true)}
+                            onDeleteCategory={onDeleteCategory}
+                            categories={addonOrganization.categories}
+                            onOpenChange={setOptionMenuOpen}
                         >
                             <button
-                                ref={filterButtonRef}
-                                className={extensionStylesV2.filterButton}
-                                style={showFilters ? { background: 'var(--accent)', color: 'var(--accent-foreground)' } : undefined}
-                                aria-label={t('extensions.filtersLabel')}
+                                type="button"
+                                className={extensionStylesV2.optionsButton}
+                                aria-label={t('extensions.optionsLabel')}
+                                aria-expanded={optionMenuOpen}
                             >
-                                <MdFilterList />
-                                {activeFiltersCount > 0 ? (
-                                    <div className={extensionStylesV2.count}>{activeFiltersCount > 9 ? '9+' : activeFiltersCount}</div>
-                                ) : null}
+                                <MdMoreHoriz aria-hidden />
                             </button>
-                        </AddonFilters>
+                        </OptionMenu>
                     </div>
-                    <OptionMenu
-                        onReloadAddons={onReloadAddons}
-                        onOpenAddonsDirectory={onOpenAddonsDirectory}
-                        onCreateNewAddon={onCreateNewAddon}
-                        onOpenProject={onOpenProject}
-                        onCreateCategory={() => setCreateCategoryOpen(true)}
-                        onDeleteCategory={onDeleteCategory}
-                        categories={addonOrganization.categories}
-                        onOpenChange={onOptionMenuOpenChange}
-                    >
-                        <button
-                            ref={optionButtonRef}
-                            className={cn(extensionStylesV2.optionsButton, optionMenu && extensionStylesV2.optionsButtonActive)}
-                            aria-label={t('extensions.optionsLabel')}
-                        >
-                            <MdMoreHoriz />
-                        </button>
-                    </OptionMenu>
+                    <AddonFilters
+                        tags={uniqueTags}
+                        creators={uniqueCreators}
+                        sort={sort}
+                        sortOrder={sortOrder}
+                        enabledAddonsFirst={enabledAddonsFirst}
+                        onEnabledAddonsFirstChange={onEnabledAddonsFirstChange}
+                        type={type}
+                        selectedTags={selectedTags}
+                        selectedCreators={selectedCreators}
+                        onSortChange={onSortChange}
+                        setType={setType}
+                        setSelectedTags={setSelectedTags}
+                        setSelectedCreators={setSelectedCreators}
+                    />
                 </div>
                 <div className={extensionStylesV2.addonList}>
                     <Accordion

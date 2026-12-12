@@ -20,32 +20,6 @@ export default gql`
                 releaseChannels
                 description
                 authors
-                changelog
-                tags
-                usedAiDuringDevelopment
-                usesOfficialTemplate
-                avatarUrl
-                bannerUrl
-                previewUrl
-                bannerLeftColor
-                bannerRightColor
-                downloadUrl
-                githubUrl
-                approvedAt
-                assetsPurgedAt
-                status
-                moderationNote
-                createdAt
-                updatedAt
-            }
-            releases {
-                id
-                version
-                visibility
-                releaseChannels
-                description
-                authors
-                changelog
                 tags
                 usedAiDuringDevelopment
                 usesOfficialTemplate

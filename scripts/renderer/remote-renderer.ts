@@ -216,6 +216,7 @@ async function buildRemoteRenderer(options: RemoteRendererBuildOptions, artifact
                 url: rendererUrl,
                 localizationUrl,
                 requiresDesktopApi: `^${DESKTOP_API_VERSION}`,
+                startupOverlay: true,
                 artifactSha256,
             },
             null,

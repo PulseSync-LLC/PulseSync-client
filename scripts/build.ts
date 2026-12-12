@@ -18,7 +18,7 @@ import { build as viteBuild } from 'vite'
 import { buildBootstrapperExecutable, buildUniversalMacBootstrapperExecutable, copyBootstrapperToInstallRoot } from './bootstrapper/build.js'
 import { publishChangelogToApi } from './changelog-publish.js'
 import { prepareCodeSigning, signMacBundle, signRuntimeBinaries } from './code-signing.js'
-import { componentContainerName, readRuntimeComponentMetadata } from './component-layout.js'
+import { componentContainerName, readRuntimeComponentMetadata, requireDesktopCoreDist } from './component-layout.js'
 import {
     emitDesktopCoreUpdateManifest,
     emitDesktopReleaseManifest,
@@ -216,10 +216,11 @@ async function advanceDesktopCoreRevision(previousManifestUrl: string, dist: str
 }
 
 async function buildDesktopCoreOnly(): Promise<void> {
-    const dist = setBuildDist(os.platform(), getBuildTargetArch())
+    const distIndex = process.argv.indexOf('--dist')
+    const dist = setBuildDist(distIndex === -1 ? `${os.platform()}-${getBuildTargetArch()}` : requireDesktopCoreDist(process.argv[distIndex + 1]))
     const baseS3Url = (process.env.S3_URL?.trim() || DEFAULT_S3_URL).replace(/\/+$/u, '')
     const channel = publishBranch ?? 'local'
-    const manifestName = os.platform() === 'darwin' ? `desktop-update-hybrid-${dist}.json` : `desktop-update-${dist}.json`
+    const manifestName = dist.startsWith('darwin-') ? `desktop-update-hybrid-${dist}.json` : `desktop-update-${dist}.json`
     const previousManifestUrl = `${baseS3Url}/builds/app/${channel}/${manifestName}?_=${Date.now()}`
     if (publishBranch) {
         const revision = await advanceDesktopCoreRevision(previousManifestUrl, dist)
@@ -266,11 +267,26 @@ async function buildDesktopCoreOnly(): Promise<void> {
         },
     })
 
+    await viteBuild({
+        configFile: path.resolve(__dirname, '../vite.main.config.ts'),
+        mode: 'production',
+        build: {
+            emptyOutDir: false,
+            outDir: viteOutputDir,
+            lib: {
+                entry: path.resolve(__dirname, '../src/main/core/addons/addonWorker.ts'),
+                fileName: () => 'addonWorker.cjs',
+                formats: ['cjs'],
+            },
+        },
+    })
+
     prepareDesktopCoreGlitchTipSourceMaps(viteOutputDir, dist)
 
     fs.mkdirSync(moduleDir, { recursive: true })
     fs.copyFileSync(path.join(viteOutputDir, 'desktopCore.cjs'), path.join(moduleDir, 'index.cjs'))
     fs.copyFileSync(path.join(viteOutputDir, 'mainWindowPreload.cjs'), path.join(moduleDir, 'mainWindowPreload.cjs'))
+    fs.copyFileSync(path.join(viteOutputDir, 'addonWorker.cjs'), path.join(moduleDir, 'addonWorker.cjs'))
     fs.copyFileSync(path.resolve(__dirname, '../packages/desktop-core/package.json'), path.join(moduleDir, 'package.json'))
     log(LogLevel.SUCCESS, `Built desktopCore ${coreVersion} revision ${component.revision} without Electron packaging`)
     await uploadGlitchTipSourceMaps(coreVersion, coreCommit)
@@ -336,8 +352,7 @@ async function verifyBootstrapperBuildLayout(): Promise<void> {
     await runCommandStep('Verify bootstrapper layout', `node "${tsxCli}" scripts/bootstrapper/verify-build-layout.ts`)
 }
 
-function setBuildDist(platform: NodeJS.Platform, arch: string): string {
-    const dist = `${platform}-${arch}`
+function setBuildDist(dist: string): string {
     process.env.PULSESYNC_BUILD_DIST = dist
     log(LogLevel.INFO, `GlitchTip dist: ${dist}`)
     return dist
@@ -1113,7 +1128,7 @@ async function main(): Promise<void> {
         copyArtifactWorker(pdPath)
         signRuntimeBinaries(getPackagedAppRoot(pdPath))
         normalizeVersionedRuntimeModules(pdPath)
-        const setupDist = setBuildDist(os.platform(), targetArch)
+        const setupDist = setBuildDist(`${os.platform()}-${targetArch}`)
         const coreVersion = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../packages/desktop-core/package.json'), 'utf8')).version as string
         let setupRoot: string
         if (os.platform() === 'darwin') {
@@ -1166,7 +1181,7 @@ async function main(): Promise<void> {
         cleanManagedReleaseArtifacts(releaseDir)
         const { coreVersion: version, hostVersion, coreCommit } = generateBuildInfo()
 
-        const buildDist = os.platform() === 'darwin' ? setBuildDist('darwin', targetArch) : setBuildDist(os.platform(), os.arch())
+        const buildDist = setBuildDist(`${os.platform()}-${os.platform() === 'darwin' ? targetArch : os.arch()}`)
 
         if (os.platform() === 'darwin') {
             await runCommandStep('Package (electron-forge:universal)', 'electron-forge package --arch universal')

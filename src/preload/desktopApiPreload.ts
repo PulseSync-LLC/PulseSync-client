@@ -1,6 +1,8 @@
 import { contextBridge, ipcRenderer } from 'electron'
 
+import { BACKGROUND_IPC } from '@common/background'
 import { DESKTOP_CORE_VERSION, DESKTOP_HOST_VERSION } from '@common/desktopRuntime/version'
+import { LISTENING_IPC } from '@common/listening/types'
 
 import packageJson from '../../packages/desktop-core/package.json'
 import {
@@ -45,6 +47,22 @@ const subscribePayload = <T>(channel: string, listener: (payload: T) => void) =>
     subscribe(channel, (...args) => listener((args.length > 1 ? args : args[0]) as T))
 
 const subscribeVoid = (channel: string, listener: () => void) => subscribe(channel, () => listener())
+
+const subscribePlayer = <T>(channel: string, listener: (payload: T) => void) => {
+    const publish = (initialStatus = false) =>
+        ipcRenderer.send(MainEvents.PLAYER_SUBSCRIPTIONS, {
+            full: ipcRenderer.listenerCount(RendererEvents.TRACK_INFO) > 0,
+            played: ipcRenderer.listenerCount(RendererEvents.SEND_TRACK) > 0,
+            status: ipcRenderer.listenerCount(RendererEvents.PLAYBACK_STATUS) > 0,
+            initialStatus,
+        })
+    const unsubscribe = subscribePayload(channel, listener)
+    publish(channel === RendererEvents.PLAYBACK_STATUS)
+    return () => {
+        unsubscribe()
+        publish()
+    }
+}
 
 const getCollapsedSettingsSectionsKey = (addonId: string): string =>
     `addons.collapsedSettingsSections.addon_${encodeURIComponent(addonId).replace(/\./g, '%2E')}`
@@ -129,6 +147,22 @@ const selectLinuxAsarPath = async (defaultPath?: string): Promise<{ canceled: bo
 }
 
 const createPulseSyncDesktopApi = (): PulseSyncDesktopApi => ({
+    background: {
+        start: configuration => ipcRenderer.invoke(BACKGROUND_IPC.start, configuration),
+        setPreferences: preferences => ipcRenderer.invoke(BACKGROUND_IPC.preferences, preferences),
+        send: (event, payload) => ipcRenderer.send(BACKGROUND_IPC.send, event, payload),
+        synchronizeCloud: (userId, enabled) => ipcRenderer.invoke(BACKGROUND_IPC.syncCloud, userId, enabled),
+        getCloudState: userId => ipcRenderer.invoke(BACKGROUND_IPC.cloudState, userId),
+        trayPageState: (page, userId, snapshot) => ipcRenderer.sendSync(BACKGROUND_IPC.trayPageState, page, userId, snapshot),
+        checkAddonUpdates: () => ipcRenderer.invoke(BACKGROUND_IPC.checkAddons),
+        onChange: listener => subscribePayload(BACKGROUND_IPC.changed, listener),
+    },
+    listening: {
+        get: () => ipcRenderer.invoke(LISTENING_IPC.get),
+        run: operation => ipcRenderer.invoke(LISTENING_IPC.run, operation),
+        stop: () => ipcRenderer.invoke(LISTENING_IPC.stop),
+        onChange: listener => subscribePayload(LISTENING_IPC.changed, listener),
+    },
     apiVersion: DESKTOP_API_VERSION,
 
     async getRuntimeInfo() {
@@ -368,12 +402,14 @@ const createPulseSyncDesktopApi = (): PulseSyncDesktopApi => ({
                 )
             }),
 
-        onTrackInfo: listener => subscribePayload(RendererEvents.TRACK_INFO, listener),
+        onPlaybackStatus: listener => subscribePlayer(RendererEvents.PLAYBACK_STATUS, listener),
+        onTrackInfo: listener => subscribePlayer(RendererEvents.TRACK_INFO, listener),
 
-        onTrackPlayedEnough: listener => subscribePayload(RendererEvents.SEND_TRACK, listener),
+        onTrackPlayedEnough: listener => subscribePlayer(RendererEvents.SEND_TRACK, listener),
     },
 
     mods: {
+        getInstalledState: () => ipcRenderer.invoke(MainEvents.GET_INSTALLED_MOD_STATE),
         getReleases: () => ipcRenderer.invoke(MainEvents.GET_MOD_RELEASES),
 
         getSources: () => ipcRenderer.invoke(MainEvents.GET_MOD_SOURCES),
@@ -495,6 +531,8 @@ const createPulseSyncDesktopApi = (): PulseSyncDesktopApi => ({
         removeObs: () => ipcRenderer.send(MainEvents.REMOVE_OBS_WIDGET),
 
         getObsPath: () => ipcRenderer.invoke(MainEvents.GET_OBS_WIDGET_PATH),
+
+        openObsPreview: () => ipcRenderer.invoke(MainEvents.OPEN_OBS_WIDGET_PREVIEW),
 
         onDownloadProgress: listener => subscribePayload(RendererEvents.DOWNLOAD_OBS_WIDGET_PROGRESS, listener),
 

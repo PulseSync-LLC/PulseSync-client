@@ -81,7 +81,7 @@ export default function UsersVirtualGrid({
                     }}
                 >
                     {users.slice(row.index * columns, (row.index + 1) * columns).map(user => (
-                        <div key={user.id} onFocusCapture={() => setFocusedUserId(user.id)}>
+                        <div key={user.id} data-tray-focus={`user:${user.id}`} onFocusCapture={() => setFocusedUserId(user.id)}>
                             <UserCardV2
                                 user={user}
                                 onClick={openProfile}

@@ -1,4 +1,6 @@
-import { ipcMain } from 'electron'
+import { pathToFileURL } from 'node:url'
+
+import { ipcMain, shell } from 'electron'
 
 import AdmZip from 'adm-zip'
 import axios from 'axios'
@@ -126,6 +128,20 @@ const removeWidget = async (window: BrowserWindow, installDir: string): Promise<
 
 export const obsWidgetManager = (window: BrowserWindow, app: any): void => {
     const widgetInstallDir = WIDGET_INSTALL_DIR(app)
+
+    ipcMain.handle(MainEvents.OPEN_OBS_WIDGET_PREVIEW, async () => {
+        const previewPath = path.join(widgetInstallDir, 'preview.html')
+
+        try {
+            if (!(await fsp.stat(previewPath)).isFile()) return false
+
+            await shell.openExternal(pathToFileURL(previewPath).href)
+            return true
+        } catch (error) {
+            logger.main.error('Error opening OBS widget preview:', error)
+            return false
+        }
+    })
 
     ipcMain.on(MainEvents.DOWNLOAD_OBS_WIDGET, async () => {
         try {

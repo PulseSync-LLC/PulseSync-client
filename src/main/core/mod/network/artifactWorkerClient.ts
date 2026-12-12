@@ -19,6 +19,7 @@ import type {
 
 const ARTIFACT_WORKER_TIMEOUT_MS = 5 * 60 * 1000
 const ARTIFACT_WORKER_IDLE_TIMEOUT_MS = 15 * 1000
+const INSTALLED_VALIDATION_IDLE_TIMEOUT_MS = 65 * 1000
 
 type PendingRequest = {
     resolve: (result: ArtifactWorkerResult) => void
@@ -62,6 +63,7 @@ class ArtifactWorkerSession {
     private readonly worker = new Worker(resolveArtifactWorkerPath())
     private readonly pending = new Map<number, PendingRequest>()
     private idleTimer: NodeJS.Timeout | null = null
+    private keepAliveUntil = 0
     private closed = false
 
     constructor() {
@@ -77,6 +79,9 @@ class ArtifactWorkerSession {
         if (this.closed) return Promise.reject(new Error('Artifact worker session is closed'))
 
         this.clearIdleTimer()
+        if (request.mode === 'validateUnpacked' && request.installed) {
+            this.keepAliveUntil = Date.now() + INSTALLED_VALIDATION_IDLE_TIMEOUT_MS
+        }
         this.worker.ref()
         const id = nextRequestId++
 
@@ -113,7 +118,7 @@ class ArtifactWorkerSession {
     private scheduleIdleTermination(): void {
         if (this.closed || this.pending.size > 0) return
         this.worker.unref()
-        this.idleTimer = setTimeout(() => this.close(undefined), ARTIFACT_WORKER_IDLE_TIMEOUT_MS)
+        this.idleTimer = setTimeout(() => this.close(undefined), Math.max(ARTIFACT_WORKER_IDLE_TIMEOUT_MS, this.keepAliveUntil - Date.now()))
         this.idleTimer.unref()
     }
 
@@ -159,17 +164,26 @@ export async function installUnpackedArtifactInWorker(
     return { durations: response.durations, warnings: formatWarnings(response), workerThreadId }
 }
 
-export async function validateUnpackedArtifactInWorker(request: Omit<ValidateUnpackedArtifactRequest, 'mode'>): Promise<void> {
+export async function validateUnpackedArtifactInWorker(request: Omit<ValidateUnpackedArtifactRequest, 'mode'>): Promise<boolean | undefined> {
     const { response } = await runArtifactWorker({ ...request, mode: 'validateUnpacked' })
     if (!response.ok || response.mode !== 'validateUnpacked') throw new Error('Artifact worker returned an unexpected response')
+    return response.unpackedIntegrityComplete
 }
 
 export async function prepareAsarArtifactInWorker(
     request: Omit<PrepareAsarArtifactRequest, 'mode'>,
-): Promise<{ durations: Record<string, number>; preparedPath: string; warnings: string[]; workerThreadId: number }> {
+): Promise<{ durations: Record<string, number>; preparedPath: string; preparedChecksum: string; warnings: string[]; workerThreadId: number }> {
     const { response, workerThreadId } = await runArtifactWorker({ ...request, mode: 'prepareAsar' })
     if (!response.ok || response.mode !== 'prepareAsar') throw new Error('Artifact worker returned an unexpected response')
-    return { durations: response.durations, preparedPath: response.preparedPath, warnings: formatWarnings(response), workerThreadId }
+    // Older components verified the archive but did not return the hash of the prepared output.
+    const preparedChecksum = response.preparedChecksum ?? (await hashArtifactInWorker({ filePath: response.preparedPath })).checksum
+    return {
+        durations: response.durations,
+        preparedPath: response.preparedPath,
+        preparedChecksum,
+        warnings: formatWarnings(response),
+        workerThreadId,
+    }
 }
 
 export async function hashArtifactInWorker(

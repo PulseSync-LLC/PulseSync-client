@@ -27,7 +27,7 @@ export async function prestartCheck(): Promise<void> {
     if (typeof State.get('settings.closeAppInTray') !== 'boolean') {
         State.set('settings.closeAppInTray', false)
     }
-    checkAsar()
+    await checkAsar()
     initializeAddon()
 
     const themesPath = getAddonsRoot()

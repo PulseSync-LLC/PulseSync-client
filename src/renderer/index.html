@@ -2,9 +2,23 @@
 <html lang="ru">
     <head>
         <meta charset="utf-8" />
+        <style>
+            .startup-overlay {
+                position: fixed;
+                inset: 0;
+                display: grid;
+                place-items: center;
+                background: #040404;
+                -webkit-app-region: drag;
+            }
+        </style>
     </head>
     <body>
-        <div id="root"></div>
+        <div id="root">
+            <div class="startup-overlay" role="progressbar" aria-label="PulseSync">
+                <img src="./widgets/preloader/preloader.svg?inline" width="82" height="173" alt="" />
+            </div>
+        </div>
         <script type="module" src="/src/renderer/index.ts"></script>
     </body>
 </html>

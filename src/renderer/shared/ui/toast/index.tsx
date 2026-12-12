@@ -1,9 +1,9 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useId, useState, useSyncExternalStore } from 'react'
 
 import cn from 'clsx'
-import toast from 'react-hot-toast'
-import { MdCheckCircle, MdClose, MdDownload, MdError, MdImportExport, MdInfo, MdLoop, MdWarning } from 'react-icons/md'
-import { CSSTransition, TransitionGroup } from 'react-transition-group'
+import { AnimatePresence, motion, useIsPresent } from 'framer-motion'
+import { useTranslation } from 'react-i18next'
+import { MdCheck, MdClose, MdDownload, MdErrorOutline, MdImportExport, MdInfoOutline, MdLoop, MdWarningAmber } from 'react-icons/md'
 
 import * as styles from '@shared/ui/toast/toast.module.scss'
 
@@ -26,322 +26,185 @@ interface ToastData {
     value?: number
     sticky: boolean
     duration: number
-    ts: number
 }
 
 const STICKY_KINDS: Kind[] = ['loading', 'download', 'export', 'import']
 const STICKY_SET = new Set<Kind>(STICKY_KINDS)
 const MAX_VISIBLE_TOASTS = 3
+const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)'
 
 let queue: ToastData[] = []
-const subs = new Set<(s: ToastData[]) => void>()
-const emit = () => subs.forEach(fn => fn(queue))
+const subscribers = new Set<() => void>()
+const getSnapshot = () => queue
 
-function sortQueue() {
-    queue.sort((a, b) => {
-        const ap = STICKY_SET.has(a.kind) ? 1 : 0
-        const bp = STICKY_SET.has(b.kind) ? 1 : 0
-        if (ap !== bp) return ap - bp
-        return a.ts - b.ts
-    })
-}
-
-function remove(id: string) {
-    queue = queue.filter(t => t.id !== id)
-    if (queue.length) emit()
-    else {
-        toast.dismiss('android-stack')
-        stackShown = false
+function subscribe(notify: () => void) {
+    subscribers.add(notify)
+    return () => {
+        subscribers.delete(notify)
     }
 }
 
-let stackShown = false
-function ensureStack(opts?: ToastOptions) {
-    if (stackShown) return
-    toast.custom(() => <ToastStack />, {
-        ...opts,
-        id: 'android-stack',
-        duration: Infinity,
-        position: 'top-center',
-    })
-    stackShown = true
+function setQueue(next: ToastData[]) {
+    queue = next
+    subscribers.forEach(notify => notify())
 }
 
-const closeAllSubs = new Set<() => void>()
-function requestCloseAll() {
-    if (queue.length > MAX_VISIBLE_TOASTS) {
-        queue = queue.slice(0, MAX_VISIBLE_TOASTS)
-        emit()
-    }
-    closeAllSubs.forEach(fn => fn())
+function dismissToasts(id?: string) {
+    const remaining = id === undefined ? [] : queue.filter(toast => toast.id !== id)
+    if (remaining.length !== queue.length) setQueue(remaining)
 }
+
+function subscribeToMotionPreference(notify: () => void) {
+    const preference = window.matchMedia(REDUCED_MOTION_QUERY)
+    preference.addEventListener('change', notify)
+    return () => preference.removeEventListener('change', notify)
+}
+
+const prefersReducedMotion = () => window.matchMedia(REDUCED_MOTION_QUERY).matches
 
 export const iToast = {
     custom(kind: Kind, title: string, msg?: Renderable, options?: ToastOptions, value?: number, duration = 5000) {
         const sticky = STICKY_SET.has(kind)
-        const now = Date.now()
-        const optionId = typeof options?.id === 'string' ? options.id : null
-
-        if (optionId) {
-            const existing = queue.find(t => t.id === optionId)
-            if (existing) {
-                Object.assign(existing, { action: undefined, kind, title, msg, value, duration, sticky, ts: now })
-                sortQueue()
-                emit()
-                ensureStack(options)
-                return existing.id
-            }
-        }
-        if (sticky && !optionId) {
-            const existing = queue.find(t => t.kind === kind && t.sticky && (t.value ?? 0) < 100)
-            if (existing) {
-                Object.assign(existing, { title, msg, value, duration, ts: now })
-                sortQueue()
-                emit()
-                return existing.id
-            }
-        }
-
-        const id = optionId ?? `t-${now}-${Math.random()}`
-        queue.push({
+        const optionId = options?.id || undefined
+        const ongoing = sticky && !optionId ? queue.find(toast => toast.kind === kind && toast.sticky && (toast.value ?? 0) < 100) : undefined
+        const id = optionId ?? ongoing?.id ?? `t-${Date.now()}-${Math.random()}`
+        const next: ToastData = {
             id,
+            action: ongoing?.action,
             kind,
             title,
             msg,
             value,
             sticky,
             duration,
-            ts: now,
-        })
-        sortQueue()
-        emit()
-        ensureStack(options)
+        }
+        setQueue(queue.some(toast => toast.id === id) ? queue.map(toast => (toast.id === id ? next : toast)) : [...queue, next])
         return id
     },
 
-    update(id: string, patch: Partial<Omit<ToastData, 'id' | 'ts'>>) {
+    update(id: string, patch: Partial<Omit<ToastData, 'id'>>) {
         const t = queue.find(x => x.id === id)
         if (!t) return
         const nextPatch = { ...patch }
         if (typeof patch.kind !== 'undefined' && typeof patch.sticky === 'undefined') {
             nextPatch.sticky = STICKY_SET.has(patch.kind)
         }
-        Object.assign(t, nextPatch, { ts: Date.now() })
-        sortQueue()
-        emit()
+        setQueue(queue.map(toast => (toast.id === id ? { ...toast, ...nextPatch } : toast)))
     },
 
     dismiss(id: string) {
-        remove(id)
+        dismissToasts(id)
     },
 
     dismissAll() {
-        requestCloseAll()
+        dismissToasts()
     },
 }
 
-const ToastStack: React.FC = () => {
-    const [toasts, setToasts] = useState<ToastData[]>(queue)
-    const [closingAll, setClosingAll] = useState(false)
-
-    useEffect(() => {
-        const sub = (s: ToastData[]) => setToasts([...s])
-        subs.add(sub)
-        return () => {
-            subs.delete(sub)
-        }
-    }, [])
-
-    useEffect(() => {
-        const onReq = () => {
-            setClosingAll(true)
-            setTimeout(() => setClosingAll(false), 260)
-        }
-        closeAllSubs.add(onReq)
-        return () => {
-            closeAllSubs.delete(onReq)
-        }
-    }, [])
+export function ToastStack() {
+    const toasts = useSyncExternalStore(subscribe, getSnapshot)
+    const reducedMotion = useSyncExternalStore(subscribeToMotionPreference, prefersReducedMotion)
 
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
-            if (e.key === 'Escape') requestCloseAll()
+            if (e.key === 'Escape') dismissToasts()
         }
         window.addEventListener('keydown', onKey)
         return () => window.removeEventListener('keydown', onKey)
     }, [])
 
-    const list = toasts.slice(0, MAX_VISIBLE_TOASTS)
-    const renderList = list
-    const layoutSignature = list.map(t => [t.id, t.kind, t.title, String(t.msg ?? ''), String(t.value ?? '')].join(':')).join('|')
-
-    const cardRefs = useRef<(HTMLDivElement | null)[]>([])
-    const nodeRefs = useRef(new Map<string, React.RefObject<HTMLDivElement>>())
-    const getNodeRef = (id: string) => {
-        let r = nodeRefs.current.get(id)
-        if (!r) {
-            r = React.createRef<HTMLDivElement>() as React.RefObject<HTMLDivElement>
-            nodeRefs.current.set(id, r)
-        }
-        return r
-    }
-
-    const [offsets, setOffsets] = useState<number[]>([])
-    useLayoutEffect(() => {
-        if (cardRefs.current.length) {
-            let acc = 0
-            const arr: number[] = []
-            for (let i = 0; i < list.length; ++i) {
-                arr[i] = acc
-                const h = cardRefs.current[i]?.getBoundingClientRect().height ?? 64
-                acc += h + 10
-            }
-            setOffsets(arr)
-        } else {
-            setOffsets(Array(list.length).fill(0))
-        }
-    }, [list.length, layoutSignature])
-
-    if (!toasts.length) return null
+    const renderList = toasts.toSorted((a, b) => Number(STICKY_SET.has(a.kind)) - Number(STICKY_SET.has(b.kind))).slice(0, MAX_VISIBLE_TOASTS)
 
     return (
-        <div
+        <motion.div
             className={styles.stack}
+            layoutRoot
             onMouseDown={e => {
                 if (e.button === 1) {
                     e.preventDefault()
                     e.stopPropagation()
-                    requestCloseAll()
+                    dismissToasts()
                 }
             }}
             onAuxClick={(e: React.MouseEvent<HTMLDivElement>) => {
                 if (e.button === 1) {
                     e.preventDefault()
                     e.stopPropagation()
-                    requestCloseAll()
+                    dismissToasts()
                 }
             }}
-            onWheel={() => {
-                requestCloseAll()
-            }}
+            onWheel={() => dismissToasts()}
         >
-            <TransitionGroup component={null}>
-                {renderList.map((td, idx) => {
-                    const nodeRef = getNodeRef(td.id)
-                    const handleDismiss = () => {
-                        nodeRefs.current.delete(td.id)
-                        remove(td.id)
-                    }
-                    return (
-                        <CSSTransition
-                            key={td.id}
-                            timeout={320}
-                            nodeRef={nodeRef}
-                            classNames={{
-                                enter: styles.fadeEnter,
-                                enterActive: styles.fadeEnterActive,
-                                exit: styles.fadeExit,
-                                exitActive: styles.fadeExitActive,
-                            }}
-                        >
-                            <Card
-                                data={td}
-                                index={idx}
-                                stackSize={renderList.length}
-                                offset={offsets[idx] ?? 0}
-                                closingAll={closingAll}
-                                ref={el => {
-                                    cardRefs.current[idx] = el
-                                    ;(nodeRef as React.MutableRefObject<HTMLDivElement | null>).current = el
-                                }}
-                                onDismiss={handleDismiss}
-                            />
-                        </CSSTransition>
-                    )
-                })}
-            </TransitionGroup>
-        </div>
+            <AnimatePresence mode={reducedMotion ? 'sync' : 'popLayout'}>
+                {renderList.map(data => (
+                    <Card key={data.id} data={data} reducedMotion={reducedMotion} />
+                ))}
+            </AnimatePresence>
+        </motion.div>
     )
 }
 
 interface CardProps {
     data: ToastData
-    index: number
-    stackSize: number
-    offset: number
-    closingAll: boolean
-    onDismiss: () => void
+    reducedMotion: boolean
 }
 
-const Card = React.forwardRef<HTMLDivElement, CardProps>(({ data, index, stackSize, offset, closingAll, onDismiss }, ref) => {
-    const { action, kind, title, msg, value, sticky, duration } = data
-    const [show, setShow] = useState(false)
+const cardMotion = {
+    initial: { opacity: 0, y: -7 },
+    animate: { opacity: 1, y: 0, transition: { duration: 0.2, ease: 'easeOut' } },
+    exit: { opacity: 0, y: -5, transition: { duration: 0.17, ease: 'easeIn' } },
+    transition: { layout: { duration: 0.23, ease: 'easeOut' } },
+} as const
 
-    const memoizedOnDismiss = useCallback(onDismiss, [data.id])
-    const hideToast = useCallback(() => {
-        setShow(false)
-        setTimeout(memoizedOnDismiss, 220)
-    }, [memoizedOnDismiss])
+const reducedCardMotion = { initial: false, animate: { opacity: 1 }, exit: { opacity: 0, transition: { duration: 0 } } } as const
 
-    useEffect(() => {
-        const t = setTimeout(() => setShow(true), 60)
-        return () => clearTimeout(t)
-    }, [])
+const Card = React.forwardRef<HTMLDivElement, CardProps>(({ data, reducedMotion }, ref) => {
+    const { t } = useTranslation()
+    const { id, action, kind, title, msg, value, sticky, duration } = data
+    const [hasFocus, setHasFocus] = useState(false)
+    const isPresent = useIsPresent()
+    const titleId = useId()
+    const progress = sticky && typeof value === 'number' && Number.isFinite(value) ? Math.min(100, Math.max(0, value)) : null
 
-    useEffect(() => {
-        if (!sticky && show) {
-            const t = setTimeout(() => {
-                setShow(false)
-                setTimeout(memoizedOnDismiss, 280)
-            }, duration)
-            return () => clearTimeout(t)
-        }
-    }, [show, sticky, duration, memoizedOnDismiss])
+    const hideToast = useCallback(() => dismissToasts(id), [id])
 
     useEffect(() => {
-        if (closingAll) {
-            setShow(false)
-            const t = setTimeout(memoizedOnDismiss, 220)
-            return () => clearTimeout(t)
-        }
-    }, [closingAll, memoizedOnDismiss])
-
-    const zIndex = stackSize - index
+        if (!isPresent || sticky || hasFocus || !Number.isFinite(duration)) return
+        const timer = setTimeout(hideToast, duration)
+        return () => clearTimeout(timer)
+    }, [data, sticky, duration, hasFocus, hideToast, isPresent])
 
     return (
-        <div
+        <motion.div
             ref={ref}
-            className={cn(styles.card, show ? styles.cardIn : styles.cardOut, styles[kind])}
-            style={
-                {
-                    transform: `translateY(${offset}px) scale(1)`,
-                    zIndex,
-                    color: palette(kind),
-                } as React.CSSProperties
-            }
-            onMouseDown={e => {
-                if (e.button === 1) {
-                    e.preventDefault()
-                    e.stopPropagation()
-                    requestCloseAll()
-                }
-            }}
-            onAuxClick={e => {
-                if (e.button === 1) {
-                    e.preventDefault()
-                    e.stopPropagation()
-                    hideToast()
-                }
-            }}
-            onWheel={() => {
-                requestCloseAll()
+            className={cn(styles.card, styles[kind])}
+            layout={reducedMotion ? false : 'position'}
+            inert={!isPresent}
+            {...(reducedMotion ? reducedCardMotion : cardMotion)}
+            onFocus={() => setHasFocus(true)}
+            onBlur={event => {
+                if (!event.currentTarget.contains(event.relatedTarget)) setHasFocus(false)
             }}
             onClick={hideToast}
         >
-            <div className={styles.icon}>{sticky && typeof value === 'number' ? <Progress val={value} /> : icons[kind]}</div>
+            <div className={cn(styles.icon, kind === 'loading' && progress === null && styles.spinning)} aria-hidden="true">
+                {icons[kind]}
+            </div>
             <div className={styles.text}>
-                <div className={styles.title}>{title}</div>
-                <div className={styles.msg}>{msg ?? ''}</div>
+                <div className={styles.copy} role="status">
+                    <div className={styles.title} id={titleId}>
+                        {title}
+                    </div>
+                    {msg != null && msg !== '' && <div className={styles.msg}>{msg}</div>}
+                </div>
+                {progress !== null && (
+                    <div className={styles.progressRow}>
+                        <progress className={styles.progress} value={progress} max={100} aria-labelledby={titleId} />
+                        <span className={styles.progressText} aria-hidden="true">
+                            {Math.round(progress)}%
+                        </span>
+                    </div>
+                )}
             </div>
             {action && (
                 <button
@@ -358,56 +221,28 @@ const Card = React.forwardRef<HTMLDivElement, CardProps>(({ data, index, stackSi
             <button
                 type="button"
                 className={styles.hide}
+                aria-label={t('common.dismissNotification')}
                 onClick={e => {
                     e.stopPropagation()
                     hideToast()
                 }}
             >
-                <MdClose size={18} />
+                <MdClose size={16} aria-hidden="true" />
             </button>
-        </div>
+        </motion.div>
     )
 })
 
-const Progress: React.FC<{ val?: number }> = ({ val = 0 }) => (
-    <div className={styles.progressContainer}>
-        <div className={styles.progressText}>{Math.round(val)}%</div>
-        <svg viewBox="0 0 36 36" className={styles.prog}>
-            <path className={styles.bg} d="M18 2.1a15.9 15.9 0 1 1 0 31.8 15.9 15.9 0 0 1 0-31.8" fill="none" strokeWidth="3" />
-            <path
-                className={styles.fg}
-                strokeDasharray={`${val},100`}
-                d="M18 2.1a15.9 15.9 0 1 1 0 31.8 15.9 15.9 0 0 1 0-31.8"
-                fill="none"
-                strokeWidth="3"
-            />
-        </svg>
-    </div>
-)
-
-const palette = (k: Kind) =>
-    ({
-        success: '#87FF77',
-        error: '#FF7777',
-        warning: '#FFEF77',
-        info: '#77FFC9',
-        download: '#87FF77',
-        loading: '#FFEF77',
-        export: '#77F1FF',
-        import: '#77F1FF',
-        default: '#87FF77',
-    })[k]
-
 const icons: Record<Kind, JSX.Element> = {
-    success: <MdCheckCircle size={22} />,
-    error: <MdError size={22} />,
-    info: <MdInfo size={22} />,
-    warning: <MdWarning size={22} />,
-    download: <MdDownload size={22} />,
-    loading: <MdLoop size={22} />,
-    export: <MdImportExport size={22} />,
-    import: <MdImportExport size={22} />,
-    default: <MdInfo size={22} />,
+    success: <MdCheck />,
+    error: <MdErrorOutline />,
+    info: <MdInfoOutline />,
+    warning: <MdWarningAmber />,
+    download: <MdDownload />,
+    loading: <MdLoop />,
+    export: <MdImportExport />,
+    import: <MdImportExport />,
+    default: <MdInfoOutline />,
 }
 
 export default iToast

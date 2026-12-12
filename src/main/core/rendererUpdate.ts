@@ -1,14 +1,16 @@
 import RendererEvents from '@common/types/rendererEvents'
 
 import logger from '../shared/logger'
+import { isRendererSuspended } from './rendererMemory'
 import { type MainRendererSource, resolveMainRendererSource } from './rendererSource'
+import { canInstallIdleUpdate } from './updater/idleUpdate'
 
 import type { BrowserWindow } from 'electron'
 
 const RENDERER_UPDATE_INTERVAL_MS = 60 * 60 * 1000
 
 type RendererUpdateControllerOptions = {
-    activate(source: MainRendererSource): Promise<void>
+    activate(source: MainRendererSource): Promise<boolean | void>
     getActiveSource(): MainRendererSource | null
     window: BrowserWindow
 }
@@ -22,6 +24,7 @@ class RendererUpdateController {
     private pendingSource: MainRendererSource | null = null
     private timer: NodeJS.Timeout | null = null
     private checkInFlight = false
+    private installInFlight = false
 
     public start(options: RendererUpdateControllerOptions): void {
         this.stop()
@@ -70,11 +73,13 @@ class RendererUpdateController {
         }
     }
 
-    public async install(): Promise<boolean> {
+    public async install(automatic = false): Promise<boolean> {
         const options = this.options
-        if (!options || options.window.isDestroyed() || !this.pendingSource) return false
+        if (!options || options.window.isDestroyed() || !this.pendingSource || this.installInFlight || isRendererSuspended()) return false
 
+        this.installInFlight = true
         try {
+            if (automatic && !(await canInstallIdleUpdate())) return false
             const latestSource = await resolveMainRendererSource()
             if (this.options !== options || options.window.isDestroyed()) return false
             if (isSameRendererSource(options.getActiveSource(), latestSource)) {
@@ -83,7 +88,9 @@ class RendererUpdateController {
                 return false
             }
 
-            await options.activate(latestSource)
+            if (automatic && !(await canInstallIdleUpdate())) return false
+            if (this.options !== options || options.window.isDestroyed()) return false
+            if ((await options.activate(latestSource)) === false) return false
             if (this.options !== options || options.window.isDestroyed()) return true
             this.pendingSource = null
             options.window.flashFrame(false)
@@ -94,7 +101,13 @@ class RendererUpdateController {
             logger.main.error('Failed to apply renderer update', error)
             if (this.pendingSource) this.notifyAvailable(this.pendingSource)
             return false
+        } finally {
+            this.installInFlight = false
         }
+    }
+
+    public publishStatus(): void {
+        if (this.pendingSource) this.notifyAvailable(this.pendingSource)
     }
 
     private notifyAvailable(source: MainRendererSource): void {
@@ -126,4 +139,5 @@ const rendererUpdateController = new RendererUpdateController()
 export const startRendererUpdateMonitor = (options: RendererUpdateControllerOptions): void => rendererUpdateController.start(options)
 export const stopRendererUpdateMonitor = (): void => rendererUpdateController.stop()
 export const checkRendererUpdate = (): Promise<boolean> => rendererUpdateController.check()
-export const installRendererUpdate = (): Promise<boolean> => rendererUpdateController.install()
+export const publishRendererUpdateStatus = (): void => rendererUpdateController.publishStatus()
+export const installRendererUpdate = (automatic = false): Promise<boolean> => rendererUpdateController.install(automatic)

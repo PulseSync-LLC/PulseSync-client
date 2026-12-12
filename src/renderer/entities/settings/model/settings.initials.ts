@@ -34,6 +34,8 @@ const settingsInitials: SettingsInterface = {
         name: '',
         musicVersion: '',
         installed: false,
+        integrityStatus: 'UNKNOWN',
+        integrityBlocked: false,
         showModal: true,
         updated: false,
         changelog: [],

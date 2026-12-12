@@ -13,7 +13,7 @@ import { requirePulseSyncNative } from '../nativeModules/pulsesyncNative'
 import { getState } from '../state'
 import { isLinuxAccessError } from '../utils/appUtils/elevation'
 import { resetProgress, sendToRenderer } from './download.helpers'
-import { beginInstalledModMutation, readInstalledAsarChecksum } from './integrity'
+import { beginInstalledModMutation, isInstalledModMutationInProgress, readInstalledAsarChecksum } from './integrity'
 import { ensureBackup, ensureLinuxModPath, installPreparedAsarAndPatchBundle, resolveBasePaths } from './mod-files'
 import { closeMusicIfRunning, persistInstalledModState, sendSuccessAfterLaunch } from './mod-manager.helpers'
 import { downloadAndExtractUnpacked } from './network'
@@ -63,7 +63,7 @@ const toAsarPathCandidate = (rawValue: string): string | null => {
         normalized = path.normalize(decodeMaybe(raw))
     }
 
-    return /\.asar(?:\.zst)?$/iu.test(normalized.split(/[?#]/)[0] || '') ? normalized : null
+    return /\.asar(?:\.(?:zst|zstd|gz))?$/iu.test(normalized.split(/[?#]/)[0] || '') ? normalized : null
 }
 
 const parseInstallCandidate = (raw: string): string | null => {
@@ -167,7 +167,7 @@ export const installModUpdateFromAsar = async (
     window: BrowserWindow | null | undefined,
     source: InstallModUpdateFromSource = 'unknown',
 ): Promise<InstallModUpdateFromResult> => {
-    if (installInProgress) {
+    if (installInProgress || isInstalledModMutationInProgress()) {
         return { success: false, type: 'install_already_running' }
     }
 
@@ -217,7 +217,7 @@ const runInstallModUpdateFromAsar = async (
         if (matchedMod.channel === 'branch' && (!window || !matchedMod.downloadUnpackedUrl || !matchedMod.unpackedChecksum)) {
             throw new Error('Branch update requires a window and verified unpacked artifact')
         }
-        if (matchedMod.channel === 'branch' && typeof requirePulseSyncNative().validateAsarUnpacked !== 'function') {
+        if (matchedMod.downloadUnpackedUrl && typeof requirePulseSyncNative().validateAsarUnpacked !== 'function') {
             const error = t('main.modNetwork.patchError')
             sendInstallFailure(window, { error, type: 'native_module_update_required' })
             return { success: false, type: 'native_module_update_required', error }
@@ -229,6 +229,7 @@ const runInstallModUpdateFromAsar = async (
 
         const preparedAsarPath = path.join(os.tmpdir(), `pulsesync-local-${process.pid}-${Date.now()}.asar`)
         let patched = false
+        let preparedChecksum: string
         try {
             const prepared = await prepareAsarArtifactInWorker({
                 archivePath: asarPath,
@@ -236,6 +237,7 @@ const runInstallModUpdateFromAsar = async (
                 expectedChecksum: incomingChecksum,
                 outputPath: preparedAsarPath,
             })
+            preparedChecksum = prepared.preparedChecksum
             patched = await installPreparedAsarAndPatchBundle(paths.modAsar, prepared.preparedPath, paths.backupAsar)
         } finally {
             await fs.promises.rm(preparedAsarPath, { force: true }).catch(() => {})
@@ -247,7 +249,14 @@ const runInstallModUpdateFromAsar = async (
             return { success: false, type: 'patch_error', error }
         }
 
-        if (matchedMod.channel === 'branch' && matchedMod.downloadUnpackedUrl && window) {
+        const resolvedChecksum = await readInstalledAsarChecksum(paths.modAsar)
+        if (resolvedChecksum !== preparedChecksum) {
+            const error = t('main.modNetwork.integrityError')
+            sendInstallFailure(window, { error, type: 'checksum_mismatch' })
+            return { success: false, type: 'checksum_mismatch', error }
+        }
+
+        if (matchedMod.downloadUnpackedUrl && window) {
             const unpackedOk = await downloadAndExtractUnpacked(
                 window,
                 matchedMod.downloadUnpackedUrl,
@@ -260,9 +269,9 @@ const runInstallModUpdateFromAsar = async (
             if (!unpackedOk) return { success: false, type: 'unpacked_install_error' }
         }
 
-        const resolvedChecksum = await readInstalledAsarChecksum(paths.modAsar)
-        await persistInstalledModState(paths, matchedMod, resolvedChecksum)
+        await persistInstalledModState(paths, matchedMod, preparedChecksum, incomingChecksum)
 
+        finishMutation()
         await sendSuccessAfterLaunch(window, wasClosed, RendererEvents.DOWNLOAD_SUCCESS, { success: true })
         logger.modManager.info(
             `[INSTALL_MOD_UPDATE_FROM:${source}] Installed from ${asarPath} -> ${paths.modAsar} as mod ${matchedMod.modVersion} (${resolvedChecksum})`,

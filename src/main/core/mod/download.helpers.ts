@@ -48,9 +48,9 @@ export function unlinkIfExists(p: string) {
     } catch {}
 }
 
-export function restoreBackupIfExists(savePath: string, backupPath: string) {
+export async function restoreBackupIfExists(savePath: string, backupPath: string): Promise<void> {
     try {
-        if (fs.existsSync(backupPath)) fs.copyFileSync(backupPath, savePath)
+        if (fs.existsSync(backupPath)) await fs.promises.copyFile(backupPath, savePath)
     } catch (error) {
         HandleErrorsElectron.handleError('download.helpers', 'restoreBackupIfExists', 'copy', error)
     }

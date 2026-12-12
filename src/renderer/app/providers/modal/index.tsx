@@ -8,6 +8,7 @@ import type { ModalName, ModalProviderProps, ModalsContextValue, ModalsState, Mo
 
 const initialModalsState: ModalsState = {
     [Modals.MOD_CHANGELOG]: { isOpen: false },
+    [Modals.MOD_INTEGRITY_REPAIR]: { isOpen: false },
     [Modals.APP_CHANGELOG]: { isOpen: false },
     [Modals.YANDEX_MUSIC_CHANGELOG]: { isOpen: false, currentVersion: null },
     [Modals.LINUX_ASAR_PATH]: { isOpen: false },

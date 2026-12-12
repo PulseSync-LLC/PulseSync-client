@@ -1,4 +1,146 @@
+.filters {
+    --action-width: var(--addon-toolbar-action-width, 41px);
+
+    display: flex;
+}
+
+.trigger,
+.trigger > div,
+.tooltip {
+    display: block;
+
+    min-width: 0;
+    max-width: 100%;
+}
+
+.trigger {
+    flex: 1 1 0;
+}
+
+.trigger:first-child,
+.trigger:last-child {
+    flex: 0 0 var(--action-width);
+}
+
+@container addon-sidebar-controls (width > 280px) {
+    .filters[data-adaptive-widths] .trigger:not(:first-child, :last-child) {
+        min-width: max-content;
+    }
+
+    .filters[data-adaptive-widths] .trigger:not(:first-child, :last-child):has(.pill[data-filtered]) {
+        flex: 0 1 max-content;
+
+        min-width: calc((100% - 2 * var(--action-width)) / 3);
+    }
+}
+
+.pill {
+    box-sizing: border-box;
+    display: flex;
+
+    gap: 4px;
+
+    align-items: center;
+    justify-content: center;
+
+    width: 100%;
+    min-height: 32px;
+
+    padding: 0 6px;
+
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+
+    color: var(--text-secondary);
+
+    cursor: pointer;
+
+    background: transparent;
+    border: 0;
+
+    &:enabled:hover,
+    &[aria-expanded='true'],
+    &[data-filtered] {
+        color: var(--text-primary);
+
+        background: var(--active);
+    }
+
+    &:focus-visible {
+        outline: 2px solid var(--text-secondary);
+        outline-offset: -2px;
+    }
+
+    &:disabled {
+        color: var(--text-muted);
+
+        cursor: default;
+    }
+
+    svg {
+        flex-shrink: 0;
+
+        width: 16px;
+        height: 16px;
+    }
+}
+
+.trigger + .trigger .pill {
+    border-inline-start: 1px solid var(--border);
+}
+
+.pillLabel {
+    min-width: 0;
+
+    overflow: hidden;
+    text-overflow: ellipsis;
+
+    white-space: nowrap;
+}
+
+.selectionCount {
+    flex-shrink: 0;
+
+    white-space: nowrap;
+}
+
+@container addon-sidebar-controls (width <= 280px) {
+    .pillLabel {
+        display: none;
+    }
+}
+
 .menu {
-    width: 260px;
+    width: 270px;
     max-width: calc(100vw - 30px);
+    max-height: min(320px, calc(100vh - 16px));
+
+    overflow-y: auto;
+}
+
+.itemButton {
+    width: 100%;
+
+    padding: 0;
+
+    overflow: hidden;
+    text-overflow: ellipsis;
+
+    font: inherit;
+
+    color: inherit;
+
+    text-align: start;
+    white-space: nowrap;
+
+    cursor: inherit;
+
+    background: none;
+    border: 0;
+
+    &:focus-visible {
+        outline: 1px solid var(--text-secondary);
+        outline-offset: -1px;
+    }
 }

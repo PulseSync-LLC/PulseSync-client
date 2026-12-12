@@ -383,7 +383,7 @@ export default function HomePage() {
     )
 
     const installObsWidget = useCallback(() => {
-        if (widgetInstalled || isObsInstalling) return
+        if (widgetInstalled !== false || isObsInstalling) return
 
         let unsubscribeProgress = () => {}
         let unsubscribeSuccess = () => {}
@@ -446,6 +446,16 @@ export default function HomePage() {
 
         desktopApi.system.openObsWidgetDirectory()
     }, [widgetInstalled])
+
+    const openObsWidgetPreview = useCallback(async () => {
+        try {
+            if (await desktopApi.widgets.openObsPreview()) return
+        } catch (error) {
+            console.error('Failed to open OBS widget preview:', error)
+        }
+
+        toast.custom('error', t('common.errorTitle'), t('obsWidget.openPreviewError'))
+    }, [t])
 
     const handleWhatsNewClick = useCallback(
         (componentId: string) => {
@@ -511,6 +521,7 @@ export default function HomePage() {
                             isObsInstalling={isObsInstalling}
                             onInstallObsWidget={installObsWidget}
                             onOpenObsWidgetFolder={openObsWidgetFolder}
+                            onOpenObsWidgetPreview={openObsWidgetPreview}
                         />
                     </div>
                 </div>

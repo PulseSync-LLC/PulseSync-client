@@ -22,7 +22,8 @@ type Props = {
 }
 
 export default function ModUpdateBanner({ app, isModUpdateAvailable, modInstallError, modInfo, onStartUpdate, t }: Props) {
-    if (!isModUpdateAvailable) return null
+    const integrityBlocked = app.mod.integrityBlocked === true
+    if (!isModUpdateAvailable && !integrityBlocked) return null
 
     return (
         <div className={pageStyles.alert_patch}>
@@ -31,21 +32,33 @@ export default function ModUpdateBanner({ app, isModUpdateAvailable, modInstallE
                     <div className={pageStyles.patch_main_row}>
                         <div className={pageStyles.alert_info}>
                             <div className={pageStyles.alert_title}>
-                                {app.mod.installed && app.mod.version ? t('layout.modUpdateTitle') : t('layout.modInstallTitle')}
+                                {integrityBlocked
+                                    ? t('layout.modIntegrityTitle')
+                                    : app.mod.installed && app.mod.version
+                                      ? t('layout.modUpdateTitle')
+                                      : t('layout.modInstallTitle')}
                             </div>
-                            <div className={pageStyles.alert_warn}>{t('layout.modInstallDescription')}</div>
-                            <div className={pageStyles.alert_version_update}>
-                                <div className={pageStyles.version_old}>
-                                    {app.mod.version && app.mod.installed ? app.mod.version : t('layout.modNotInstalled')}
+                            <div className={pageStyles.alert_warn}>
+                                {t(integrityBlocked ? 'layout.modIntegrityDescription' : 'layout.modInstallDescription')}
+                            </div>
+                            {!integrityBlocked && (
+                                <div className={pageStyles.alert_version_update}>
+                                    <div className={pageStyles.version_old}>
+                                        {app.mod.version && app.mod.installed ? app.mod.version : t('layout.modNotInstalled')}
+                                    </div>
+                                    <MdKeyboardArrowRight size={14} />
+                                    <div className={pageStyles.version_new}>{modInfo[0]?.modVersion}</div>
                                 </div>
-                                <MdKeyboardArrowRight size={14} />
-                                <div className={pageStyles.version_new}>{modInfo[0]?.modVersion}</div>
-                            </div>
+                            )}
                         </div>
                         <div className={pageStyles.button_container}>
                             <button className={pageStyles.patch_button} onClick={onStartUpdate}>
                                 <MdUpdate size={20} />
-                                {app.mod.installed && app.mod.version ? t('layout.updateAction') : t('layout.installAction')}
+                                {integrityBlocked
+                                    ? t('layout.reinstallModAction')
+                                    : app.mod.installed && app.mod.version
+                                      ? t('layout.updateAction')
+                                      : t('layout.installAction')}
                             </button>
                         </div>
                     </div>

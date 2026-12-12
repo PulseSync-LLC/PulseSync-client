@@ -1,4 +1,37 @@
 .menu {
-    width: 270px;
+    width: 330px;
     max-width: calc(100vw - 30px);
+
+    padding-block-end: 0;
+
+    > :last-child {
+        border-end-start-radius: calc(var(--ps-radius-md, 10px) - 1px);
+        border-end-end-radius: calc(var(--ps-radius-md, 10px) - 1px);
+    }
+}
+
+.folderAction {
+    display: flex;
+
+    gap: 8px;
+
+    align-items: center;
+
+    svg {
+        flex: 0 0 14px;
+
+        width: 14px;
+        height: 14px;
+
+        margin-inline-start: auto;
+
+        color: var(--text-secondary);
+    }
+}
+
+.folderActionText {
+    min-width: 0;
+
+    overflow-wrap: anywhere;
+    white-space: normal;
 }

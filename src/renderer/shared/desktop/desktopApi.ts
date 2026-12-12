@@ -9,11 +9,21 @@ function requireDesktopApi(): PulseSyncDesktopApi {
 }
 
 export const desktopApi = {
+    get background() {
+        return requireDesktopApi().background
+    },
     get apiVersion() {
         return requireDesktopApi().apiVersion
     },
     getRuntimeInfo() {
         return requireDesktopApi().getRuntimeInfo()
+    },
+    listening: {
+        supported: () => typeof requireDesktopApi().listening?.get === 'function',
+        get: () => requireDesktopApi().listening.get(),
+        run: (operation: Parameters<PulseSyncDesktopApi['listening']['run']>[0]) => requireDesktopApi().listening.run(operation),
+        stop: () => requireDesktopApi().listening.stop(),
+        onChange: (listener: Parameters<PulseSyncDesktopApi['listening']['onChange']>[0]) => requireDesktopApi().listening.onChange(listener),
     },
     lifecycle: {
         ready: () => requireDesktopApi().lifecycle.ready(),
@@ -114,6 +124,9 @@ export const desktopApi = {
         selectLinuxAsarPath: (defaultPath?: string) => requireDesktopApi().music.selectLinuxAsarPath(defaultPath),
         refreshModInfo: () => requireDesktopApi().music.refreshModInfo(),
         requestTrackInfo: () => requireDesktopApi().music.requestTrackInfo(),
+        get onPlaybackStatus() {
+            return requireDesktopApi().music.onPlaybackStatus
+        },
         deleteYandexMusicApp: () => requireDesktopApi().music.deleteYandexMusicApp(),
         onClientReady: (listener: () => void) => requireDesktopApi().music.onClientReady(listener),
         onYandexMusicUpdateRequired: (listener: () => void) => requireDesktopApi().music.onYandexMusicUpdateRequired(listener),
@@ -123,6 +136,10 @@ export const desktopApi = {
         onTrackPlayedEnough: (listener: (payload: unknown) => void) => requireDesktopApi().music.onTrackPlayedEnough(listener),
     },
     mods: {
+        getInstalledState: async () => {
+            const api = requireDesktopApi()
+            return api.mods.getInstalledState ? api.mods.getInstalledState() : (await api.settings.getSnapshot()).mod
+        },
         getReleases: () => requireDesktopApi().mods.getReleases(),
         getSources: () => requireDesktopApi().mods.getSources(),
         selectSource: (selection: Parameters<PulseSyncDesktopApi['mods']['selectSource']>[0]) => requireDesktopApi().mods.selectSource(selection),
@@ -195,6 +212,7 @@ export const desktopApi = {
         downloadObs: () => requireDesktopApi().widgets.downloadObs(),
         removeObs: () => requireDesktopApi().widgets.removeObs(),
         getObsPath: () => requireDesktopApi().widgets.getObsPath(),
+        openObsPreview: () => requireDesktopApi().widgets.openObsPreview(),
         onDownloadProgress: (listener: (payload: unknown) => void) => requireDesktopApi().widgets.onDownloadProgress(listener),
         onDownloadSuccess: (listener: () => void) => requireDesktopApi().widgets.onDownloadSuccess(listener),
         onDownloadFailure: (listener: (payload: unknown) => void) => requireDesktopApi().widgets.onDownloadFailure(listener),
