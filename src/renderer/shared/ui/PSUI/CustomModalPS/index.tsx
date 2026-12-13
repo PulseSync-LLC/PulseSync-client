@@ -1,10 +1,12 @@
-import React, { useCallback, useEffect, useMemo, useRef } from 'react'
+import React, { useCallback, useEffectEvent, useId, useLayoutEffect, useRef } from 'react'
 import ReactDOM from 'react-dom'
 
 import cn from 'clsx'
 import { AnimatePresence, motion } from 'framer-motion'
 
 import ButtonV2 from '@shared/ui/buttonV2'
+
+import { activateDialog } from './dialogFocus'
 
 import * as styles from '@shared/ui/PSUI/CustomModalPS/CustomModalPS.module.scss'
 
@@ -15,6 +17,7 @@ export interface ModalButton {
     onClick: () => void
     variant?: 'primary' | 'secondary' | 'danger'
     disabled?: boolean
+    initialFocus?: boolean
     className?: string
 }
 
@@ -25,6 +28,8 @@ export interface CustomModalPSProps {
     inline?: boolean
     allowNoChoice?: boolean
     onClose: () => void
+    labelledBy?: string
+    describedBy?: string
     title?: ReactNode
     text?: ReactNode
     subText?: ReactNode
@@ -67,6 +72,8 @@ const CustomModalPS: React.FC<CustomModalPSProps> = ({
     isOpen,
     inline = false,
     onClose,
+    labelledBy,
+    describedBy,
     title,
     text,
     subText,
@@ -80,11 +87,12 @@ const CustomModalPS: React.FC<CustomModalPSProps> = ({
 
     const isVertical = buttons.length > 2
 
-    const titleId = useMemo(() => `modal-title-${Math.random().toString(36).slice(2)}`, [])
-    const descId = useMemo(() => `modal-desc-${Math.random().toString(36).slice(2)}`, [])
-    const lastOpenTimeRef = useRef<number>(0)
-
-    const firstBtnRef = useRef<HTMLButtonElement | null>(null)
+    const titleId = useId()
+    const descId = useId()
+    const lastOpenTimeRef = useRef(0)
+    const dialogRef = useRef<HTMLDivElement>(null)
+    const initialButton =
+        buttons.find(button => button.initialFocus && !button.disabled) ?? buttons.find(button => !button.disabled && button.variant !== 'danger')
 
     const protectedOnClose = useCallback(() => {
         if (allowNoChoice && Date.now() - lastOpenTimeRef.current > 500) {
@@ -92,25 +100,11 @@ const CustomModalPS: React.FC<CustomModalPSProps> = ({
         }
     }, [allowNoChoice, onClose])
 
-    useEffect(() => {
-        if (!isOpen) return
-
-        const onKeyDown = (e: KeyboardEvent) => {
-            if (e.key === 'Escape') {
-                protectedOnClose()
-            }
-        }
-
-        document.addEventListener('keydown', onKeyDown)
-
-        return () => {
-            document.removeEventListener('keydown', onKeyDown)
-        }
-    }, [isOpen, protectedOnClose])
-
-    useEffect(() => {
-        if (!isOpen) return
+    const closeOnEscape = useEffectEvent(protectedOnClose)
+    useLayoutEffect(() => {
+        if (!isOpen || !dialogRef.current) return
         lastOpenTimeRef.current = Date.now()
+        return activateDialog(dialogRef.current, closeOnEscape)
     }, [isOpen])
 
     const renderButtons = () => {
@@ -126,15 +120,13 @@ const CustomModalPS: React.FC<CustomModalPSProps> = ({
                 {buttons.map(({ text: btnText, onClick, variant = 'primary', disabled, className }, index) => {
                     const variantClass = styles[`btn_${variant}` as keyof typeof styles] ?? styles.btn_primary
 
-                    const refProp = index === 0 ? { ref: firstBtnRef } : {}
-
                     return (
                         <ButtonV2
                             key={`${btnText}-${index}`}
                             onClick={onClick}
                             disabled={disabled}
                             className={cn(styles.btnBase, variantClass, className)}
-                            {...refProp}
+                            data-initial-focus={buttons[index] === initialButton ? true : undefined}
                         >
                             {btnText}
                         </ButtonV2>
@@ -155,7 +147,6 @@ const CustomModalPS: React.FC<CustomModalPSProps> = ({
                     animate="visible"
                     exit="exit"
                     onClick={protectedOnClose}
-                    aria-hidden="true"
                 >
                     <motion.div
                         key="modal"
@@ -165,10 +156,12 @@ const CustomModalPS: React.FC<CustomModalPSProps> = ({
                         animate="visible"
                         exit="exit"
                         onClick={event => event.stopPropagation()}
+                        ref={dialogRef}
+                        tabIndex={-1}
                         role="dialog"
                         aria-modal="true"
-                        aria-labelledby={title ? titleId : undefined}
-                        aria-describedby={text || subText ? descId : undefined}
+                        aria-labelledby={title ? titleId : labelledBy}
+                        aria-describedby={text || subText ? descId : describedBy}
                     >
                         {title && (
                             <div id={titleId} className={styles.title}>

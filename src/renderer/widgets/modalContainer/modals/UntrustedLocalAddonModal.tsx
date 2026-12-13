@@ -9,6 +9,9 @@ import * as styles from '@widgets/modalContainer/modals/UntrustedLocalAddonModal
 
 const UntrustedLocalAddonModal: React.FC = () => {
     const { t } = useTranslation()
+    const titleId = React.useId()
+    const descriptionId = React.useId()
+    const captionId = React.useId()
     const { Modals, closeModal, isModalOpen, getModalState } = useModalContext()
     const { addonName, onConfirm } = getModalState(Modals.UNTRUSTED_LOCAL_ADDON_MODAL)
 
@@ -25,6 +28,8 @@ const UntrustedLocalAddonModal: React.FC = () => {
         <CustomModalPS
             className={styles.modal}
             allowNoChoice={false}
+            labelledBy={titleId}
+            describedBy={[descriptionId, captionId].join(' ')}
             isOpen={isModalOpen(Modals.UNTRUSTED_LOCAL_ADDON_MODAL)}
             onClose={handleClose}
             buttons={[
@@ -36,15 +41,22 @@ const UntrustedLocalAddonModal: React.FC = () => {
                 {
                     text: t('common.cancel'),
                     onClick: handleClose,
+                    initialFocus: true,
                     variant: 'primary',
                 },
             ]}
         >
             <div className={styles.body}>
                 <span className={styles.eyebrow}>{t('common.attentionTitle')}</span>
-                <h2 className={styles.title}>{t('extensions.untrustedLocal.title')}</h2>
-                <p className={styles.description}>{t('extensions.untrustedLocal.description', { name: addonName || t('store.unknownAddon') })}</p>
-                <p className={styles.caption}>{t('extensions.untrustedLocal.caption')}</p>
+                <h2 id={titleId} className={styles.title}>
+                    {t('extensions.untrustedLocal.title')}
+                </h2>
+                <p id={descriptionId} className={styles.description}>
+                    {t('extensions.untrustedLocal.description', { name: addonName || t('store.unknownAddon') })}
+                </p>
+                <p id={captionId} className={styles.caption}>
+                    {t('extensions.untrustedLocal.caption')}
+                </p>
             </div>
         </CustomModalPS>
     )
