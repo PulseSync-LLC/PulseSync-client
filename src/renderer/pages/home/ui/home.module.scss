@@ -950,6 +950,13 @@
     }
 }
 
+.newsHeader .newsStateButton {
+    flex-shrink: 0;
+
+    padding: 6px 12px;
+    margin-top: 0;
+}
+
 .newsSkeletonState {
     z-index: 1;
 

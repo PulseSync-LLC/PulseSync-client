@@ -7,12 +7,9 @@ const GET_VISIBLE_NEWS = gql`
             slug
             title
             description
-            content
             image
             date
-            isVisible
             author
-            readTime
         }
     }
 `

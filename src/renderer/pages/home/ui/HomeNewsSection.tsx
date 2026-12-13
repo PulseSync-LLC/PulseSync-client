@@ -37,7 +37,6 @@ type NewsCardProps = {
         image: string
         date: number
         author: string
-        readTime: number
     }
     onOpen: (slug: string) => void
     formatDate: (value: number) => string
@@ -164,11 +163,16 @@ export default function HomeNewsSection() {
         <section className={styles.newsPanel}>
             <div className={styles.newsHeader}>
                 <h2 className={styles.panelTitle}>{t('pages.home.news')}</h2>
+                {error && news.length > 0 && (
+                    <ButtonV2 type="button" className={styles.newsStateButton} onClick={() => void refresh()} title={t('pages.home.newsError')}>
+                        {t('common.refresh')}
+                    </ButtonV2>
+                )}
             </div>
 
             <span className={styles.newsLoadingStatus} ref={loadingStatus} role="status" />
 
-            <div className={styles.newsBody} aria-busy={showSkeleton}>
+            <div className={styles.newsBody} aria-busy={loading}>
                 <NewsSkeleton visible={showSkeleton} />
                 {!showSkeleton && !news.length && renderState()}
                 {news.length > 0 && (
