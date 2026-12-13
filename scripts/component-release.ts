@@ -162,8 +162,12 @@ async function validateRelease(): Promise<void> {
         if (manifests.length !== expected.length) throw new Error(`${root}: unexpected platform manifest count`)
         for (const [name, dist] of expected) {
             const manifest = JSON.parse(fs.readFileSync(uniqueFile(manifests, name), 'utf8'))
-            if (String(manifest.metadataVersion) !== requiredEnv('METADATA_VERSION') || manifest.channel !== channel) {
-                throw new Error(`${name}: incorrect metadataVersion or channel`)
+            if (
+                String(manifest.metadataVersion) !== requiredEnv('METADATA_VERSION') ||
+                manifest.channel !== channel ||
+                manifest.sourceSha !== requiredEnv('SOURCE_SHA')
+            ) {
+                throw new Error(`${name}: incorrect metadataVersion, source SHA or channel`)
             }
             const target = manifest.targets?.[dist]
             const selected = component === 'bootstrapper' ? target?.bootstrapper : target?.components?.[component]
@@ -182,7 +186,7 @@ async function validateRelease(): Promise<void> {
                 )
                 if (!response.ok) throw new Error(`Cannot verify current S3 baseline (${response.status}): ${name}`)
                 const current = await response.json()
-                if (JSON.stringify(current) !== JSON.stringify(baseline))
+                if (JSON.stringify(current) !== JSON.stringify(baseline) && JSON.stringify(current) !== JSON.stringify(manifest))
                     throw new Error(`S3 baseline changed during build: ${name}; rebuild before publishing`)
             }
             versions.add(selected.version)
@@ -195,7 +199,7 @@ async function validateRelease(): Promise<void> {
     }
     if (versions.size !== 1) throw new Error(`Component versions differ: ${[...versions].join(', ')}`)
     fs.mkdirSync('component-s3-publish')
-    for (const file of filesIn('component-s3-assets').filter(file => !path.basename(file).startsWith('baseline-'))) {
+    for (const file of filesIn('component-s3-assets')) {
         const destination = path.join('component-s3-publish', path.basename(file))
         if (fs.existsSync(destination) && !fs.readFileSync(destination).equals(fs.readFileSync(file)))
             throw new Error(`S3 asset collision: ${destination}`)

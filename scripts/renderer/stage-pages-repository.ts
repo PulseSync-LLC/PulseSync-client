@@ -1,19 +1,13 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
+import { rendererEntries, rendererForOrigin, type RendererManifest } from './manifest.js'
+
 const DEFAULT_PAGES_BASE_URL = 'https://static.pulsesync.dev/app'
 const PAGES_CUSTOM_DOMAIN = 'static.pulsesync.dev'
 const RENDERER_CHANNELS = ['dev', 'beta'] as const
 
 type RendererChannel = (typeof RENDERER_CHANNELS)[number]
-
-type RendererManifest = {
-    artifactSha256: string
-    buildNumber: string
-    localizationUrl?: string
-    requiresDesktopApi: string
-    url: string
-}
 
 function argValue(flag: string): string | null {
     const index = process.argv.indexOf(flag)
@@ -65,7 +59,7 @@ function parseRendererChannel(): RendererChannel {
 function mirrorAppEntries(sourceApp: string, targetApp: string): void {
     fs.mkdirSync(targetApp, { recursive: true })
     for (const entry of fs.readdirSync(targetApp, { withFileTypes: true })) {
-        if (entry.name === 'versions' && entry.isDirectory()) continue
+        if (['versions', 'assets'].includes(entry.name) && entry.isDirectory()) continue
         fs.rmSync(path.join(targetApp, entry.name), { force: true, recursive: true })
     }
     for (const entry of fs.readdirSync(sourceApp, { withFileTypes: true })) {
@@ -75,8 +69,15 @@ function mirrorAppEntries(sourceApp: string, targetApp: string): void {
             fs.mkdirSync(targetEntry, { recursive: true })
             for (const versionEntry of fs.readdirSync(sourceEntry, { withFileTypes: true })) {
                 const targetVersion = path.join(targetEntry, versionEntry.name)
-                fs.rmSync(targetVersion, { force: true, recursive: true })
-                fs.cpSync(path.join(sourceEntry, versionEntry.name), targetVersion, { recursive: true, force: true })
+                const sourceVersion = path.join(sourceEntry, versionEntry.name)
+                if (fs.existsSync(targetVersion)) {
+                    for (const relative of fs.readdirSync(sourceVersion, { recursive: true, encoding: 'utf8' })) {
+                        const file = path.join(sourceVersion, relative)
+                        if (fs.statSync(file).isFile() && !fs.readFileSync(file).equals(fs.readFileSync(path.join(targetVersion, relative)))) {
+                            throw new Error(`Pages renderer version is immutable: ${file}`)
+                        }
+                    }
+                } else fs.cpSync(sourceVersion, targetVersion, { recursive: true, force: false, errorOnExist: true })
             }
             continue
         }
@@ -85,7 +86,7 @@ function mirrorAppEntries(sourceApp: string, targetApp: string): void {
     }
 }
 
-function pruneRendererVersions(targetApp: string, currentBuildNumber: string, retainVersions: number): string[] {
+function pruneRendererVersions(targetApp: string, pinned: string[], retainVersions: number): string[] {
     const versionsRoot = path.join(targetApp, 'versions')
     requireDirectory(versionsRoot, 'Pages renderer versions')
     const versions = fs
@@ -96,7 +97,7 @@ function pruneRendererVersions(targetApp: string, currentBuildNumber: string, re
     if (invalidVersion) throw new Error(`Unexpected renderer version directory: ${invalidVersion}`)
 
     versions.sort((left, right) => (BigInt(left) > BigInt(right) ? -1 : BigInt(left) < BigInt(right) ? 1 : 0))
-    const retained = new Set<string>([currentBuildNumber])
+    const retained = new Set<string>(pinned)
     for (const version of versions) {
         if (retained.size >= retainVersions) break
         retained.add(version)
@@ -133,7 +134,8 @@ function main(): void {
     requireDirectory(path.join(targetRoot, '.git'), 'Pages renderer Git repository')
 
     const manifestPath = path.join(sourceApp, 'desktop', 'manifest.json')
-    const manifest = readManifest(manifestPath)
+    const catalog = readManifest(manifestPath)
+    const manifest = rendererEntries(catalog)[0]
     const pagesRendererUrl = `${pagesBaseUrl}/versions/${manifest.buildNumber}/index.html`
     const pagesRendererPath = new URL(pagesRendererUrl).pathname
     const sourceRendererUrl = new URL(manifest.url)
@@ -147,20 +149,16 @@ function main(): void {
     }
 
     mirrorAppEntries(sourceApp, targetApp)
+    const pinned = rendererEntries(catalog).map(entry => entry.buildNumber)
+    for (const build of pinned) {
+        if (!fs.statSync(path.join(targetApp, 'versions', build, 'index.html')).isFile()) throw new Error(`Pages renderer ${build} is missing`)
+    }
     fs.writeFileSync(
         path.join(targetApp, 'desktop', 'manifest.json'),
-        `${JSON.stringify(
-            {
-                ...manifest,
-                url: pagesRendererUrl,
-                ...(manifest.localizationUrl ? { localizationUrl: `${pagesBaseUrl}/versions/${manifest.buildNumber}/locales` } : {}),
-            },
-            null,
-            4,
-        )}\n`,
+        `${JSON.stringify(rendererForOrigin(catalog, pagesBaseUrl), null, 4)}\n`,
         'utf8',
     )
-    const removedVersions = pruneRendererVersions(targetApp, manifest.buildNumber, retainVersions)
+    const removedVersions = pruneRendererVersions(targetApp, pinned, retainVersions)
     fs.writeFileSync(path.join(targetRoot, '.nojekyll'), '')
     fs.writeFileSync(path.join(targetRoot, 'CNAME'), `${PAGES_CUSTOM_DOMAIN}\n`, 'utf8')
 

@@ -148,6 +148,26 @@ async function resolveNextDevVersion({ baseVersion, branch, prefix, channel, rep
             }
             if (tags.length < 100) break
         }
+        // Drafts can already own a version before the corresponding tag exists.
+        // Activation retries use the sealed operation and never call this allocator.
+        for (let page = 1; ; page += 1) {
+            const response = await fetchWithRetry(
+                `https://api.github.com/repos/${repository}/releases?per_page=100&page=${page}`,
+                { headers: { Accept: 'application/vnd.github+json', ...(token ? { Authorization: `Bearer ${token}` } : {}) } },
+                { label: 'Reserved GitHub release versions' },
+            )
+            if (!response.ok) throw new Error(`Cannot resolve GitHub releases (${response.status})`)
+            const releases = (await response.json()) as Array<{ tag_name: string }>
+            if (!Array.isArray(releases)) throw new Error('GitHub releases response is invalid')
+            for (const release of releases) {
+                const sequence = extractPrereleaseSequence(release.tag_name.replace(/^v/u, ''), baseVersion, channel)
+                if (sequence !== null) {
+                    foundPublishedSequence = true
+                    maxSequence = Math.max(maxSequence, sequence)
+                }
+            }
+            if (releases.length < 100) break
+        }
     }
 
     if (!foundPublishedSequence && baseVersion === '3.0.0' && branch === 'dev' && channel === 'dev') {

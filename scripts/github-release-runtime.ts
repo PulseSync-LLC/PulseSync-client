@@ -324,6 +324,7 @@ async function findPreviousGitHubManifest(
 
 function copyManifestTopLevel(source: DesktopManifest, target: DesktopManifest): void {
     const fields = [
+        'sourceSha',
         'schemaVersion',
         'metadataVersion',
         'channel',

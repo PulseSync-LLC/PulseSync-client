@@ -1,0 +1,252 @@
+name: Prepare and activate a client release
+
+on:
+  workflow_call:
+    inputs:
+      source:
+        required: true
+        type: string
+      channel:
+        required: true
+        type: string
+      renderer_channel:
+        type: string
+        default: ''
+      renderer_build:
+        type: string
+        default: ''
+      upload_to_glitchtip:
+        type: boolean
+        default: true
+      build_os:
+        type: string
+        default: ''
+      build_version:
+        type: string
+        default: ''
+      component:
+        type: string
+        default: ''
+      matrix:
+        type: string
+        default: ''
+      tag:
+        type: string
+        default: ''
+      release_mode:
+        type: string
+        default: new
+      automatic:
+        type: boolean
+        default: false
+
+env:
+  SOURCE_SHA: ${{ inputs.source }}
+  CHANNEL: ${{ inputs.channel }}
+  RENDERER_CHANNEL: ${{ inputs.renderer_channel }}
+  BUILD_NUMBER: ${{ inputs.renderer_build || github.run_id }}
+  COMPONENT: ${{ inputs.component }}
+  TAG: ${{ inputs.tag }}
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    environment: BUILD_PRODUCTION
+    outputs:
+      digest: ${{ steps.seal.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.source }}
+          fetch-depth: 0
+
+      - name: Set up Node.js for Corepack
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          check-latest: true
+
+      - name: Prepare Yarn with retries
+        shell: bash
+        run: bash .github/scripts/prepare-corepack.sh
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          check-latest: true
+          cache: yarn
+          cache-dependency-path: '**/yarn.lock'
+
+      - name: Create .env
+        shell: bash
+        env:
+          ENV_FILE: ${{ secrets.ENV_FILE }}
+        run: |
+          if [ -n "$ENV_FILE" ]; then
+            printf '%s' "$ENV_FILE" > .env
+          fi
+
+      - name: Install deps
+        run: yarn install --immutable
+
+      - name: Check renderer
+        if: inputs.renderer_channel != ''
+        run: |
+          node scripts/verify-desktop-api-version.mjs
+          yarn typecheck
+          yarn lint
+
+      - name: Check Sentry CLI
+        if: inputs.renderer_channel != '' && inputs.upload_to_glitchtip
+        run: yarn exec sentry-cli --version
+
+      - name: Build remote renderer without switching either source
+        if: inputs.renderer_channel != ''
+        run: node --import tsx/esm scripts/renderer/remote-renderer.ts stage --channel "$RENDERER_CHANNEL" --out-dir prepared/renderer
+        env:
+          PULSESYNC_REMOTE_RENDERER_BUILD_NUMBER: ${{ env.BUILD_NUMBER }}
+          GLITCHTIP_SOURCEMAPS: ${{ inputs.upload_to_glitchtip && '1' || '0' }}
+          GLITCHTIP_SOURCEMAPS_UPLOAD: ${{ inputs.upload_to_glitchtip && '1' || '0' }}
+          SENTRY_URL: https://issues.pulsesync.dev
+          SENTRY_AUTH_TOKEN: ${{ secrets.GLITCHTIP_AUTH_TOKEN }}
+          SENTRY_ORG: ${{ vars.GLITCHTIP_ORG }}
+          SENTRY_PROJECT: ${{ vars.GLITCHTIP_PROJECT }}
+
+      - name: Download full Desktop builds
+        if: inputs.build_os != '' && inputs.component == ''
+        uses: actions/download-artifact@v8
+        with:
+          pattern: release-*
+          path: prepared/s3
+          merge-multiple: true
+
+      - name: Prepare GitHub Desktop assets
+        if: inputs.tag != '' && inputs.component == ''
+        run: yarn tsx scripts/github-release-runtime.ts prepare --source prepared/s3 --target prepared/github --repository "$GITHUB_REPOSITORY" --tag "$TAG"
+
+      - name: Download component GitHub assets
+        if: inputs.component != ''
+        uses: actions/download-artifact@v8
+        with:
+          pattern: component-release-*
+          path: component-release-assets
+          merge-multiple: true
+
+      - name: Download component S3 assets
+        if: inputs.component != ''
+        uses: actions/download-artifact@v8
+        with:
+          pattern: component-s3-*
+          path: component-s3-assets
+          merge-multiple: true
+
+      - name: Validate staged component and source SHA
+        id: component
+        if: inputs.component != ''
+        env:
+          BUILD_MATRIX: ${{ inputs.matrix }}
+          BUILD_VERSION: ${{ inputs.build_version }}
+          METADATA_VERSION: ${{ github.run_id }}
+        run: yarn tsx scripts/component-release.ts validate
+
+      - name: Capture current GitHub manifests and rebase the bootstrapper
+        if: inputs.release_mode == 'reuse-latest'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern 'desktop-update-*.json' --dir current-release-manifests
+          yarn tsx scripts/component-release.ts rebase
+
+      - name: Gather prepared component
+        if: inputs.component != ''
+        run: |
+          mkdir -p prepared
+          mv component-s3-publish prepared/s3
+          mv component-release-assets prepared/github
+
+      - name: Check compatibility, capture baselines and seal all artifact hashes
+        id: seal
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_OS: ${{ inputs.build_os }}
+          BUILD_VERSION: ${{ inputs.build_version }}
+          COMPONENT_VERSION: ${{ steps.component.outputs.version }}
+          RELEASE_MODE: ${{ inputs.release_mode }}
+        run: yarn tsx scripts/release-operation.ts prepare
+
+      - name: Save immutable operation for activation and retries
+        uses: actions/upload-artifact@v7
+        with:
+          name: prepared-client-${{ github.run_id }}
+          path: prepared/
+          if-no-files-found: error
+          compression-level: 0
+          include-hidden-files: true
+
+  activate:
+    needs: prepare
+    environment: BUILD_PRODUCTION
+    runs-on: ubuntu-latest
+    # Both channels share one Pages repository. Never cancel a writer halfway through.
+    concurrency:
+      group: client-release-activation
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.source }}
+
+      - name: Set up Node.js for Corepack
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          check-latest: true
+
+      - name: Prepare Yarn with retries
+        shell: bash
+        run: bash .github/scripts/prepare-corepack.sh
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          check-latest: true
+          cache: yarn
+          cache-dependency-path: '**/yarn.lock'
+
+      - name: Create .env
+        shell: bash
+        env:
+          ENV_FILE: ${{ secrets.ENV_FILE }}
+        run: |
+          if [ -n "$ENV_FILE" ]; then
+            printf '%s' "$ENV_FILE" > .env
+          fi
+
+      - name: Install deps
+        run: yarn install --immutable
+
+      - name: Restore the sealed operation
+        uses: actions/download-artifact@v8
+        with:
+          name: prepared-client-${{ github.run_id }}
+          path: prepared
+
+      - name: Checkout renderer Pages repository
+        if: inputs.renderer_channel != ''
+        uses: actions/checkout@v7
+        with:
+          repository: PulseSync-LLC/PulseSync-renderer
+          token: ${{ secrets.RENDERER_REPO_TOKEN }}
+          ref: gh-pages
+          path: out/github-pages-repository
+
+      - name: Recheck all baselines, stage immutable files and activate compatible releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OPERATION_DIGEST: ${{ needs.prepare.outputs.digest }}
+          AUTOMATIC: ${{ inputs.automatic }}
+        run: yarn tsx scripts/release-operation.ts activate
+
+      - name: Report retry instructions
+        if: failure()
+        run: echo "Re-run failed jobs to resume this exact operation. Conflicting source, asset, release or manifest changes require investigation." >> "$GITHUB_STEP_SUMMARY"

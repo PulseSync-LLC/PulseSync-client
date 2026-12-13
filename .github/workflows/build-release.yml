@@ -6,6 +6,7 @@ on:
       - '*'
 
 permissions:
+  actions: read
   contents: write
 
 concurrency:
@@ -15,11 +16,16 @@ concurrency:
 jobs:
   tag:
     runs-on: ubuntu-latest
+    environment: BUILD_PRODUCTION
     outputs:
+      bootstrapper_proofs: ${{ steps.verify.outputs.bootstrapper_proofs }}
       channel: ${{ steps.tag.outputs.channel }}
       version: ${{ steps.tag.outputs.version }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
       - name: Set up Node.js for Corepack
         uses: actions/setup-node@v7
         with:
@@ -41,11 +47,21 @@ jobs:
           RELEASE_TAG: ${{ github.ref_name }}
         run: yarn tsx scripts/release-tag.ts "$RELEASE_TAG"
 
+      - name: Compare host and bootstrapper with released channel inputs
+        id: verify
+        env:
+          ENV_FILE: ${{ secrets.ENV_FILE }}
+          CHANNEL: ${{ steps.tag.outputs.channel }}
+        run: |
+          printf '%s' "$ENV_FILE" > .env
+          yarn tsx scripts/release-routing.mjs verify
+
   tests:
     name: Test Desktop
     uses: ./.github/workflows/desktop-tests.yml
     with:
       use_blacksmith: true
+      checkout_ref: ${{ github.sha }}
 
   build:
     needs: [tag, tests]
@@ -57,6 +73,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
 
       - name: Set up Node.js for Corepack
         uses: actions/setup-node@v7
@@ -105,6 +123,7 @@ jobs:
           PULSESYNC_WINDOWS_PFX_BASE64: ${{ secrets.PULSESYNC_WINDOWS_PFX_BASE64 }}
           PULSESYNC_WINDOWS_PFX_PASSWORD: ${{ secrets.PULSESYNC_WINDOWS_PFX_PASSWORD }}
           BUILD_VERSION: ${{ needs.tag.outputs.version }}
+          PULSESYNC_VERIFIED_BOOTSTRAPPERS: ${{ needs.tag.outputs.bootstrapper_proofs }}
           DESKTOP_METADATA_VERSION: ${{ github.run_id }}
           PUBLISH_BRANCH_FROM_TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
           PULSESYNC_DEFER_S3_PUBLISH: "1"
@@ -137,190 +156,19 @@ jobs:
           path: release/**/*
           if-no-files-found: error
 
-  publish_renderer:
-    name: Publish Release Renderer
-    needs: [tag, prepare_release]
-    uses: ./.github/workflows/publish-renderer.yml
-    with:
-      channel: ${{ needs.tag.outputs.channel }}
-      checkout_ref: ${{ github.sha }}
-    secrets: inherit
-
-  prepare_release:
-    name: Prepare Complete Release
-    needs: [tag, build]
-    if: ${{ startsWith(github.ref, 'refs/tags/') }}
-    runs-on: blacksmith-2vcpu-ubuntu-2204
-    environment: BUILD_PRODUCTION
-
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Set up Node.js for Corepack
-        uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          check-latest: true
-
-      - name: Prepare Yarn with retries
-        shell: bash
-        run: bash .github/scripts/prepare-corepack.sh
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: yarn
-
-      - name: Create .env
-        shell: bash
-        env:
-          ENV_FILE: ${{ secrets.ENV_FILE }}
-        run: |
-          if [ -n "$ENV_FILE" ]; then
-            printf '%s' "$ENV_FILE" > .env
-          fi
-
-      - name: Install deps
-        run: yarn install --immutable
-
-      - name: Download build artifacts
-        uses: actions/download-artifact@v8
-        with:
-          pattern: release-*
-          path: github-release-artifacts
-          merge-multiple: true
-
-      - name: Validate complete staged release
-        env:
-          EXPECTED_VERSION: ${{ needs.tag.outputs.version }}
-          EXPECTED_CHANNEL: ${{ needs.tag.outputs.channel }}
-          EXPECTED_METADATA_VERSION: ${{ github.run_id }}
-        run: |
-          node - <<'NODE'
-          const fs = require('node:fs')
-          const path = require('node:path')
-          const expected = [
-            ['desktop-update-hybrid-darwin-universal.json', 'darwin-universal'],
-            ['desktop-update-linux-x64.json', 'linux-x64'],
-            ['desktop-update-win32-x64.json', 'win32-x64'],
-          ]
-          for (const [name, dist] of expected) {
-            const file = path.join('github-release-artifacts', name)
-            if (!fs.existsSync(file)) throw new Error(`Missing staged manifest: ${name}`)
-            const manifest = JSON.parse(fs.readFileSync(file, 'utf8'))
-            if (String(manifest.metadataVersion) !== process.env.EXPECTED_METADATA_VERSION ||
-                manifest.desktopVersion !== process.env.EXPECTED_VERSION ||
-                manifest.channel !== process.env.EXPECTED_CHANNEL || !manifest.targets?.[dist]) {
-              throw new Error(`Staged manifest does not match this release: ${name}`)
-            }
-          }
-          NODE
-
-      - name: Prepare GitHub Release assets
-        run: >-
-          yarn tsx scripts/github-release-runtime.ts prepare
-          --source github-release-artifacts
-          --target github-release-assets
-          --repository ${{ github.repository }}
-          --tag ${{ github.ref_name }}
-
-      - name: Stage validated S3 release
-        uses: actions/upload-artifact@v7
-        with:
-          name: validated-tagged-release
-          path: github-release-artifacts/**/*
-          if-no-files-found: error
-
-      - name: Stage prepared GitHub assets
-        uses: actions/upload-artifact@v7
-        with:
-          name: prepared-tagged-github-release
-          path: github-release-assets/*
-          if-no-files-found: error
-
   github_release:
-    name: Publish Complete Release
-    needs: [tag, prepare_release, publish_renderer]
-    concurrency:
-      group: desktop-manifest-publish-${{ needs.tag.outputs.channel }}
-      cancel-in-progress: false
-    runs-on: blacksmith-2vcpu-ubuntu-2204
-    environment: BUILD_PRODUCTION
-
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Set up Node.js for Corepack
-        uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          check-latest: true
-
-      - name: Prepare Yarn with retries
-        shell: bash
-        run: bash .github/scripts/prepare-corepack.sh
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: yarn
-
-      - name: Create .env
-        shell: bash
-        env:
-          ENV_FILE: ${{ secrets.ENV_FILE }}
-        run: |
-          if [ -n "$ENV_FILE" ]; then
-            printf '%s' "$ENV_FILE" > .env
-          fi
-
-      - name: Install deps
-        run: yarn install --immutable
-
-      - name: Download validated S3 release
-        uses: actions/download-artifact@v8
-        with:
-          name: validated-tagged-release
-          path: github-release-artifacts
-
-      - name: Download prepared GitHub assets
-        uses: actions/download-artifact@v8
-        with:
-          name: prepared-tagged-github-release
-          path: github-release-assets
-
-      - name: Publish complete S3 release
-        run: >-
-          yarn tsx scripts/s3-upload.ts
-          --branch ${{ needs.tag.outputs.channel }}
-          --dir github-release-artifacts
-          --version ${{ needs.tag.outputs.version }}
-          --legacy-update-bridge
-          --require-baseline
-
-      - name: Prepare GitHub release draft
-        uses: softprops/action-gh-release@v3.0.3
-        with:
-          tag_name: ${{ github.ref_name }}
-          name: ${{ github.ref_name }}
-          prerelease: ${{ needs.tag.outputs.channel == 'dev' }}
-          draft: true
-          make_latest: ${{ needs.tag.outputs.channel == 'beta' && 'true' || 'false' }}
-          generate_release_notes: true
-
-      - name: Upload GitHub release assets with retries
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ github.ref_name }}
-        run: yarn tsx scripts/github-release-upload.ts "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --clobber github-release-assets/*
-
-      - name: Publish GitHub release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ github.ref_name }}
-          MAKE_LATEST: ${{ needs.tag.outputs.channel == 'beta' && 'true' || 'false' }}
-        run: gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest="$MAKE_LATEST"
+    name: Publish Desktop and renderer
+    needs: [tag, build]
+    uses: ./.github/workflows/publish-release.yml
+    with:
+      source: ${{ github.sha }}
+      channel: ${{ needs.tag.outputs.channel }}
+      renderer_channel: ${{ needs.tag.outputs.channel }}
+      build_version: ${{ needs.tag.outputs.version }}
+      build_os: all
+      tag: ${{ github.ref_name }}
+      release_mode: tag
+    secrets: inherit
 
   publish_aur:
     name: Publish AUR Package

@@ -74,11 +74,20 @@ jobs:
           fi
 
       - name: Require host and bootstrapper version bumps
-        if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
+        if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/')) }}
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
-        run: node scripts/verify-runtime-versions.mjs
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || inputs.checkout_ref || github.sha }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            if [[ -z "$BASE_SHA" || "$BASE_SHA" =~ ^0+$ ]]; then
+              echo "New branch. The channel comparison runs before packaging."
+              exit 0
+            fi
+            node scripts/verify-runtime-versions.mjs --exact-base
+          else
+            node scripts/verify-runtime-versions.mjs
+          fi
 
       - name: Require Desktop API version bump
         env:
@@ -106,3 +115,9 @@ jobs:
 
       - name: Verify release routing
         run: yarn bootstrapper:verify-release-routing
+
+      - name: Verify desktop updates, mod installation and release compatibility
+        run: >-
+          node --experimental-test-module-mocks --import tsx --test
+          tests/desktop-update.test.mjs tests/mod-install.test.mjs
+          tests/mod-preparation.test.mjs tests/release-pipeline.test.mjs

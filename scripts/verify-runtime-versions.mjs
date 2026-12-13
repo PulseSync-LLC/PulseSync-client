@@ -69,11 +69,12 @@ export function checkRuntimeVersions({ changedFiles, before, after, hostSources 
     return { errors, hostChanges, bootstrapperChanges }
 }
 
-export function verifyRuntimeVersions(base, head, root = process.cwd()) {
+export function verifyRuntimeVersions(base, head, root = process.cwd(), exactBase = false) {
     for (const ref of [base, head]) {
         if (!/^[a-f0-9]{40}$/iu.test(ref ?? '') || /^0+$/u.test(ref)) throw new Error('BASE_SHA and HEAD_SHA must be full commit SHAs')
     }
-    const mergeBase = git(root, ['merge-base', base, head]).trim()
+    // A published release is a concrete snapshot. It never inherits changes through a future merge.
+    const mergeBase = exactBase ? base : git(root, ['merge-base', base, head]).trim()
     // --no-renames retains both the removed and added path, including moves out of host scope.
     const changedFiles = git(root, ['diff', '--name-only', '--no-renames', '-z', mergeBase, head, '--']).split('\0').filter(Boolean)
     const previous = readSnapshot(root, base)
@@ -120,7 +121,7 @@ export function verifyRuntimeVersions(base, head, root = process.cwd()) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
     try {
-        const result = verifyRuntimeVersions(process.env.BASE_SHA, process.env.HEAD_SHA)
+        const result = verifyRuntimeVersions(process.env.BASE_SHA, process.env.HEAD_SHA, process.cwd(), process.argv.includes('--exact-base'))
         if (result.errors.length) throw new Error(result.errors.join('\n'))
         console.log(`Runtime versions OK (host inputs: ${result.hostChanges.length}, bootstrapper inputs: ${result.bootstrapperChanges.length})`)
     } catch (error) {

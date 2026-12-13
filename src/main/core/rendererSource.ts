@@ -133,6 +133,14 @@ async function fetchRemoteManifest(manifestUrl: string): Promise<RemoteRendererM
         responseType: 'json',
         validateStatus: status => status >= 200 && status < 300,
     })
+    // Older clients only understand the top-level entry. Newer clients can
+    // select a compatible build before applying the same origin and URL checks.
+    if (Array.isArray(response.data?.versions)) {
+        for (const entry of response.data.versions) {
+            const candidate = parseManifest(entry)
+            if (candidate && isDesktopApiCompatible(candidate.requiresDesktopApi)) return candidate
+        }
+    }
     return parseManifest(response.data)
 }
 

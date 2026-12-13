@@ -57,21 +57,74 @@ on:
 
 concurrency:
   group: build-manual-${{ github.workflow }}-${{ inputs.target }}-${{ inputs.build_os }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   actions: read
   contents: read
 
 jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    environment: BUILD_PRODUCTION
+    outputs:
+      sha: ${{ steps.source.outputs.sha }}
+      bootstrapper_proofs: ${{ steps.verify.outputs.bootstrapper_proofs }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.target }}
+          fetch-depth: 0
+
+      - id: source
+        run: echo "sha=$(git rev-parse HEAD^{commit})" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Node.js for Corepack
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          check-latest: true
+
+      - name: Prepare Yarn with retries
+        shell: bash
+        run: bash .github/scripts/prepare-corepack.sh
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          check-latest: true
+          cache: yarn
+          cache-dependency-path: '**/yarn.lock'
+
+      - name: Create .env
+        shell: bash
+        env:
+          ENV_FILE: ${{ secrets.ENV_FILE }}
+        run: |
+          if [ -n "$ENV_FILE" ]; then
+            printf '%s' "$ENV_FILE" > .env
+          fi
+
+      - name: Install deps
+        run: yarn install --immutable --mode=skip-build
+
+      - name: Verify published host and bootstrapper inputs
+        id: verify
+        if: inputs.upload_to_s3
+        env:
+          CHANNEL: ${{ inputs.s3_branch }}
+          BUILD_OS: ${{ inputs.build_os }}
+        run: yarn tsx scripts/release-routing.mjs verify
+
   tests:
     name: Test Desktop
+    needs: resolve
     uses: ./.github/workflows/desktop-tests.yml
     with:
-      checkout_ref: ${{ inputs.target }}
+      checkout_ref: ${{ needs.resolve.outputs.sha }}
 
   build:
-    needs: tests
+    needs: [resolve, tests]
     runs-on: ${{ matrix.os }}
     environment: BUILD_PRODUCTION
     strategy:
@@ -81,7 +134,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.target }}
+          ref: ${{ needs.resolve.outputs.sha }}
 
       - name: Set up Node.js for Corepack
         uses: actions/setup-node@v7
@@ -126,10 +179,16 @@ jobs:
         run: yarn exec sentry-cli --version
 
       - name: Build (package)
-        run: yarn build:package --nativeModules ${{ inputs.upload_to_s3 && format('--publish {0}', inputs.s3_branch) || '' }}
+        shell: bash
+        run: |
+          args=()
+          if [[ -n "$PUBLISH_CHANNEL" ]]; then args=(--publish "$PUBLISH_CHANNEL"); fi
+          yarn build:package --nativeModules "${args[@]}"
         env:
+          PUBLISH_CHANNEL: ${{ inputs.upload_to_s3 && inputs.s3_branch || '' }}
           PULSESYNC_WINDOWS_PFX_BASE64: ${{ secrets.PULSESYNC_WINDOWS_PFX_BASE64 }}
           PULSESYNC_WINDOWS_PFX_PASSWORD: ${{ secrets.PULSESYNC_WINDOWS_PFX_PASSWORD }}
+          PULSESYNC_VERIFIED_BOOTSTRAPPERS: ${{ needs.resolve.outputs.bootstrapper_proofs }}
           DESKTOP_METADATA_VERSION: ${{ github.run_id }}
           PULSESYNC_DEFER_S3_PUBLISH: ${{ inputs.upload_to_s3 && '1' || '0' }}
           PULSESYNC_AUTO_COMPONENT_REVISIONS: ${{ inputs.upload_to_s3 && '1' || '0' }}
@@ -158,230 +217,40 @@ jobs:
         if: ${{ inputs.upload_to_s3 == true }}
         uses: actions/upload-artifact@v7
         with:
-          name: s3-release-${{ matrix.os }}
+          name: release-${{ matrix.os }}
           path: release/**/*
           if-no-files-found: error
 
       - name: Publish changelog (optional, single-run on ubuntu)
         if: ${{ inputs.publish_changelog == true && matrix.os == 'ubuntu-latest' }}
         shell: bash
+        env:
+          CHANGELOG_VERSION: ${{ inputs.changelog_version }}
         run: |
           VERSION_ARGS=()
-          if [ -n "${{ inputs.changelog_version }}" ]; then
-            VERSION_ARGS=(--version "${{ inputs.changelog_version }}")
+          if [ -n "$CHANGELOG_VERSION" ]; then
+            VERSION_ARGS=(--version "$CHANGELOG_VERSION")
           fi
 
           yarn publish:api "${VERSION_ARGS[@]}"
 
-  publish_desktop_s3:
-    concurrency:
-      group: desktop-manifest-publish-${{ inputs.s3_branch }}
-      cancel-in-progress: false
-    name: Publish Desktop S3 Release
-    needs: build
-    if: ${{ inputs.upload_to_s3 == true }}
-    runs-on: ubuntu-latest
-    environment: BUILD_PRODUCTION
-
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ inputs.target }}
-
-      - name: Set up Node.js for Corepack
-        uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          check-latest: true
-
-      - name: Prepare Yarn with retries
-        shell: bash
-        run: bash .github/scripts/prepare-corepack.sh
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          check-latest: true
-          cache: yarn
-          cache-dependency-path: '**/yarn.lock'
-
-      - name: Create .env
-        shell: bash
-        env:
-          ENV_FILE: ${{ secrets.ENV_FILE }}
-        run: |
-          if [ -n "$ENV_FILE" ]; then
-            printf '%s' "$ENV_FILE" > .env
-          fi
-
-      - name: Install deps
-        run: yarn install --immutable
-
-      - name: Download staged release
-        uses: actions/download-artifact@v8
-        with:
-          pattern: s3-release-*
-          path: staged-release
-          merge-multiple: true
-
-      - id: release
-        name: Validate staged release
-        shell: bash
-        env:
-          BUILD_OS: ${{ inputs.build_os }}
-          EXPECTED_METADATA_VERSION: ${{ github.run_id }}
-        run: |
-          node - <<'NODE'
-          const fs = require('node:fs')
-          const path = require('node:path')
-
-          const manifestsByOs = {
-              'windows-2025': 'desktop-update-win32-x64.json',
-              'ubuntu-latest': 'desktop-update-linux-x64.json',
-              'macos-26': 'desktop-update-hybrid-darwin-universal.json',
-          }
-          const expected = process.env.BUILD_OS === 'all'
-              ? Object.values(manifestsByOs)
-              : process.env.BUILD_OS === 'windows+macos'
-                ? [manifestsByOs['windows-2025'], manifestsByOs['macos-26']]
-                : [manifestsByOs[process.env.BUILD_OS]]
-          const versions = new Set()
-
-          for (const name of expected) {
-              if (!name) throw new Error(`Unsupported build_os: ${process.env.BUILD_OS}`)
-              const file = path.join('staged-release', name)
-              if (!fs.existsSync(file)) throw new Error(`Missing staged manifest: ${name}`)
-              const manifest = JSON.parse(fs.readFileSync(file, 'utf8'))
-              if (String(manifest.metadataVersion) !== process.env.EXPECTED_METADATA_VERSION) {
-                  throw new Error(`${name} metadataVersion mismatch: ${manifest.metadataVersion}`)
-              }
-              if (typeof manifest.desktopVersion !== 'string' || !manifest.desktopVersion) {
-                  throw new Error(`${name} has no desktopVersion`)
-              }
-              versions.add(manifest.desktopVersion)
-          }
-
-          if (versions.size !== 1) throw new Error(`Desktop versions differ: ${[...versions].join(', ')}`)
-          fs.appendFileSync(process.env.GITHUB_OUTPUT, `version=${[...versions][0]}\n`)
-          NODE
-
-      - name: Publish complete S3 release
-        run: >-
-          yarn tsx scripts/s3-upload.ts
-          --branch ${{ inputs.s3_branch }}
-          --dir staged-release
-          --version ${{ steps.release.outputs.version }}
-          ${{ (inputs.s3_branch == 'dev' || inputs.s3_branch == 'beta') && '--legacy-update-bridge' || '' }}
+  publish:
+    needs: [resolve, build]
+    if: inputs.upload_to_s3 || inputs.publish_renderer
+    uses: ./.github/workflows/publish-release.yml
+    with:
+      source: ${{ needs.resolve.outputs.sha }}
+      channel: ${{ inputs.upload_to_s3 && inputs.s3_branch || inputs.renderer_channel }}
+      build_os: ${{ inputs.upload_to_s3 && inputs.build_os || '' }}
+      renderer_channel: ${{ inputs.publish_renderer && inputs.renderer_channel || '' }}
+      upload_to_glitchtip: ${{ inputs.upload_to_glitchtip }}
+    secrets: inherit
 
   cleanup_desktop_s3:
     name: Cleanup Desktop S3
-    needs: [publish_desktop_s3, publish_renderer]
-    if: >-
-      ${{
-        always() &&
-        inputs.upload_to_s3 == true &&
-        needs.publish_desktop_s3.result == 'success' &&
-        (inputs.s3_branch == 'dev' || inputs.s3_branch == 'beta')
-      }}
+    needs: [resolve, publish]
+    if: ${{ inputs.upload_to_s3 && (inputs.s3_branch == 'dev' || inputs.s3_branch == 'beta') }}
     uses: ./.github/workflows/desktop-s3-cleanup.yml
     with:
-      checkout_ref: ${{ inputs.target }}
+      checkout_ref: ${{ needs.resolve.outputs.sha }}
     secrets: inherit
-
-  publish_renderer:
-    name: Publish Remote Renderer
-    needs: [build, publish_desktop_s3]
-    if: >-
-      ${{
-        always() &&
-        inputs.publish_renderer == true &&
-        needs.build.result == 'success' &&
-        (inputs.upload_to_s3 != true || needs.publish_desktop_s3.result == 'success')
-      }}
-    runs-on: ubuntu-latest
-    environment: BUILD_PRODUCTION
-    concurrency:
-      group: remote-renderer-publish
-      cancel-in-progress: false
-
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ inputs.target }}
-
-      - name: Set up Node.js for Corepack
-        uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          check-latest: true
-
-      - name: Prepare Yarn with retries
-        shell: bash
-        run: bash .github/scripts/prepare-corepack.sh
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          check-latest: true
-          cache: yarn
-          cache-dependency-path: '**/yarn.lock'
-
-      - name: Create .env
-        shell: bash
-        env:
-          ENV_FILE: ${{ secrets.ENV_FILE }}
-        run: |
-          if [ -n "$ENV_FILE" ]; then
-            printf '%s' "$ENV_FILE" > .env
-          fi
-
-      - name: Install deps
-        run: yarn install --immutable
-
-      - name: Check Sentry CLI
-        if: ${{ inputs.upload_to_glitchtip == true }}
-        run: yarn exec sentry-cli --version
-
-      - name: Publish remote renderer
-        run: yarn renderer:publish --channel ${{ inputs.renderer_channel }}
-        env:
-          PULSESYNC_REMOTE_RENDERER_BUILD_NUMBER: ${{ github.run_id }}
-          GLITCHTIP_SOURCEMAPS: ${{ inputs.upload_to_glitchtip && '1' || '0' }}
-          GLITCHTIP_SOURCEMAPS_UPLOAD: ${{ inputs.upload_to_glitchtip && '1' || '0' }}
-          SENTRY_URL: https://issues.pulsesync.dev
-          SENTRY_AUTH_TOKEN: ${{ secrets.GLITCHTIP_AUTH_TOKEN }}
-          SENTRY_ORG: ${{ vars.GLITCHTIP_ORG }}
-          SENTRY_PROJECT: ${{ vars.GLITCHTIP_PROJECT }}
-
-      - name: Checkout renderer Pages repository
-        uses: actions/checkout@v7
-        with:
-          repository: PulseSync-LLC/PulseSync-renderer
-          token: ${{ secrets.RENDERER_REPO_TOKEN }}
-          ref: gh-pages
-          path: out/github-pages-repository
-
-      - name: Stage GitHub Pages renderer
-        run: yarn renderer:stage-pages --channel ${{ inputs.renderer_channel }} --source out/remote-renderer --target out/github-pages-repository
-
-      - name: Publish GitHub Pages renderer
-        shell: bash
-        working-directory: out/github-pages-repository
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add --all
-          if git diff --cached --quiet; then
-            echo "GitHub Pages renderer is already current."
-            exit 0
-          fi
-          expected_head="$(git rev-parse HEAD)"
-          git checkout --orphan pages-publish
-          git add --all
-          git commit -m "chore: publish renderer $GITHUB_RUN_ID"
-          git push --force-with-lease="gh-pages:$expected_head" origin HEAD:gh-pages
-
-      - name: Verify published renderer endpoints
-        run: |
-          yarn tsx scripts/renderer/remote-renderer.ts verify --channel ${{ inputs.renderer_channel }}
-          yarn tsx scripts/renderer/remote-renderer.ts verify --channel ${{ inputs.renderer_channel }} --cdn-url https://static.pulsesync.dev/app/${{ inputs.renderer_channel }}

@@ -6,11 +6,8 @@ workflows:
     '.github/workflows/build-dev.yml':
         - 'actions/cache@v6'
         - 'actions/checkout@v7'
-        - 'actions/download-artifact@v8'
         - 'actions/setup-node@v7'
         - 'actions/upload-artifact@v7'
-        - 'dorny/paths-filter@v4.0.3'
-        - 'softprops/action-gh-release@v3.0.3'
     '.github/workflows/desktop-s3-cleanup.yml':
         - 'actions/checkout@v7'
         - 'actions/setup-node@v7'
@@ -21,12 +18,15 @@ workflows:
     '.github/workflows/publish-component.yml':
         - 'actions/cache@v6'
         - 'actions/checkout@v7'
+        - 'actions/setup-node@v7'
+        - 'actions/upload-artifact@v7'
+    '.github/workflows/publish-release.yml':
+        - 'actions/checkout@v7'
         - 'actions/download-artifact@v8'
         - 'actions/setup-node@v7'
         - 'actions/upload-artifact@v7'
     '.github/workflows/publish-renderer.yml':
         - 'actions/checkout@v7'
-        - 'actions/setup-node@v7'
 dependencies:
     'actions/cache@v6':
         ref: 'v6'
