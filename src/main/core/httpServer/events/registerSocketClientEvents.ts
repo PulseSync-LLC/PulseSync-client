@@ -4,7 +4,7 @@ import { extractInstallModUpdateFromPayload, installModUpdateFromAsar } from '..
 import { realtime } from '../../realtime'
 import { sendPlayerEvent } from '../playerSubscriptions'
 
-import type { Track } from '@entities/track/model/track.interface'
+import type { createTrackSources } from '../trackSources'
 import type { BrowserWindow } from 'electron'
 import type { Socket } from 'socket.io'
 
@@ -28,7 +28,7 @@ interface RegisterSocketClientEventsOptions {
     mainWindow: BrowserWindow
     allowedWebOrigins: readonly string[]
     getAuthorized: () => boolean
-    getTrackData: () => Track
+    trackSources: ReturnType<typeof createTrackSources>
     sendDataToMusic: (options?: {
         targetSocket?: Socket
         currentAddonStateHashVersion?: number
@@ -36,7 +36,6 @@ interface RegisterSocketClientEventsOptions {
         webHostAddonProtocolVersion?: number
     }) => void
     sendUserValidationToken: (targetSocket?: Socket) => Promise<void>
-    updateData: (newData: any) => void
     handleWebDeeplink: (url: string) => Promise<boolean>
 }
 
@@ -49,10 +48,9 @@ export const registerSocketClientEvents = ({
     mainWindow,
     allowedWebOrigins,
     getAuthorized,
-    getTrackData,
+    trackSources,
     sendDataToMusic,
     sendUserValidationToken,
-    updateData,
     handleWebDeeplink,
 }: RegisterSocketClientEventsOptions) => {
     const sendToRenderer = (channel: string, ...args: any[]) => {
@@ -157,12 +155,12 @@ export const registerSocketClientEvents = ({
 
     socket.on('UPDATE_DATA', (payload: any) => {
         if (!isMusicClient()) return
-        updateData(payload)
+        trackSources.update(socket, payload)
     })
 
     socket.on('UPDATE_DOWNLOAD_INFO', () => {
         if (!isMusicClient() || !getAuthorized()) return
-        sendPlayerEvent(RendererEvents.TRACK_INFO, getTrackData())
+        sendPlayerEvent(RendererEvents.TRACK_INFO, trackSources.getTrackData())
     })
 
     socket.on('INSTALL_MOD_UPDATE_FROM', async (payload: any) => {
@@ -188,7 +186,7 @@ export const registerSocketClientEvents = ({
 
     socket.on('disconnect', () => {
         logger.http.log('Client disconnected')
-        updateData({ type: 'refresh' })
+        trackSources.remove(socket)
     })
 
     socket.on('error', (err: any) => {

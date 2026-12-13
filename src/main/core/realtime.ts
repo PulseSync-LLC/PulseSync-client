@@ -5,6 +5,7 @@ import { io } from 'socket.io-client'
 import config, { branch } from '@common/appConfig'
 import { normalizeTrack } from '@common/player/track'
 import trackInitials from '@common/player/trackInitials'
+import { nextTrackUpdate, type SentTrack } from '@common/player/trackUpdate'
 
 import logger from '../shared/logger'
 import { currentAuthSessionId, getAuthToken } from './auth/session'
@@ -27,8 +28,7 @@ class DesktopRealtime {
     private connectionRevision = 0
     private authRetry?: NodeJS.Timeout
     private track: Track = trackInitials
-    private lastTrack = ''
-    private lastTrackAt = 0
+    private lastTrack?: SentTrack
     private lastMetrics = ''
     private metricsCheck?: { selection: string; watcherRevision: number; checkedAt: number }
     preferences?: BackgroundPreferences
@@ -94,11 +94,16 @@ class DesktopRealtime {
             this.connectionRevision++
             clearTimeout(this.authRetry)
             this.failures = 0
+            this.lastTrack = undefined
             this.lastMetrics = ''
             this.metricsCheck = undefined
             this.onEvent({ type: 'connection', connection: this.snapshot() })
             this.sendTrack()
             this.sendMetrics()
+        })
+        socket.on('track_ready', () => {
+            this.lastTrack = undefined
+            this.sendTrack()
         })
         const disconnected = () => {
             this.connectionRevision++
@@ -165,7 +170,7 @@ class DesktopRealtime {
         this.configuration = undefined
         this.sessionId = ''
         this.preferences = undefined
-        this.lastTrack = ''
+        this.lastTrack = undefined
         this.lastMetrics = ''
         this.metricsCheck = undefined
         this.failures = 0
@@ -197,15 +202,11 @@ class DesktopRealtime {
     }
 
     private sendTrack(): void {
-        const track = this.track
-        if (!this.preferences?.trackSendingEnabled || !this.socket?.connected || !track.title || track.sourceType === 'ynison') return
-        if (!['playing', 'paused'].includes(track.status ?? '')) return
-        const key = JSON.stringify([track.title, track.status, track.progress?.position ?? null])
-        const now = Date.now()
-        if (key === this.lastTrack || now - this.lastTrackAt < 1000) return
-        this.send('send_track', track)
-        this.lastTrack = key
-        this.lastTrackAt = now
+        if (!this.socket?.connected) return
+        const update = nextTrackUpdate(this.track, !!this.preferences?.trackSendingEnabled, this.lastTrack)
+        if (!update) return
+        this.send('send_track', update.payload)
+        this.lastTrack = update.sent
     }
 
     sendMetrics(): void {

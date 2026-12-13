@@ -4,7 +4,6 @@ import * as http from 'http'
 import { Server as IOServer } from 'socket.io'
 
 import config from '@common/appConfig'
-import trackInitials from '@entities/track/model/track.initials'
 
 import RendererEvents from '../../../common/types/rendererEvents'
 import logger from '../../shared/logger'
@@ -27,11 +26,10 @@ import { registerSocketClientEvents } from './events/registerSocketClientEvents'
 import { createHttpRequestHandler } from './httpRequestHandler'
 import { registerModSocketIntegrity } from './modIntegrity'
 import { sendPlayerEvent } from './playerSubscriptions'
+import { createTrackSources, type PlayerSnapshot } from './trackSources'
 
-import type { Track } from '@entities/track/model/track.interface'
 import type { Socket } from 'socket.io'
 
-let data: Track = trackInitials
 let server: http.Server | null = null
 let io: IOServer | null = null
 let stopModIntegrityMonitoring: (() => void) | null = null
@@ -201,10 +199,11 @@ const closeServer = async (): Promise<void> => {
 }
 
 const initializeServer = () => {
+    const trackSources = createTrackSources(updateData)
     const handleHttpRequest = createHttpRequestHandler({
         logger,
         allowedOrigins,
-        getTrackData: () => data,
+        getTrackData: trackSources.getTrackData,
         reloadDevelopmentAddon: addonService.reloadDevelopmentAddon,
     })
 
@@ -239,10 +238,9 @@ const initializeServer = () => {
             mainWindow,
             allowedWebOrigins,
             getAuthorized: () => authorized,
-            getTrackData: () => data,
+            trackSources,
             sendDataToMusic: addonService.sendDataToMusic,
             sendUserValidationToken,
-            updateData,
             handleWebDeeplink,
         })
     })
@@ -316,11 +314,10 @@ registerServerIpcEvents({
     getCurrentTrack: addonService.getCurrentTrack,
 })
 
-const updateData = (newData: any) => {
+const updateData = (newData: PlayerSnapshot) => {
     const previousStatus = realtime.playbackStatus
     realtime.updateTrack(newData)
-    if (newData.type !== 'refresh') data = newData
-    sendPlayerEvent(RendererEvents.TRACK_INFO, newData.type === 'refresh' ? { type: 'refresh' } : newData)
+    sendPlayerEvent(RendererEvents.TRACK_INFO, newData)
     if (previousStatus !== realtime.playbackStatus) sendPlayerEvent(RendererEvents.PLAYBACK_STATUS, realtime.playbackStatus)
 }
 

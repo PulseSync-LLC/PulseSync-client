@@ -116,8 +116,5 @@ jobs:
       - name: Verify release routing
         run: yarn bootstrapper:verify-release-routing
 
-      - name: Verify desktop updates, mod installation and release compatibility
-        run: >-
-          node --experimental-test-module-mocks --import tsx --test
-          tests/desktop-update.test.mjs tests/mod-install.test.mjs
-          tests/mod-preparation.test.mjs tests/release-pipeline.test.mjs
+      - name: Verify desktop behavior and release compatibility
+        run: node --experimental-test-module-mocks --import tsx --test tests/*.test.mjs

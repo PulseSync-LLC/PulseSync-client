@@ -5,7 +5,7 @@ import { getAddonsRoot, resolveExistingFileInsideBase, resolveExistingPathInside
 import { resolveAddonDirectory } from '../utils/addonRegistry'
 import { buildCorsHeaders } from './cors'
 
-import type { Track } from '@entities/track/model/track.interface'
+import type { PlayerSnapshot } from './trackSources'
 import type * as http from 'http'
 
 interface LoggerLike {
@@ -21,7 +21,7 @@ interface LoggerLike {
 interface CreateHttpRequestHandlerOptions {
     logger: LoggerLike
     allowedOrigins: string[]
-    getTrackData: () => Track
+    getTrackData: () => PlayerSnapshot
     reloadDevelopmentAddon: (directoryName: string) => Promise<{ enabled: true; recipients: number }>
 }
 
