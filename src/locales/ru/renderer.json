@@ -147,14 +147,22 @@
         "application": "Приложение",
         "actions": {
             "changelog": "Список изменений",
+            "installedAddons": "Перейти к установленным аддонам",
             "title": "Действия"
         },
+        "autoLaunch": "Автоматический запуск",
+        "additions": "Дополнения",
+        "addonManagement": "Установка и обновление",
+        "maintenance": "Обслуживание",
         "category": "Разделы",
         "searchEmpty": "Настройки не найдены",
         "searchPlaceholder": "Поиск настроек…",
         "sections": {
-            "general": "Основные",
-            "integrations": "Компоненты"
+            "general": "Приложение",
+            "startup": "Запуск и трей",
+            "account": "Аккаунт",
+            "addons": "Аддоны",
+            "about": "О приложении"
         },
         "status": {
             "installed": "Установлено",
@@ -177,7 +185,7 @@
         "boostyUrl": "Страница на Boosty",
         "appDirectory": "Папка приложения",
         "appSettings": {
-            "autoStartApp": "Автозапуск приложения",
+            "autoStartApp": "Запускать при входе в систему",
             "autoUpdateStoreAddons": "Автообновление аддонов из каталога",
             "deletePextAfterImport": "Удалять .pext после импорта темы",
             "hardwareAcceleration": "Аппаратное ускорение",

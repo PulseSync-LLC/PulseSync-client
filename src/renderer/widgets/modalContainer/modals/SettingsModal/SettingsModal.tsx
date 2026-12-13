@@ -33,15 +33,14 @@ const filterSettingsCategories = (categories: SettingsCategorySchema[], query: s
         const categoryMatches = matches(category.label)
         const sections = category.sections.flatMap(section => {
             const sectionMatches = categoryMatches || matches(section.label, section.title)
-            if (sectionMatches) return [section]
-            if (section.content.kind === 'custom') return []
+            if (section.content.kind === 'custom') return sectionMatches ? [section] : []
 
             const groups = section.content.groups.flatMap(group => {
-                const groupMatches = matches(group.title, group.meta)
-                const items = groupMatches
-                    ? group.items
-                    : group.items.filter(item => matches(item.label, 'description' in item ? item.description : undefined))
-                return items.length ? [{ ...group, items }] : []
+                const items =
+                    sectionMatches || matches(group.title, group.meta)
+                        ? group.items
+                        : group.items.filter(item => matches(item.label, 'description' in item ? item.description : undefined))
+                return items.length ? [{ ...group, collapsible: false, items: group.segmented ? group.items : items }] : []
             })
 
             return groups.length
@@ -123,7 +122,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ onNavigate }) => {
     const visibleCategories = useMemo(() => filterSettingsCategories(categories, searchQuery), [categories, searchQuery])
     const sections = visibleCategories.flatMap(category => category.sections)
     const activeSectionExists = sections.some(section => section.id === activeSection)
-    const fallbackSection = visibleCategories.find(category => category.id === 'developer')?.sections[0]?.id ?? sections[0]?.id ?? 'general'
+    const fallbackSection = sections[0]?.id ?? 'general'
     const displayedSection = sections.find(section => section.id === activeSection) ?? sections.find(section => section.id === fallbackSection)
 
     useEffect(() => {
@@ -161,8 +160,13 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ onNavigate }) => {
             onClose={handleClose}
         >
             <div className={styles.settingsShell}>
-                <SettingsNavigation activeSection={activeSection} categories={visibleCategories} onSelect={setActiveSection} />
-                <main className={styles.content}>
+                <SettingsNavigation
+                    label={t('settingsModal.title')}
+                    activeSection={activeSection}
+                    categories={visibleCategories}
+                    onSelect={setActiveSection}
+                />
+                <main key={displayedSection?.id} className={styles.content}>
                     {displayedSection ? (
                         <SettingsSection section={displayedSection} />
                     ) : (

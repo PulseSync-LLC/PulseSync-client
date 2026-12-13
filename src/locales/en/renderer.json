@@ -147,14 +147,22 @@
         "application": "Application",
         "actions": {
             "changelog": "Changelog",
+            "installedAddons": "View installed addons",
             "title": "Actions"
         },
+        "autoLaunch": "Automatic startup",
+        "additions": "Extensions",
+        "addonManagement": "Installation and updates",
+        "maintenance": "Maintenance",
         "category": "Sections",
         "searchEmpty": "No settings found",
         "searchPlaceholder": "Search settings…",
         "sections": {
-            "general": "General",
-            "integrations": "Components"
+            "general": "Application",
+            "startup": "Startup and tray",
+            "account": "Account",
+            "addons": "Addons",
+            "about": "About"
         },
         "status": {
             "installed": "Installed",
@@ -177,7 +185,7 @@
         "boostyUrl": "Page on Boosty",
         "appDirectory": "App folder",
         "appSettings": {
-            "autoStartApp": "Auto-start app",
+            "autoStartApp": "Start when I sign in",
             "autoUpdateStoreAddons": "Auto-update store add-ons",
             "deletePextAfterImport": "Delete .pext after theme import",
             "hardwareAcceleration": "Hardware acceleration",

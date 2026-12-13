@@ -147,16 +147,29 @@
     > span {
         min-width: 0;
 
-        overflow: hidden;
-        text-overflow: ellipsis;
-
-        white-space: nowrap;
+        overflow-wrap: anywhere;
     }
 
     > svg {
         flex: 0 0 auto;
 
         color: var(--text-muted);
+    }
+}
+
+.actionDestructive {
+    color: var(--danger);
+
+    background: color-mix(in srgb, var(--danger) 8%, var(--surface-secondary));
+    border-color: color-mix(in srgb, var(--danger) 24%, var(--border));
+
+    &:hover:not(:disabled) {
+        background: color-mix(in srgb, var(--danger) 14%, var(--surface-secondary));
+        border-color: color-mix(in srgb, var(--danger) 50%, var(--border));
+    }
+
+    > svg {
+        color: inherit;
     }
 }
 

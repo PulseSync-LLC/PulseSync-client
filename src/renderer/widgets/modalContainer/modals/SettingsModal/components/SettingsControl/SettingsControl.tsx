@@ -55,7 +55,12 @@ const SettingsControl: React.FC<SettingsControlProps> = ({ item }) => {
     }
 
     return (
-        <button type="button" className={styles.action} disabled={item.disabled} onClick={item.onClick}>
+        <button
+            type="button"
+            className={item.destructive ? `${styles.action} ${styles.actionDestructive}` : styles.action}
+            disabled={item.disabled}
+            onClick={item.onClick}
+        >
             <span>{item.label}</span>
             <MdChevronRight size={20} aria-hidden="true" />
         </button>

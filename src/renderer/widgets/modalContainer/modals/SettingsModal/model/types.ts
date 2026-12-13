@@ -16,6 +16,7 @@ export interface SettingsToggleItem {
 }
 
 export interface SettingsActionItem {
+    destructive?: boolean
     disabled?: boolean
     id: string
     kind: 'action'
@@ -36,9 +37,11 @@ export interface SettingsChoiceItem {
 export type SettingsItem = SettingsToggleItem | SettingsActionItem | SettingsChoiceItem
 
 export interface SettingsGroupSchema {
+    collapsible?: boolean
     id: string
     items: SettingsItem[]
     meta?: string
+    segmented?: boolean
     title: string
 }
 

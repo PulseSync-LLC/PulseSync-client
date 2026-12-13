@@ -1,7 +1,21 @@
 import { lazy } from 'react'
 
 import { useTranslation } from 'react-i18next'
-import { MdCode, MdExtension, MdInfoOutline, MdInsights, MdLink, MdScience, MdSettings, MdSystemUpdateAlt, MdWidgets } from 'react-icons/md'
+import {
+    MdAccountCircle,
+    MdCode,
+    MdExtension,
+    MdInfoOutline,
+    MdInsights,
+    MdLaunch,
+    MdLink,
+    MdMusicNote,
+    MdScience,
+    MdSettings,
+    MdSystemUpdateAlt,
+    MdVideocam,
+    MdWidgets,
+} from 'react-icons/md'
 
 import type SettingsInterface from '@entities/settings/model/settings.interface'
 import type { useSettingsActions } from '@features/settings/model/useSettingsActions'
@@ -67,7 +81,7 @@ export function useSettingsSchema({
     const categories: SettingsCategorySchema[] = [
         {
             id: 'application',
-            label: t('settingsModal.category'),
+            label: 'PulseSync',
             sections: [
                 {
                     id: 'general',
@@ -78,26 +92,23 @@ export function useSettingsSchema({
                         kind: 'groups',
                         groups: [
                             {
-                                id: 'cloud-settings',
-                                title: t('settingsModal.cloud.title'),
+                                id: 'language',
+                                title: t('contextMenu.language.title'),
+                                segmented: true,
                                 items: [
                                     {
-                                        id: 'cloud-settings-enabled',
-                                        kind: 'toggle',
-                                        label: t('settingsModal.cloud.enabled'),
-                                        description: actions.cloudSettings.pendingDelete
-                                            ? t('settingsModal.cloud.pendingDelete')
-                                            : actions.cloudSettings.addonRestoreFailed
-                                              ? t('settingsModal.cloud.restoreError')
-                                              : actions.cloudSettings.error
-                                                ? t('settingsModal.cloud.error')
-                                                : actions.cloudSettings.addonRestoreUnavailable
-                                                  ? t('settingsModal.cloud.restoreUnavailable')
-                                                  : t('settingsModal.cloud.description'),
-                                        checked: actions.cloudSettings.enabled,
-                                        disabled:
-                                            !actions.cloudSettings.available || actions.cloudSettings.busy || actions.cloudSettings.pendingDelete,
-                                        onChange: checked => void actions.cloudSettings.setEnabled(checked),
+                                        id: 'language-ru',
+                                        kind: 'choice',
+                                        label: t('contextMenu.language.russian'),
+                                        selected: app.settings.language === 'ru',
+                                        onSelect: () => void actions.setLanguage('ru'),
+                                    },
+                                    {
+                                        id: 'language-en',
+                                        kind: 'choice',
+                                        label: t('contextMenu.language.english'),
+                                        selected: app.settings.language === 'en',
+                                        onSelect: () => void actions.setLanguage('en'),
                                     },
                                 ],
                             },
@@ -106,32 +117,11 @@ export function useSettingsSchema({
                                 title: t('contextMenu.appSettings.title'),
                                 items: [
                                     {
-                                        id: 'auto-start',
-                                        kind: 'toggle',
-                                        label: t('contextMenu.appSettings.autoStartApp'),
-                                        checked: app.settings.autoStartApp,
-                                        onChange: checked => actions.toggleSetting('autoStart', checked),
-                                    },
-                                    {
                                         id: 'hardware-acceleration',
                                         kind: 'toggle',
                                         label: t('contextMenu.appSettings.hardwareAcceleration'),
                                         checked: app.settings.hardwareAcceleration,
                                         onChange: checked => actions.toggleSetting('hardwareAcceleration', checked),
-                                    },
-                                    {
-                                        id: 'auto-update-store-addons',
-                                        kind: 'toggle',
-                                        label: t('contextMenu.appSettings.autoUpdateStoreAddons'),
-                                        checked: app.settings.autoUpdateStoreAddons,
-                                        onChange: checked => actions.toggleSetting('autoUpdateStoreAddons', checked),
-                                    },
-                                    {
-                                        id: 'delete-pext-after-import',
-                                        kind: 'toggle',
-                                        label: t('contextMenu.appSettings.deletePextAfterImport'),
-                                        checked: app.settings.deletePextAfterImport,
-                                        onChange: checked => actions.toggleSetting('deletePextAfterImport', checked),
                                     },
                                     ...(app.info.devmark
                                         ? [
@@ -167,6 +157,30 @@ export function useSettingsSchema({
                                     },
                                 ],
                             },
+                        ],
+                    },
+                },
+                {
+                    id: 'startup',
+                    icon: MdLaunch,
+                    label: t('settingsModal.sections.startup'),
+                    title: t('settingsModal.sections.startup'),
+                    content: {
+                        kind: 'groups',
+                        groups: [
+                            {
+                                id: 'startup',
+                                title: t('settingsModal.autoLaunch'),
+                                items: [
+                                    {
+                                        id: 'auto-start',
+                                        kind: 'toggle',
+                                        label: t('contextMenu.appSettings.autoStartApp'),
+                                        checked: app.settings.autoStartApp,
+                                        onChange: checked => actions.toggleSetting('autoStart', checked),
+                                    },
+                                ],
+                            },
                             {
                                 id: 'tray',
                                 title: t('contextMenu.traySettings.title'),
@@ -196,34 +210,14 @@ export function useSettingsSchema({
                                     },
                                 ],
                             },
-                            {
-                                id: 'language',
-                                title: t('contextMenu.language.title'),
-                                items: [
-                                    {
-                                        id: 'language-ru',
-                                        kind: 'toggle',
-                                        label: t('contextMenu.language.russian'),
-                                        checked: app.settings.language === 'ru',
-                                        onChange: () => void actions.setLanguage('ru'),
-                                    },
-                                    {
-                                        id: 'language-en',
-                                        kind: 'toggle',
-                                        label: t('contextMenu.language.english'),
-                                        checked: app.settings.language === 'en',
-                                        onChange: () => void actions.setLanguage('en'),
-                                    },
-                                ],
-                            },
                         ],
                     },
                 },
                 {
-                    id: 'integrations',
-                    icon: MdExtension,
-                    label: t('settingsModal.sections.integrations'),
-                    title: t('settingsModal.sections.integrations'),
+                    id: 'account',
+                    icon: MdAccountCircle,
+                    label: t('settingsModal.sections.account'),
+                    title: t('settingsModal.sections.account'),
                     content: {
                         kind: 'groups',
                         groups: [
@@ -247,6 +241,70 @@ export function useSettingsSchema({
                                 ],
                             },
                             {
+                                id: 'cloud-settings',
+                                title: t('settingsModal.cloud.title'),
+                                items: [
+                                    {
+                                        id: 'cloud-settings-enabled',
+                                        kind: 'toggle',
+                                        label: t('settingsModal.cloud.enabled'),
+                                        description: actions.cloudSettings.pendingDelete
+                                            ? t('settingsModal.cloud.pendingDelete')
+                                            : actions.cloudSettings.addonRestoreFailed
+                                              ? t('settingsModal.cloud.restoreError')
+                                              : actions.cloudSettings.error
+                                                ? t('settingsModal.cloud.error')
+                                                : actions.cloudSettings.addonRestoreUnavailable
+                                                  ? t('settingsModal.cloud.restoreUnavailable')
+                                                  : t('settingsModal.cloud.description'),
+                                        checked: actions.cloudSettings.enabled,
+                                        disabled:
+                                            !actions.cloudSettings.available || actions.cloudSettings.busy || actions.cloudSettings.pendingDelete,
+                                        onChange: checked => void actions.cloudSettings.setEnabled(checked),
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                },
+            ],
+        },
+        {
+            id: 'extensions',
+            label: t('settingsModal.additions'),
+            sections: [
+                {
+                    id: 'integrations',
+                    icon: MdMusicNote,
+                    label: t('contextMenu.mod.title'),
+                    title: t('contextMenu.mod.title'),
+                    content: {
+                        kind: 'groups',
+                        groups: [
+                            {
+                                id: 'mod',
+                                title: t('contextMenu.mod.title'),
+                                meta: isModInstalled
+                                    ? `${app.mod.name || t('contextMenu.mod.defaultName')} v${app.mod.version}`
+                                    : t('contextMenu.mod.notInstalled'),
+                                items: [
+                                    {
+                                        id: 'open-mod-changelog',
+                                        kind: 'action',
+                                        label: t('settingsModal.actions.changelog'),
+                                        disabled: !isModInstalled,
+                                        onClick: actions.openModChangelog,
+                                    },
+                                    {
+                                        id: 'show-mod-changelog',
+                                        kind: 'toggle',
+                                        label: t('contextMenu.mod.showChangelog'),
+                                        checked: app.settings.showModModalAfterInstall,
+                                        onChange: checked => actions.toggleSetting('showModModalAfterInstall', checked),
+                                    },
+                                ],
+                            },
+                            {
                                 id: 'mod-version',
                                 title: t('contextMenu.mod.version'),
                                 items: [
@@ -265,39 +323,17 @@ export function useSettingsSchema({
                                 ? [
                                       {
                                           id: 'mod-test-versions',
+                                          collapsible: true,
+                                          meta: selectedModSource.type === 'branch' ? selectedModSource.branch : undefined,
                                           title: t('contextMenu.mod.testVersions'),
                                           items: branchSourceItems,
                                       },
                                   ]
                                 : []),
                             {
-                                id: 'mod',
-                                title: t('contextMenu.mod.title'),
-                                meta: isModInstalled
-                                    ? `${app.mod.name || t('contextMenu.mod.defaultName')} v${app.mod.version}`
-                                    : t('contextMenu.mod.notInstalled'),
+                                id: 'mod-maintenance',
+                                title: t('settingsModal.maintenance'),
                                 items: [
-                                    {
-                                        id: 'open-mod-changelog',
-                                        kind: 'action',
-                                        label: t('settingsModal.actions.changelog'),
-                                        disabled: !isModInstalled,
-                                        onClick: actions.openModChangelog,
-                                    },
-                                    {
-                                        id: 'remove-mod',
-                                        kind: 'action',
-                                        label: t('contextMenu.mod.remove'),
-                                        disabled: !isModInstalled,
-                                        onClick: actions.deleteMod,
-                                    },
-                                    {
-                                        id: 'check-mod-updates',
-                                        kind: 'action',
-                                        label: t('contextMenu.mod.checkUpdates'),
-                                        disabled: !isModInstalled,
-                                        onClick: actions.checkModUpdates,
-                                    },
                                     {
                                         id: 'clear-mod-cache',
                                         kind: 'action',
@@ -316,14 +352,64 @@ export function useSettingsSchema({
                                           ]
                                         : []),
                                     {
-                                        id: 'show-mod-changelog',
-                                        kind: 'toggle',
-                                        label: t('contextMenu.mod.showChangelog'),
-                                        checked: app.settings.showModModalAfterInstall,
-                                        onChange: checked => actions.toggleSetting('showModModalAfterInstall', checked),
+                                        id: 'remove-mod',
+                                        kind: 'action',
+                                        destructive: true,
+                                        label: t('contextMenu.mod.remove'),
+                                        disabled: !isModInstalled,
+                                        onClick: actions.deleteMod,
                                     },
                                 ],
                             },
+                        ],
+                    },
+                },
+                {
+                    id: 'addons',
+                    icon: MdExtension,
+                    label: t('settingsModal.sections.addons'),
+                    title: t('settingsModal.sections.addons'),
+                    content: {
+                        kind: 'groups',
+                        groups: [
+                            {
+                                id: 'addons',
+                                title: t('settingsModal.addonManagement'),
+                                items: [
+                                    {
+                                        id: 'auto-update-store-addons',
+                                        kind: 'toggle',
+                                        label: t('contextMenu.appSettings.autoUpdateStoreAddons'),
+                                        checked: app.settings.autoUpdateStoreAddons,
+                                        onChange: checked => actions.toggleSetting('autoUpdateStoreAddons', checked),
+                                    },
+                                    {
+                                        id: 'delete-pext-after-import',
+                                        kind: 'toggle',
+                                        label: t('contextMenu.appSettings.deletePextAfterImport'),
+                                        checked: app.settings.deletePextAfterImport,
+                                        onChange: checked => actions.toggleSetting('deletePextAfterImport', checked),
+                                    },
+                                    {
+                                        id: 'installed-addons',
+                                        kind: 'action',
+                                        label: t('settingsModal.actions.installedAddons'),
+                                        disabled: actions.isAutonomousMode,
+                                        onClick: () => onNavigate('/extensions'),
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                },
+                {
+                    id: 'obs',
+                    icon: MdVideocam,
+                    label: t('contextMenu.obsWidget.title'),
+                    title: t('contextMenu.obsWidget.title'),
+                    content: {
+                        kind: 'groups',
+                        groups: [
                             {
                                 id: 'obs-widget',
                                 title: t('contextMenu.obsWidget.title'),
@@ -371,6 +457,7 @@ export function useSettingsSchema({
                                     {
                                         id: 'remove-obs-widget',
                                         kind: 'action',
+                                        destructive: true,
                                         label: t('contextMenu.obsWidget.remove'),
                                         disabled: !widgetInstalled,
                                         onClick: actions.removeObsWidget,
@@ -380,6 +467,12 @@ export function useSettingsSchema({
                         ],
                     },
                 },
+            ],
+        },
+        {
+            id: 'system',
+            label: t('contextMenu.misc.title'),
+            sections: [
                 {
                     id: 'updates',
                     icon: MdSystemUpdateAlt,
@@ -391,22 +484,23 @@ export function useSettingsSchema({
                             {
                                 id: 'update-source',
                                 title: t('settingsModal.updateSource'),
+                                segmented: true,
                                 items: [
                                     {
                                         id: 'update-source-backend',
-                                        kind: 'toggle',
-                                        label: t('contextMenu.updates.sourceBackend'),
-                                        checked: backendSelected,
+                                        kind: 'choice',
+                                        label: t('contextMenu.updates.backend'),
+                                        selected: backendSelected,
                                         disabled: actions.isAutonomousMode || actions.updateSourceSwitchBlocked,
-                                        onChange: () => void actions.setReleaseSource('backend'),
+                                        onSelect: () => void actions.setReleaseSource('backend'),
                                     },
                                     {
                                         id: 'update-source-github',
-                                        kind: 'toggle',
-                                        label: t('contextMenu.updates.sourceGithub'),
-                                        checked: githubSelected,
+                                        kind: 'choice',
+                                        label: t('contextMenu.updates.github'),
+                                        selected: githubSelected,
                                         disabled: actions.isAutonomousMode || actions.updateSourceSwitchBlocked,
-                                        onChange: () => void actions.setReleaseSource('github'),
+                                        onSelect: () => void actions.setReleaseSource('github'),
                                     },
                                 ],
                             },
@@ -441,8 +535,8 @@ export function useSettingsSchema({
                 {
                     id: 'system',
                     icon: MdInfoOutline,
-                    label: t('contextMenu.misc.title'),
-                    title: t('contextMenu.misc.title'),
+                    label: t('settingsModal.sections.about'),
+                    title: t('settingsModal.sections.about'),
                     content: {
                         kind: 'groups',
                         groups: [

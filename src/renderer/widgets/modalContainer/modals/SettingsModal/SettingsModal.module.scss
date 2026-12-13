@@ -135,10 +135,36 @@
 
 @media (width <= 700px) {
     .settingsShell {
-        grid-template-columns: 1fr;
+        grid-template-rows: auto minmax(0, 1fr);
+        grid-template-columns: minmax(0, 1fr);
     }
 
     .content {
         padding: 24px 20px;
+    }
+}
+
+@media (width <= 420px) {
+    .modalHeader {
+        display: grid;
+
+        grid-template-columns: minmax(0, 1fr) auto;
+
+        gap: 8px;
+
+        padding: 10px 12px;
+    }
+
+    .modalTitle {
+        overflow-wrap: anywhere;
+    }
+
+    .searchBox {
+        grid-row: 2;
+        grid-column: 1 / -1;
+
+        max-width: none;
+
+        margin-left: 0;
     }
 }
