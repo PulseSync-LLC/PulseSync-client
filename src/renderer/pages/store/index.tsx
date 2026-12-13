@@ -28,6 +28,7 @@ import { useLocation, useNavigate } from 'react-router'
 import { CLIENT_EXPERIMENTS, useExperiments } from '@app/providers/experiments'
 import { useModalContext } from '@app/providers/modal'
 import useCarouselDrag from '@pages/store/lib/useCarouselDrag'
+import useStorePages from '@pages/store/lib/useStorePages'
 import useStoreReleaseChannel from '@pages/store/lib/useStoreReleaseChannel'
 import StoreAddonDetailsModal from '@pages/store/ui/StoreAddonDetailsModal'
 import StoreVirtualList from '@pages/store/ui/StoreVirtualList'
@@ -68,7 +69,7 @@ type OwnStoreAddonsQuery = {
 type CatalogTab = 'main' | 'owned' | 'moderation'
 type StoreSearchSort = 'downloads' | 'latestRelease' | 'name'
 type StoreSearchType = 'all' | StoreAddon['type']
-type StoreCatalogSection = 'addons' | 'newAddons' | 'popularAddons'
+type StoreCatalogSection = 'newAddons' | 'popularAddons'
 type StoreCatalog = Partial<Record<StoreCatalogSection, StoreAddon[]>>
 const emptyAddons: StoreAddon[] = []
 
@@ -125,7 +126,6 @@ export default function StorePage() {
     const { Modals, openModal, setModalState } = useModalContext()
     const { localOverrides } = useExperiments()
     const [remembered] = useState(() => readTrayPageState('store', user.id, isStoreTrayState))
-    const [searchAddons, setSearchAddons] = useState<StoreAddon[]>([])
     const [catalog, setCatalog] = useState<Record<'stable' | 'dev', StoreCatalog>>({ stable: {}, dev: {} })
     const [ownAddons, setOwnAddons] = useState<StoreAddon[]>([])
     const [pendingAddons, setPendingAddons] = useState<StoreAddon[]>([])
@@ -146,8 +146,6 @@ export default function StorePage() {
     const [searchSort, setSearchSort] = useState<StoreSearchSort>(remembered?.state.searchSort ?? 'latestRelease')
     const [searchSortOrder, setSearchSortOrder] = useState<'asc' | 'desc'>(remembered?.state.searchSortOrder ?? 'desc')
     const [searchType, setSearchType] = useState<StoreSearchType>(remembered?.state.searchType ?? 'all')
-    const [searchLoading, setSearchLoading] = useState(true)
-    const [catalogLoading, setCatalogLoading] = useState(true)
     const [catalogSectionsLoading, setCatalogSectionsLoading] = useState(true)
     const [ownAddonsLoading, setOwnAddonsLoading] = useState(true)
     const [installingAddonId, setInstallingAddonId] = useState<string | null>(null)
@@ -165,16 +163,22 @@ export default function StorePage() {
     const routeState = location.state as StoreRouteState | null
     const isSearchMode = Boolean(isSearchOpen || searchQuery.trim() || debouncedSearchQuery)
     const isSearchDebouncing = searchQuery.trim() !== debouncedSearchQuery
-    const queryType = isSearchMode && searchType !== 'all' ? searchType : undefined
-    const querySort = isSearchMode ? searchSort : 'latestRelease'
-    const querySortOrder = isSearchMode ? searchSortOrder : 'desc'
+    const pages = useStorePages({
+        enabled: catalogTab === 'main' && !isSearchDebouncing,
+        viewer: user,
+        searchMode: isSearchMode,
+        releaseChannel,
+        search: searchQuery.trim(),
+        type: isSearchMode && searchType !== 'all' ? searchType : undefined,
+        sortBy: isSearchMode ? searchSort : 'latestRelease',
+        sortOrder: isSearchMode ? searchSortOrder : 'desc',
+    })
+    const { addons, updateAddons } = pages
     const currentCatalog = catalog[releaseChannel]
-    const addons = isSearchMode ? searchAddons : (currentCatalog.addons ?? emptyAddons)
     const newAddons = currentCatalog.newAddons ?? emptyAddons
     const popularAddons = currentCatalog.popularAddons ?? emptyAddons
-    const hasCatalogResults = Boolean(currentCatalog.addons)
     const hasCatalogSections = Boolean(currentCatalog.newAddons && currentCatalog.popularAddons)
-    const loading = isSearchMode ? searchLoading : (!hasCatalogResults && catalogLoading) || (!hasCatalogSections && catalogSectionsLoading)
+    const loading = catalogTab === 'main' && (pages.initialLoading || (!isSearchMode && !hasCatalogSections && catalogSectionsLoading))
     const readCatalog = useEffectEvent(() => currentCatalog)
     const saveCatalogSection = useCallback((channel: 'stable' | 'dev', section: StoreCatalogSection, results: StoreAddon[]) => {
         setCatalog(current => ({ ...current, [channel]: { ...current[channel], [section]: results } }))
@@ -196,28 +200,30 @@ export default function StorePage() {
         return () => observer.disconnect()
     }, [])
 
-    const handleRatingChange = useCallback((addonId: string, summary: AddonRatingSummary) => {
-        const updateAddon = (addon: StoreAddon): StoreAddon =>
-            addon.id === addonId
-                ? {
-                      ...addon,
-                      myRating: summary.myRating,
-                      ratingAverage: summary.average,
-                      ratingCount: summary.count,
-                  }
-                : addon
+    const handleRatingChange = useCallback(
+        (addonId: string, summary: AddonRatingSummary) => {
+            const updateAddon = (addon: StoreAddon): StoreAddon =>
+                addon.id === addonId
+                    ? {
+                          ...addon,
+                          myRating: summary.myRating,
+                          ratingAverage: summary.average,
+                          ratingCount: summary.count,
+                      }
+                    : addon
 
-        const updateCatalog = (sections: StoreCatalog) => ({
-            addons: sections.addons?.map(updateAddon),
-            newAddons: sections.newAddons?.map(updateAddon),
-            popularAddons: sections.popularAddons?.map(updateAddon),
-        })
-        setSearchAddons(current => current.map(updateAddon))
-        setCatalog(current => ({ stable: updateCatalog(current.stable), dev: updateCatalog(current.dev) }))
-        setOwnAddons(current => current.map(updateAddon))
-        setPendingAddons(current => current.map(updateAddon))
-        setSelectedAddon(current => (current ? updateAddon(current) : current))
-    }, [])
+            const updateCatalog = (sections: StoreCatalog) => ({
+                newAddons: sections.newAddons?.map(updateAddon),
+                popularAddons: sections.popularAddons?.map(updateAddon),
+            })
+            updateAddons(updateAddon)
+            setCatalog(current => ({ stable: updateCatalog(current.stable), dev: updateCatalog(current.dev) }))
+            setOwnAddons(current => current.map(updateAddon))
+            setPendingAddons(current => current.map(updateAddon))
+            setSelectedAddon(current => (current ? updateAddon(current) : current))
+        },
+        [updateAddons],
+    )
 
     useEffect(() => {
         const requestedAddonId = String(routeState?.openAddon?.id || routeState?.openAddonId || '').trim()
@@ -254,57 +260,6 @@ export default function StorePage() {
         const timeoutId = window.setTimeout(() => setDebouncedSearchQuery(searchQuery.trim()), 250)
         return () => window.clearTimeout(timeoutId)
     }, [searchQuery])
-
-    useEffect(() => {
-        let active = true
-
-        if (catalogTab !== 'main' || isSearchDebouncing || (!isSearchMode && hasCatalogResults)) return
-        const setLoading = isSearchMode ? setSearchLoading : setCatalogLoading
-
-        const loadAddons = async () => {
-            setLoading(true)
-            try {
-                const response = await apolloClient.query<StoreAddonsQuery>({
-                    query: GetStoreAddonsQuery,
-                    variables: {
-                        page: 1,
-                        releaseChannel,
-                        pageSize: 50,
-                        search: debouncedSearchQuery || undefined,
-                        type: queryType,
-                        sortBy: querySort,
-                        sortOrder: querySortOrder,
-                    },
-                    fetchPolicy: 'no-cache',
-                })
-                const results = response.data?.getStoreAddons?.addons
-                if (!active) return
-                if (isSearchMode) setSearchAddons(Array.isArray(results) ? results : [])
-                else saveCatalogSection(releaseChannel, 'addons', Array.isArray(results) ? results : [])
-            } catch (error) {
-                console.error('[Store] failed to load addons', error)
-                if (active && isSearchMode) setSearchAddons([])
-            } finally {
-                if (active) setLoading(false)
-            }
-        }
-
-        void loadAddons()
-        return () => {
-            active = false
-        }
-    }, [
-        catalogTab,
-        debouncedSearchQuery,
-        hasCatalogResults,
-        isSearchDebouncing,
-        isSearchMode,
-        querySort,
-        querySortOrder,
-        queryType,
-        releaseChannel,
-        saveCatalogSection,
-    ])
 
     useEffect(() => {
         if (catalogTab !== 'main' || isSearchMode) return
@@ -444,9 +399,10 @@ export default function StorePage() {
         const targetStatus = catalogTab === 'moderation' ? 'pending' : 'accepted'
         let relevantAddons = source.filter(addon => addon.currentRelease?.status === targetStatus)
         const normalizedSearch = debouncedSearchQuery.toLocaleLowerCase()
-        if (!normalizedSearch && !isSearchOpen) return relevantAddons
+        // The main catalog is already filtered and ordered across all pages by the server.
+        if (catalogTab === 'main' || (!normalizedSearch && !isSearchOpen)) return relevantAddons
 
-        if (normalizedSearch && catalogTab !== 'main') {
+        if (normalizedSearch) {
             relevantAddons = relevantAddons.filter(addon => {
                 const release = addon.currentRelease
                 return [addon.name, release?.description, ...(release?.authors || []), ...(release?.tags || [])]
@@ -889,6 +845,15 @@ export default function StorePage() {
         )
     }
 
+    const pagination =
+        catalogTab === 'main' && (pages.failed || pages.hasMore) ? (
+            <div className={st.catalogPagination} role="status">
+                {pages.failed && <span>{t('store.catalog.loadError')}</span>}
+                <Button type="button" variant="ghost" uppercase={false} disabled={pages.loading} onClick={pages.loadMore} data-tray-focus="load-more">
+                    {t(pages.failed ? 'store.catalog.retry' : pages.loading ? 'store.catalog.loading' : 'store.catalog.loadMore')}
+                </Button>
+            </div>
+        ) : null
     const searchResults = (
         <section className={st.searchResults}>
             <header className={st.searchResultsHeader}>
@@ -910,11 +875,14 @@ export default function StorePage() {
                     <StoreShimmer count={6} variant="list" />
                 </div>
             ) : !visibleAddons.length ? (
-                <div className={st.storeState}>{t('store.noResults')}</div>
+                (pagination ?? <div className={st.storeState}>{t('store.noResults')}</div>)
             ) : (
-                <StoreVirtualList addons={visibleAddons} scrollElementRef={scrollContainerRef}>
-                    {addon => renderStoreCard(addon, 'list', { installLabel: t('layout.installAction') })}
-                </StoreVirtualList>
+                <>
+                    <StoreVirtualList addons={visibleAddons} scrollElementRef={scrollContainerRef}>
+                        {addon => renderStoreCard(addon, 'list', { installLabel: t('layout.installAction') })}
+                    </StoreVirtualList>
+                    {pagination}
+                </>
             )}
         </section>
     )
@@ -997,6 +965,8 @@ export default function StorePage() {
         <div className={st.storeLoading}>
             <StoreShimmer count={6} variant={catalogTab === 'main' ? 'catalog' : 'list'} />
         </div>
+    ) : !visibleAddons.length && pagination ? (
+        pagination
     ) : !visibleAddons.length ? (
         <div className={st.storeState}>
             {t(hasSearchOrFilter ? 'store.noResults' : catalogTab === 'moderation' ? 'store.pendingEmpty' : 'store.empty')}
@@ -1082,6 +1052,7 @@ export default function StorePage() {
                         </div>
                     ) : null}
                 </div>
+                {pagination}
             </section>
         </>
     )
