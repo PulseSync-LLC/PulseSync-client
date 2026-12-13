@@ -1,4 +1,4 @@
-import React, { useCallback, useContext, useEffect, useId, useRef, useState } from 'react'
+import React, { useCallback, useContext, useEffect, useRef, useState } from 'react'
 
 import { Helmet, HelmetProvider } from '@dr.pogodin/react-helmet'
 import clsx from 'clsx'
@@ -12,6 +12,7 @@ import { useModalContext } from '@app/providers/modal'
 import Header from '@widgets/layout/header'
 import { LayoutInstallersContext } from '@widgets/layout/model/useLayoutInstallers'
 import ModUpdateBanner from '@widgets/layout/ui/ModUpdateBanner'
+import Preloader from '@widgets/preloader'
 import userContext from '@entities/user/model/context'
 import { desktopApi } from '@shared/desktop/desktopApi'
 import { staticAsset } from '@shared/lib/staticAssets'
@@ -41,7 +42,7 @@ const Layout: React.FC<LayoutProps> = ({ title, titleDetail, children, goBack })
     const { isExperimentEnabled, loading: experimentsLoading } = useExperiments()
     const [isPreparingUpdate, setIsPreparingUpdate] = useState(false)
     const updateDialogRef = useRef<HTMLDialogElement>(null)
-    const updateTitleId = useId()
+    const updateTitle = t('updates.preparingTitle')
     const installers = useContext(LayoutInstallersContext)
     const listening = useListening()
     const storePageEnabled = !experimentsLoading && isExperimentEnabled(CLIENT_EXPERIMENTS.ClientExtensionStoreAccess, false)
@@ -167,11 +168,10 @@ const Layout: React.FC<LayoutProps> = ({ title, titleDetail, children, goBack })
             <dialog
                 ref={updateDialogRef}
                 className={pageStyles.clientUpdateOverlay}
-                aria-labelledby={updateTitleId}
+                aria-label={updateTitle}
                 onCancel={event => event.preventDefault()}
             >
-                <span className={pageStyles.clientUpdateSpinner} role="progressbar" aria-labelledby={updateTitleId} />
-                <p id={updateTitleId}>{t('updates.preparingTitle')}</p>
+                {isPreparingUpdate && <Preloader status={updateTitle} />}
             </dialog>
         </HelmetProvider>
     )

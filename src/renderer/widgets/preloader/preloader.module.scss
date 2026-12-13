@@ -2,22 +2,35 @@
     position: absolute;
     inset: 0;
 
-    display: flex;
+    display: grid;
 
-    align-items: center;
-    justify-content: center;
+    // Keep the artwork centered at the same position as the pre-React overlay.
+    grid-template-rows: 1fr auto 1fr;
 
-    width: -webkit-fill-available;
+    justify-items: center;
 
-    font-family: Arial, sans-serif;
-
-    color: var(--text-primary);
-
-    outline: 1px solid var(--BorderColor);
-
-    background: var(--Main);
-    border-radius: 8px;
-
-    transition: ease-in-out all 0.2s;
+    background: var(--background);
     -webkit-app-region: drag;
+
+    > img {
+        grid-row: 2;
+    }
+
+    > p {
+        grid-row: 3;
+
+        align-self: start;
+
+        padding-inline: 16px;
+        margin: 16px 0 0;
+
+        font-size: 18px;
+        font-weight: 700;
+
+        line-height: 1.4;
+
+        color: var(--text-primary);
+
+        text-align: center;
+    }
 }

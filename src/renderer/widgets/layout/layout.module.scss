@@ -367,50 +367,17 @@
     padding: 0;
     margin: 0;
 
-    font-size: 18px;
-    font-weight: 700;
-
-    color: var(--text-primary);
-
-    background: var(--surface-primary);
+    background: var(--background);
     border: 0;
 
-    &[open] {
-        display: flex;
-
-        flex-direction: column;
-
-        gap: 16px;
-
-        align-items: center;
-        justify-content: center;
-
-        @media (prefers-reduced-motion: no-preference) {
+    @media (prefers-reduced-motion: no-preference) {
+        &[open] {
             animation: clientUpdateFadeIn 260ms ease-out both;
         }
     }
 
     &::backdrop {
         background: transparent;
-    }
-
-    p {
-        margin: 0;
-    }
-}
-
-.clientUpdateSpinner {
-    box-sizing: border-box;
-
-    inline-size: 36px;
-    block-size: 36px;
-
-    border: 3px solid var(--border);
-    border-block-start-color: var(--accent);
-    border-radius: 50%;
-
-    @media (prefers-reduced-motion: no-preference) {
-        animation: clientUpdateSpin 900ms linear infinite;
     }
 }
 
@@ -421,11 +388,5 @@
 
     to {
         opacity: 1;
-    }
-}
-
-@keyframes clientUpdateSpin {
-    to {
-        transform: rotate(1turn);
     }
 }
