@@ -67,7 +67,7 @@ class BackgroundTasks {
         const userId = this.userId
         const result = await installStoreAddon(
             { ...request, openAfterInstall: false },
-            { isAuthorized: () => !!userId && this.userId === userId, queueAddonOpen: () => {} },
+            { isAuthorized: () => !!userId && this.userId === userId, queueAddonOpen: () => {}, preserveLocalAddons: true },
         )
         if (result.success && this.userId === userId) this.onNotice({ type: 'addons-changed' })
         return result

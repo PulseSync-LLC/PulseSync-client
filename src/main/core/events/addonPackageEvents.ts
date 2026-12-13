@@ -285,7 +285,11 @@ export const registerAddonPackageEvents = ({
 
 export async function installStoreAddon(
     payload: DesktopInstallStoreAddonRequest,
-    { isAuthorized, queueAddonOpen }: { isAuthorized: () => boolean; queueAddonOpen: (addonName: string) => void },
+    {
+        isAuthorized,
+        queueAddonOpen,
+        preserveLocalAddons,
+    }: { isAuthorized: () => boolean; queueAddonOpen: (addonName: string) => void; preserveLocalAddons?: boolean },
 ) {
     let tempArchivePath = ''
 
@@ -362,7 +366,7 @@ export async function installStoreAddon(
             installSource: 'store',
             storeAddonId: addonId,
             releaseChannel,
-            preserveLocalAddons: !!payload.cloudSession,
+            preserveLocalAddons: !!payload.cloudSession || preserveLocalAddons,
             validateLegacyStoreUpdate: reviewReleaseId
                 ? undefined
                 : () => assertLegacyAddonUpdateAllowed(authToken, payload.legacyAddonRestrictionsOverrideGroup),
@@ -375,7 +379,7 @@ export async function installStoreAddon(
         return { success: true, addonName }
     } catch (error: any) {
         if (error instanceof LocalAddonConflictError) {
-            logger.main.info(`Skipped cloud restore of store addon "${payload?.id}": a local addon would be replaced`)
+            logger.main.info(`Skipped installation of store addon "${payload?.id}": a local addon would be replaced`)
             return { success: false, reason: error.message }
         }
         logger.main.error(`Failed to install store addon "${payload?.title || 'unknown'}":`, error)

@@ -83,17 +83,12 @@ export const resolveAddonDisplayName = (ref: unknown): string => resolveAddonIde
 
 export const resolveAddonId = (ref: unknown): string => resolveAddonIdentity(ref)?.id || ''
 
-export const findAddonByPublicationFingerprint = (fingerprint: unknown, installSource?: 'local' | 'store'): AddonMetadataRecord | null => {
-    const normalizedFingerprint = readText(fingerprint)
-    if (!normalizedFingerprint) return null
-
-    return (
-        listAddonMetadata().find(item => {
-            if (installSource && item.installSource !== installSource) {
-                return false
-            }
-
-            return readText(item.fingerprint) === normalizedFingerprint
-        }) ?? null
-    )
+export const findStoreInstallTarget = (storeAddonId: string | undefined, fingerprint: string): AddonMetadataRecord | undefined => {
+    const installed = listAddonMetadata()
+    const storeId = readText(storeAddonId).toLowerCase()
+    const matchingStore = installed
+        .filter(item => storeId && item.installSource === 'store' && item.storeAddonId?.toLowerCase() === storeId)
+        .sort((left, right) => left.directoryName.localeCompare(right.directoryName))
+    if (matchingStore.length || !fingerprint) return matchingStore[0]
+    return installed.find(item => item.installSource === 'local' && item.fingerprint === fingerprint)
 }
