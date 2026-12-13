@@ -14,7 +14,7 @@ const UpdateChannelOverrideButton: React.FC = () => {
     const { Modals, openModal } = useModalContext()
     const { busy, pending } = useClientUpdateChannel()
     const isSwitchBlocked = busy || pending === 'saving'
-    const label = isSwitchBlocked ? t('header.updateChannel.busy') : t('header.updateChannel.open')
+    const label = t(pending === 'saving' ? 'header.updateChannel.saving' : busy ? 'header.updateChannel.busy' : 'header.updateChannel.open')
 
     return (
         <TooltipButton tooltipText={label} side="bottom" as="div" className={styles.devOverridesTrigger}>
@@ -23,7 +23,7 @@ const UpdateChannelOverrideButton: React.FC = () => {
                 type="button"
                 className={styles.headerIconButton}
                 aria-label={label}
-                onClick={() => openModal(Modals.UPDATE_CHANNEL_OVERRIDE)}
+                onClick={() => openModal(Modals.SETTINGS, { activeSection: 'updates' })}
             >
                 <img src={staticAsset('assets/icons/ui/header-routing.svg')} alt="" aria-hidden="true" />
             </button>

@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 
 import config from '@common/appConfig'
 import { STABLE_MOD_SOURCE } from '@common/types/modSource'
+import { useClientUpdateChannel } from '@app/providers/ClientUpdateChannelProvider'
 import { CLIENT_EXPERIMENTS, useExperiments } from '@app/providers/experiments'
 import { useModalContext } from '@app/providers/modal'
 import { useObsWidgetInstallation } from '@features/settings/model/useObsWidgetInstallation'
@@ -17,7 +18,6 @@ import type { ModInterface } from '@entities/mod/model/modInterface'
 import type SettingsInterface from '@entities/settings/model/settings.interface'
 
 export type UpdateSource = 'backend' | 'github'
-type UpdateStatus = 'IDLE' | 'CHECKING' | 'DOWNLOADING' | 'DOWNLOADED'
 
 export function useSettingsActions(enabled: boolean) {
     const { t, i18n } = useTranslation()
@@ -25,7 +25,9 @@ export function useSettingsActions(enabled: boolean) {
     const { Modals, openModal } = useModalContext()
     const { isExperimentEnabled } = useExperiments()
     const [updateSource, setUpdateSourceState] = useState<UpdateSource>('backend')
-    const [updateStatus, setUpdateStatus] = useState<UpdateStatus>('IDLE')
+    const [sourceSaving, setSourceSaving] = useState(false)
+    const clientChannel = useClientUpdateChannel()
+    const { refresh: refreshChannel } = clientChannel
     const [desktopRuntime, setDesktopRuntime] = useState({ isLinux: false, isWindows: false })
     const [musicStartupSaving, setMusicStartupSaving] = useState(false)
     const [modSourceCatalog, setModSourceCatalog] = useState<ModSourceCatalog>({
@@ -36,7 +38,7 @@ export function useSettingsActions(enabled: boolean) {
 
     const subscriptionPageEnabled = isExperimentEnabled(CLIENT_EXPERIMENTS.WebSubscriptionsPage, false)
     const canResetAsarPath = desktopRuntime.isLinux && Boolean(app.settings.modSavePath)
-    const updateSourceSwitchBlocked = updateStatus === 'CHECKING' || updateStatus === 'DOWNLOADING'
+    const updateSourceSwitchBlocked = sourceSaving || clientChannel.busy || clientChannel.pending === 'saving'
 
     const openAppDirectory = () => desktopApi.system.openAppDirectory()
     const openObsWidgetDirectory = () => desktopApi.system.openObsWidgetDirectory()
@@ -222,29 +224,21 @@ export function useSettingsActions(enabled: boolean) {
     useEffect(() => {
         if (!enabled) return
 
-        void Promise.all([desktopApi.updates.getSource(), desktopApi.updates.getStatus()])
-            .then(([nextSource, nextStatus]) => {
-                setUpdateSourceState((nextSource as UpdateSource) || 'backend')
-                setUpdateStatus((nextStatus as UpdateStatus) || 'IDLE')
+        let active = true
+        void refreshChannel()
+        void desktopApi.updates
+            .getSource()
+            .then(source => {
+                if (active) setUpdateSourceState(source === 'github' ? 'github' : 'backend')
             })
             .catch(() => {
-                setUpdateSourceState('backend')
-                setUpdateStatus('IDLE')
+                if (active) setUpdateSourceState('backend')
             })
 
-        const unsubscribers = [
-            desktopApi.updates.onCheck(payload => {
-                const data = payload as { checking?: boolean; updateAvailable?: boolean }
-                if (data?.checking) setUpdateStatus('CHECKING')
-                else if (!data?.updateAvailable) setUpdateStatus('IDLE')
-            }),
-            desktopApi.updates.onDownloadProgress(() => setUpdateStatus('DOWNLOADING')),
-            desktopApi.updates.onDownloadFinished(() => setUpdateStatus('DOWNLOADED')),
-            desktopApi.updates.onDownloadFailed(() => setUpdateStatus('IDLE')),
-        ].filter(Boolean) as Array<() => void>
-
-        return () => unsubscribers.forEach(unsubscribe => unsubscribe())
-    }, [enabled])
+        return () => {
+            active = false
+        }
+    }, [enabled, refreshChannel])
 
     useEffect(() => {
         if (!enabled) return
@@ -281,7 +275,8 @@ export function useSettingsActions(enabled: boolean) {
     }, [enabled])
 
     const setReleaseSource = async (nextSource: UpdateSource) => {
-        if (nextSource === updateSource) return
+        if (nextSource === updateSource || updateSourceSwitchBlocked) return
+        setSourceSaving(true)
         try {
             const response = (await desktopApi.updates.setSource(nextSource)) as { source?: UpdateSource } | undefined
             const appliedSource = response?.source || nextSource
@@ -296,6 +291,8 @@ export function useSettingsActions(enabled: boolean) {
         } catch (error) {
             const isBusy = error instanceof Error && error.message === 'UPDATE_SOURCE_BUSY'
             toast.custom('error', t('common.errorTitle'), isBusy ? t('contextMenu.updates.busy') : t('contextMenu.updates.sourceChangeError'))
+        } finally {
+            setSourceSaving(false)
         }
     }
 
@@ -339,6 +336,7 @@ export function useSettingsActions(enabled: boolean) {
         checkAppUpdates: () => desktopApi.updates.check({ manual: true }),
         checkModUpdates: () => checkModUpdates(app, { manual: true }),
         clearModCache,
+        clientChannel,
         collectLogs,
         copyWidgetPath,
         deleteMod,
@@ -353,7 +351,6 @@ export function useSettingsActions(enabled: boolean) {
         openBoostyUrl,
         openObsWidgetDirectory,
         openSubscriptionPage,
-        openUpdateChannelModal: () => openModal(Modals.UPDATE_CHANNEL_OVERRIDE),
         openAppChangelog: () => openModal(Modals.APP_CHANGELOG),
         openModChangelog: () => openModal(Modals.MOD_CHANGELOG),
         removeObsWidget,

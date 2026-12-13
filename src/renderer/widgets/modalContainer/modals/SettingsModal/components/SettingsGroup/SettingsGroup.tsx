@@ -10,13 +10,14 @@ interface SettingsGroupProps {
     group: SettingsGroupSchema
 }
 
-function SettingsDropdown({ choices, titleId }: { choices: SettingsChoiceItem[]; titleId: string }) {
+function SettingsDropdown({ choices, titleId, hint }: { choices: SettingsChoiceItem[]; titleId: string; hint?: string }) {
     const selected = choices.find(choice => choice.selected)
     return (
         <select
             className={styles.dropdown}
             aria-labelledby={titleId}
             aria-description={selected?.description}
+            aria-describedby={hint ? `${titleId}-hint` : undefined}
             value={selected?.id}
             disabled={choices.every(choice => choice.disabled)}
             onChange={event => choices.find(choice => choice.id === event.currentTarget.value)?.onSelect()}
@@ -34,7 +35,7 @@ function SettingsDropdown({ choices, titleId }: { choices: SettingsChoiceItem[];
 }
 
 function SettingsGroupItems({ group, titleId }: SettingsGroupProps & { titleId: string }) {
-    if (group.kind === 'dropdown') return <SettingsDropdown choices={group.items} titleId={titleId} />
+    if (group.kind === 'dropdown') return <SettingsDropdown choices={group.items} titleId={titleId} hint={group.hint} />
     if (group.kind !== 'segmented') {
         return (
             <div className={styles.items}>
@@ -81,6 +82,11 @@ const SettingsGroup: React.FC<SettingsGroupProps> = ({ group }) => {
                 {group.meta && <span className={styles.meta}>{group.meta}</span>}
             </div>
             <SettingsGroupItems group={group} titleId={titleId} />
+            {group.kind === 'dropdown' && group.hint && (
+                <div className={styles.hint} id={`${titleId}-hint`} role="status">
+                    {group.hint}
+                </div>
+            )}
         </section>
     )
 }

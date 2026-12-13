@@ -161,6 +161,10 @@
 
         border-radius: 8px;
 
+        &:disabled {
+            opacity: 1;
+        }
+
         &:checked {
             background: var(--active);
         }
@@ -174,6 +178,16 @@
             outline-offset: -2px;
         }
     }
+}
+
+.hint {
+    margin-top: 6px;
+
+    font-size: 12px;
+
+    line-height: 1.4;
+
+    color: var(--text-secondary);
 }
 
 .items {

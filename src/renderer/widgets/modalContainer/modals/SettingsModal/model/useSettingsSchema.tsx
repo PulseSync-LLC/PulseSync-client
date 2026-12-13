@@ -52,6 +52,23 @@ export function useSettingsSchema({
     const isModInstalled = app.mod.installed && Boolean(app.mod.version)
     const backendSelected = !actions.isAutonomousMode && actions.updateSource === 'backend'
     const githubSelected = actions.isAutonomousMode || actions.updateSource === 'github'
+    const { clientChannel } = actions
+    // Choosing the build channel clears the override, exactly like the default option.
+    const channelItems = clientChannel.options
+        .filter(option => option.value !== clientChannel.state?.buildChannel || option.selected)
+        .map(option => ({
+            id: option.value,
+            label: option.label,
+            description:
+                option.value === 'unavailable'
+                    ? undefined
+                    : option.disabled
+                      ? t('header.updateChannel.switchDisabled')
+                      : t(`header.updateChannel.description.${option.value}`),
+            selected: option.selected,
+            disabled: option.disabled || actions.updateSourceSwitchBlocked || !!clientChannel.pending,
+            onSelect: () => void clientChannel.select(option.value),
+        }))
     const selectedModSource = actions.modSourceCatalog.selected
     const branchSourceItems = actions.modSourceCatalog.branches.map(build => ({
         id: `mod-source-branch-${build.branch}`,
@@ -503,20 +520,26 @@ export function useSettingsSchema({
                                 ],
                             },
                             {
+                                id: 'update-channel',
+                                kind: 'dropdown',
+                                title: t('contextMenu.updates.channel'),
+                                meta: clientChannel.pending === 'saving' ? t('header.updateChannel.saving') : undefined,
+                                hint: clientChannel.busy
+                                    ? t('header.updateChannel.busy')
+                                    : clientChannel.downloaded
+                                      ? t('header.updateChannel.downloadedHint')
+                                      : undefined,
+                                items: channelItems,
+                            },
+                            {
                                 id: 'update-actions',
                                 title: t('settingsModal.actions.title'),
                                 items: [
                                     {
-                                        id: 'open-update-channel',
-                                        kind: 'action',
-                                        label: t('contextMenu.updates.channel'),
-                                        disabled: actions.updateSourceSwitchBlocked,
-                                        onClick: actions.openUpdateChannelModal,
-                                    },
-                                    {
                                         id: 'check-app-updates',
                                         kind: 'action',
                                         label: t('contextMenu.updates.checkAppUpdates'),
+                                        disabled: clientChannel.pending === 'saving',
                                         onClick: actions.checkAppUpdates,
                                     },
                                     {

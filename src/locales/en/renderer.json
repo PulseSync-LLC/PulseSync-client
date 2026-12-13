@@ -880,24 +880,21 @@
         },
         "updateChannel": {
             "open": "Update channel",
-            "title": "Update channel",
-            "buildChannel": "Build",
-            "currentChannel": "Current",
-            "overrideChannel": "Override",
-            "noOverride": "none",
-            "selectLabel": "Switch to",
             "optionDefault": "Default ({{channel}})",
             "optionBeta": "beta",
             "optionDev": "dev",
-            "apply": "Apply",
+            "description": {
+                "default": "Use the channel of the installed build",
+                "beta": "Beta releases of the client",
+                "dev": "Development builds"
+            },
             "saving": "Saving…",
             "saved": "Switched to {{channel}}.",
             "loadError": "Failed to load update channel settings.",
             "saveError": "Failed to save the update channel.",
             "busy": "Channel switching is unavailable while an update is being checked or downloaded.",
-            "downloadedHint": "The downloaded update will be cleared, then the selected channel will be checked again.",
-            "switchDisabled": "Switching from dev to beta is currently unavailable.",
-            "nextChannel": "After apply: {{channel}}"
+            "downloadedHint": "Changing channels will discard the downloaded update and check the new channel for updates.",
+            "switchDisabled": "Switching from dev to beta is currently unavailable."
         },
         "settings": "Settings",
         "unknownBranch": "unknown",

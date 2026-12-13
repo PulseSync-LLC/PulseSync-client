@@ -43,7 +43,7 @@ export type SettingsGroupSchema = {
 } & (
     | { kind?: 'list'; items: SettingsItem[] }
     | { kind: 'segmented'; items: SettingsChoiceItem[] }
-    | { kind: 'dropdown'; items: SettingsChoiceItem[] }
+    | { kind: 'dropdown'; items: SettingsChoiceItem[]; hint?: string }
 )
 
 export type SettingsSectionContent =

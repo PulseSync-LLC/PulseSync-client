@@ -15,7 +15,6 @@ import PlayerProvider from '@app/providers/PlayerProvider'
 import { useSocketContext } from '@app/providers/socket'
 import { LayoutInstallersContext, useLayoutInstallers } from '@widgets/layout/model/useLayoutInstallers'
 import ModIntegrityRepairModal from '@widgets/modalContainer/modals/ModIntegrityRepairModal'
-import UpdateChannelOverrideModal from '@widgets/modalContainer/modals/UpdateChannelOverrideModal'
 import Preloader from '@widgets/preloader'
 import { useCloudSettings } from '@features/settings/model/useCloudSettings'
 import UserContext from '@entities/user/model/context'
@@ -262,7 +261,6 @@ export default function AppProviders({
                             <LegacyAddonRestrictionsController addons={addons} onChange={onLegacyAddonRestrictionsChange} user={user} />
                             <ClientUpdateChannelProvider>
                                 <DeferredSettingsModal onNavigate={path => void router.navigate(path)} />
-                                <UpdateChannelOverrideModal />
                                 <NotificationsProvider value={notificationsValue}>
                                     <PlayerProvider>
                                         <CssVarsProvider>
