@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useState } from 'react'
 
 import { useTranslation } from 'react-i18next'
 
@@ -6,6 +6,7 @@ import config from '@common/appConfig'
 import { STABLE_MOD_SOURCE } from '@common/types/modSource'
 import { CLIENT_EXPERIMENTS, useExperiments } from '@app/providers/experiments'
 import { useModalContext } from '@app/providers/modal'
+import { useObsWidgetInstallation } from '@features/settings/model/useObsWidgetInstallation'
 import { installModRelease, prepareModReleaseUpdate } from '@entities/mod/lib/installModRelease'
 import userContext from '@entities/user/model/context'
 import { desktopApi } from '@shared/desktop/desktopApi'
@@ -20,10 +21,9 @@ type UpdateStatus = 'IDLE' | 'CHECKING' | 'DOWNLOADING' | 'DOWNLOADED'
 
 export function useSettingsActions(enabled: boolean) {
     const { t, i18n } = useTranslation()
-    const { app, setApp, widgetInstalled, setWidgetInstalled, isAutonomousMode, checkModUpdates, cloudSettings } = useContext(userContext)
+    const { app, setApp, widgetStatus, setWidgetStatus, isAutonomousMode, checkModUpdates, cloudSettings } = useContext(userContext)
     const { Modals, openModal } = useModalContext()
     const { isExperimentEnabled } = useExperiments()
-    const widgetDownloadToastIdRef = useRef<string | null>(null)
     const [updateSource, setUpdateSourceState] = useState<UpdateSource>('backend')
     const [updateStatus, setUpdateStatus] = useState<UpdateStatus>('IDLE')
     const [desktopRuntime, setDesktopRuntime] = useState({ isLinux: false })
@@ -87,61 +87,7 @@ export function useSettingsActions(enabled: boolean) {
         window.localStorage.removeItem('lastNotifiedModVersion')
     }
 
-    const downloadObsWidget = () => {
-        if (widgetInstalled !== false) return
-        const handleProgress = ({ progress }: { progress: number }) => {
-            if (widgetDownloadToastIdRef.current) {
-                toast.update(widgetDownloadToastIdRef.current, {
-                    kind: 'loading',
-                    title: t('obsWidget.downloading'),
-                    msg: t('layout.downloadProgressLabel'),
-                    value: progress,
-                })
-            } else {
-                widgetDownloadToastIdRef.current = toast.custom(
-                    'loading',
-                    t('obsWidget.downloading'),
-                    t('layout.downloadProgressLabel'),
-                    { duration: Infinity },
-                    progress,
-                )
-            }
-        }
-
-        let unsubscribeProgress = () => {}
-        let unsubscribeSuccess = () => {}
-        let unsubscribeFailure = () => {}
-        const cleanup = () => {
-            unsubscribeProgress()
-            unsubscribeSuccess()
-            unsubscribeFailure()
-        }
-
-        unsubscribeProgress = desktopApi.widgets.onDownloadProgress(payload => handleProgress(payload as { progress: number }))
-        unsubscribeSuccess = desktopApi.widgets.onDownloadSuccess(() => {
-            cleanup()
-            if (widgetDownloadToastIdRef.current) {
-                toast.custom('success', t('common.doneTitle'), t('obsWidget.installSuccess'), { id: widgetDownloadToastIdRef.current })
-                widgetDownloadToastIdRef.current = null
-            } else {
-                toast.custom('success', t('common.doneTitle'), t('obsWidget.installSuccess'))
-            }
-            setWidgetInstalled(true)
-        })
-        unsubscribeFailure = desktopApi.widgets.onDownloadFailure(payload => {
-            const error = (payload as { error?: string }).error
-            cleanup()
-            if (widgetDownloadToastIdRef.current) {
-                toast.custom('error', t('common.errorTitle'), t('obsWidget.downloadError', { message: error }), {
-                    id: widgetDownloadToastIdRef.current,
-                })
-                widgetDownloadToastIdRef.current = null
-            } else {
-                toast.custom('error', t('common.errorTitle'), t('obsWidget.downloadError', { message: error }))
-            }
-        })
-        desktopApi.widgets.downloadObs()
-    }
+    const downloadObsWidget = useObsWidgetInstallation()
 
     const removeObsWidget = () => {
         const toastId = toast.custom('info', t('common.waitTitle'), t('obsWidget.removing'))
@@ -152,7 +98,7 @@ export function useSettingsActions(enabled: boolean) {
             unsubscribeSuccess()
             unsubscribeFailure()
             toast.custom('success', t('common.doneTitle'), t('obsWidget.removeSuccess'), { id: toastId })
-            setWidgetInstalled(false)
+            setWidgetStatus('missing')
         })
         unsubscribeFailure = desktopApi.widgets.onRemoveFailure(payload => {
             unsubscribeSuccess()
@@ -402,6 +348,6 @@ export function useSettingsActions(enabled: boolean) {
         toggleSetting,
         updateSource,
         updateSourceSwitchBlocked,
-        widgetInstalled,
+        widgetStatus,
     }
 }

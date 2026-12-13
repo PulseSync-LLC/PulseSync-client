@@ -1,5 +1,5 @@
 import type { CloudSettingsStatus } from '@common/cloudSettings'
-import type { DesktopInstallModRequest } from '@common/desktopApi/contract'
+import type { DesktopInstallModRequest, DesktopObsWidgetStatus } from '@common/desktopApi/contract'
 import type Addon from '@entities/addon/model/addon.interface'
 import type { AppInfoInterface } from '@entities/appInfo/model/appinfo.interface'
 import type { ModInterface } from '@entities/mod/model/modInterface'
@@ -19,6 +19,8 @@ export type SettingsUpdater = SettingsInterface | ((prev: SettingsInterface) => 
 export type EmitGateway = (event: OutgoingGatewayEvent, payload: unknown) => void
 export type CheckModUpdates = (app: SettingsInterface, options?: { manual?: boolean; silentNotInstalled?: boolean }) => Promise<void>
 
+export type WidgetStatus = DesktopObsWidgetStatus | 'installing' | null
+
 export type UserContextValue = {
     cloudSettings: CloudSettingsControl
     user: UserInterface
@@ -30,8 +32,8 @@ export type UserContextValue = {
     setMusicInstalled: Dispatch<SetStateAction<boolean | null>>
     musicVersion: string | null
     setMusicVersion: Dispatch<SetStateAction<string | null>>
-    widgetInstalled: boolean | null
-    setWidgetInstalled: Dispatch<SetStateAction<boolean | null>>
+    widgetStatus: WidgetStatus
+    setWidgetStatus: Dispatch<SetStateAction<WidgetStatus>>
     socketConnected: boolean
     app: SettingsInterface
     setApp: Dispatch<SetStateAction<SettingsInterface>>

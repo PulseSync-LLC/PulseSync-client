@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useState } from 'react'
 
 import { useTranslation } from 'react-i18next'
 
@@ -9,6 +9,7 @@ import HomeNewsSection from '@pages/home/ui/HomeNewsSection'
 import HomePrimaryComponentsSection, { type HomeBranchPicker } from '@pages/home/ui/HomePrimaryComponentsSection'
 import HomeSecondaryComponentsSection from '@pages/home/ui/HomeSecondaryComponentsSection'
 import PageLayout from '@widgets/layout/PageLayout'
+import { useObsWidgetInstallation } from '@features/settings/model/useObsWidgetInstallation'
 import { installModRelease, prepareModReleaseUpdate } from '@entities/mod/lib/installModRelease'
 import { isModReleaseUpdateAvailable } from '@entities/mod/lib/modReleaseUpdate'
 import UserContext from '@entities/user/model/context'
@@ -42,24 +43,12 @@ const DEFAULT_CLIENT_CHANNEL_STATE: ClientChannelState = {
 const normalizeUpdateChannel = (value: unknown): UpdateChannel => (value === 'dev' ? 'dev' : 'beta')
 
 export default function HomePage() {
-    const {
-        app,
-        setApp,
-        modInfo,
-        preparedModUpdate,
-        isModUpdating,
-        musicInstalled,
-        musicVersion,
-        widgetInstalled,
-        setWidgetInstalled,
-        isAutonomousMode,
-        checkModUpdates,
-    } = useContext(UserContext)
+    const { app, setApp, modInfo, preparedModUpdate, isModUpdating, musicInstalled, musicVersion, widgetStatus, isAutonomousMode, checkModUpdates } =
+        useContext(UserContext)
     const { t } = useTranslation()
     const { Modals, openModal } = useModalContext()
     const { isExperimentEnabled, loading: experimentsLoading } = useExperiments()
 
-    const [isObsInstalling, setIsObsInstalling] = useState(false)
     const [subcomponentsMeta, setSubcomponentsMeta] = useState<SubcomponentsMeta | undefined>(undefined)
     const [clientChannelState, setClientChannelState] = useState<ClientChannelState>(DEFAULT_CLIENT_CHANNEL_STATE)
     const [clientChannelSelection, setClientChannelSelection] = useState<ChannelSelection>('default')
@@ -68,7 +57,6 @@ export default function HomePage() {
     const [modSourceCatalog, setModSourceCatalog] = useState<ModSourceCatalog>({ branches: [], selected: app.settings.modSource })
     const [modSourceLoading, setModSourceLoading] = useState(false)
     const [modSourceLoaded, setModSourceLoaded] = useState(false)
-    const widgetDownloadToastIdRef = useRef<string | null>(null)
     const allowDevToBetaSwitch = !experimentsLoading && isExperimentEnabled(CLIENT_EXPERIMENTS.ClientDevToBetaSwitch, false)
 
     const openAppChangelogModal = useCallback(() => openModal(Modals.APP_CHANGELOG), [Modals.APP_CHANGELOG, openModal])
@@ -382,70 +370,13 @@ export default function HomePage() {
         [subcomponentsMeta],
     )
 
-    const installObsWidget = useCallback(() => {
-        if (widgetInstalled !== false || isObsInstalling) return
-
-        let unsubscribeProgress = () => {}
-        let unsubscribeSuccess = () => {}
-        let unsubscribeFailure = () => {}
-
-        const cleanupListeners = () => {
-            unsubscribeProgress()
-            unsubscribeSuccess()
-            unsubscribeFailure()
-        }
-
-        const handleProgress = ({ progress }: { progress: number }) => {
-            if (widgetDownloadToastIdRef.current) {
-                toast.update(widgetDownloadToastIdRef.current, {
-                    kind: 'loading',
-                    title: t('obsWidget.downloading'),
-                    msg: t('layout.downloadProgressLabel'),
-                    value: progress,
-                })
-            } else {
-                const id = toast.custom('loading', t('obsWidget.downloading'), t('layout.downloadProgressLabel'), { duration: Infinity }, progress)
-                widgetDownloadToastIdRef.current = id
-            }
-        }
-
-        const handleSuccess = () => {
-            cleanupListeners()
-            if (widgetDownloadToastIdRef.current) {
-                toast.custom('success', t('common.doneTitle'), t('obsWidget.installSuccess'), { id: widgetDownloadToastIdRef.current })
-                widgetDownloadToastIdRef.current = null
-            } else {
-                toast.custom('success', t('common.doneTitle'), t('obsWidget.installSuccess'))
-            }
-            setWidgetInstalled(true)
-            setIsObsInstalling(false)
-        }
-
-        const handleFailure = (args: { error?: string }) => {
-            cleanupListeners()
-            if (widgetDownloadToastIdRef.current) {
-                toast.custom('error', t('common.errorTitle'), t('obsWidget.downloadError', { message: args?.error }), {
-                    id: widgetDownloadToastIdRef.current,
-                })
-                widgetDownloadToastIdRef.current = null
-            } else {
-                toast.custom('error', t('common.errorTitle'), t('obsWidget.downloadError', { message: args?.error }))
-            }
-            setIsObsInstalling(false)
-        }
-
-        setIsObsInstalling(true)
-        unsubscribeProgress = desktopApi.widgets.onDownloadProgress(payload => handleProgress(payload as { progress: number }))
-        unsubscribeSuccess = desktopApi.widgets.onDownloadSuccess(handleSuccess)
-        unsubscribeFailure = desktopApi.widgets.onDownloadFailure(payload => handleFailure(payload as { error?: string }))
-        desktopApi.widgets.downloadObs()
-    }, [isObsInstalling, setWidgetInstalled, t, widgetInstalled])
+    const installObsWidget = useObsWidgetInstallation()
 
     const openObsWidgetFolder = useCallback(() => {
-        if (!widgetInstalled) return
+        if (widgetStatus !== 'installed') return
 
         desktopApi.system.openObsWidgetDirectory()
-    }, [widgetInstalled])
+    }, [widgetStatus])
 
     const openObsWidgetPreview = useCallback(async () => {
         try {
@@ -517,8 +448,7 @@ export default function HomePage() {
                         />
                         <HomeSecondaryComponentsSection
                             items={secondaryComponentsWithVersionLabels}
-                            isObsInstalled={widgetInstalled}
-                            isObsInstalling={isObsInstalling}
+                            widgetStatus={widgetStatus}
                             onInstallObsWidget={installObsWidget}
                             onOpenObsWidgetFolder={openObsWidgetFolder}
                             onOpenObsWidgetPreview={openObsWidgetPreview}

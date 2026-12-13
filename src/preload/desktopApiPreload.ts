@@ -529,6 +529,7 @@ const createPulseSyncDesktopApi = (): PulseSyncDesktopApi => ({
     },
 
     widgets: {
+        getObsStatus: () => ipcRenderer.invoke(MainEvents.CHECK_OBS_WIDGET_INSTALLED, 'status'),
         checkObsInstalled: () => ipcRenderer.invoke(MainEvents.CHECK_OBS_WIDGET_INSTALLED),
 
         downloadObs: () => ipcRenderer.send(MainEvents.DOWNLOAD_OBS_WIDGET),

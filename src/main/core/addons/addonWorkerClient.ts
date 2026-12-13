@@ -2,11 +2,13 @@ import path from 'node:path'
 import { Worker } from 'node:worker_threads'
 
 import type {
+    AddonArchiveTarget,
     AddonValidationOutcome,
     AddonWorkerRequest,
     AddonWorkerRequestMessage,
     AddonWorkerResponseMessage,
     AddonWorkerResult,
+    PackagedAddon,
 } from './workerProtocol'
 
 const IDLE_TIMEOUT_MS = 15_000
@@ -109,6 +111,12 @@ export async function validateAddonInWorker(content: string): Promise<AddonValid
     const result = await requestAddonWorker({ operation: 'validate', content })
     if (result.operation !== 'validate') throw new Error('Unexpected addon worker validation response')
     return result.validation
+}
+
+export async function packageAddonInWorker(addonPath: string, target: AddonArchiveTarget): Promise<PackagedAddon> {
+    const result = await requestAddonWorker({ operation: 'package', addonPath, target })
+    if (result.operation !== 'package') throw new Error('Unexpected addon worker packaging response')
+    return result.archive
 }
 
 export async function extractAddonArchiveInWorker(archivePath: string, stagingDir: string): Promise<string> {

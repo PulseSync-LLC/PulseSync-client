@@ -6,6 +6,8 @@ import { desktopApi } from '@shared/desktop/desktopApi'
 
 import type Addon from '@entities/addon/model/addon.interface'
 import type SettingsInterface from '@entities/settings/model/settings.interface'
+import type { WidgetStatus } from '@entities/user/model/context/types'
+
 type Params = {
     appRef: MutableRefObject<SettingsInterface>
     fetchModInfo: (app: SettingsInterface, options?: { useHydratedMod?: boolean }) => Promise<void>
@@ -14,7 +16,7 @@ type Params = {
     setLocalSettingsReady: Dispatch<SetStateAction<boolean>>
     setMusicInstalled: Dispatch<SetStateAction<boolean | null>>
     setMusicVersion: Dispatch<SetStateAction<string | null>>
-    setWidgetInstalled: Dispatch<SetStateAction<boolean | null>>
+    setWidgetStatus: Dispatch<SetStateAction<WidgetStatus>>
     userId: string
 }
 
@@ -26,7 +28,7 @@ export function useAppInitialization({
     setLocalSettingsReady,
     setMusicInstalled,
     setMusicVersion,
-    setWidgetInstalled,
+    setWidgetStatus,
     userId,
 }: Params) {
     const initializationStartedRef = useRef(false)
@@ -64,13 +66,13 @@ export function useAppInitialization({
             .catch(error => console.error('Failed to list installed addons:', error))
 
         void desktopApi.widgets
-            .checkObsInstalled()
-            .then(installed => setWidgetInstalled(Boolean(installed)))
+            .getObsStatus()
+            .then(setWidgetStatus)
             .catch(error => {
                 console.error('Failed to check widget installation:', error)
-                setWidgetInstalled(false)
+                setWidgetStatus('missing')
             })
-    }, [appRef, fetchModInfo, setAddons, setApp, setLocalSettingsReady, setWidgetInstalled])
+    }, [appRef, fetchModInfo, setAddons, setApp, setLocalSettingsReady, setWidgetStatus])
 
     useEffect(() => {
         let disposed = false

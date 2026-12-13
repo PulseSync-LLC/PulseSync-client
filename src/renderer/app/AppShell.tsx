@@ -33,6 +33,7 @@ import type Addon from '@entities/addon/model/addon.interface'
 import type { AppInfoInterface } from '@entities/appInfo/model/appinfo.interface'
 import type { ModInterface } from '@entities/mod/model/modInterface'
 import type SettingsInterface from '@entities/settings/model/settings.interface'
+import type { WidgetStatus } from '@entities/user/model/context/types'
 import type UserInterface from '@entities/user/model/user.interface'
 
 const STORE_ADDON_UPDATE_CHECK_INTERVAL_MS = 10 * 60 * 1000
@@ -55,7 +56,7 @@ function App() {
     const [localSettingsReady, setLocalSettingsReady] = useState(false)
     const [musicInstalled, setMusicInstalled] = useState<boolean | null>(null)
     const [musicVersion, setMusicVersion] = useState<string | null>(null)
-    const [widgetInstalled, setWidgetInstalled] = useState<boolean | null>(null)
+    const [widgetStatus, setWidgetStatus] = useState<WidgetStatus>(null)
     const [isAppDeprecated, setIsAppDeprecated] = useState(false)
     const [legacyAddonRestrictions, setLegacyAddonRestrictions] = useState<LegacyAddonRestrictionsState>({ enabled: false, loading: true })
     const toastReference = useRef<string | null>(null)
@@ -436,7 +437,7 @@ function App() {
         setLocalSettingsReady,
         setMusicInstalled,
         setMusicVersion,
-        setWidgetInstalled,
+        setWidgetStatus,
         userId: user.id,
     })
 
@@ -492,8 +493,8 @@ function App() {
                 setMusicInstalled={setMusicInstalled}
                 musicVersion={musicVersion}
                 setMusicVersion={setMusicVersion}
-                widgetInstalled={widgetInstalled}
-                setWidgetInstalled={setWidgetInstalled}
+                widgetStatus={widgetStatus}
+                setWidgetStatus={setWidgetStatus}
                 app={app}
                 setApp={setApp}
                 isAppDeprecated={isAppDeprecated}

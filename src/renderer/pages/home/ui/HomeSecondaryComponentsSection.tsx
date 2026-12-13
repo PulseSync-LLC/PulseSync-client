@@ -9,12 +9,12 @@ import TooltipButton from '@shared/ui/tooltip_button'
 
 import * as styles from './home.module.scss'
 
+import type { WidgetStatus } from '@entities/user/model/context/types'
 import type { HomeSecondaryComponent, HomeSecondaryComponentId } from '@pages/home/model/homeDashboard'
 
 type Props = {
     items: HomeSecondaryComponent[]
-    isObsInstalled: boolean | null
-    isObsInstalling: boolean
+    widgetStatus: WidgetStatus
     onInstallObsWidget: () => void
     onOpenObsWidgetFolder: () => void
     onOpenObsWidgetPreview: () => void
@@ -26,8 +26,7 @@ const isMetadataBackedSubcomponent = (itemId: HomeSecondaryComponentId): boolean
 
 export default function HomeSecondaryComponentsSection({
     items,
-    isObsInstalled,
-    isObsInstalling,
+    widgetStatus,
     onInstallObsWidget,
     onOpenObsWidgetFolder,
     onOpenObsWidgetPreview,
@@ -53,7 +52,7 @@ export default function HomeSecondaryComponentsSection({
                             </div>
                             {item.id === 'obs-widget' ? (
                                 <div className={styles.secondaryActions}>
-                                    {isObsInstalled && (
+                                    {widgetStatus === 'installed' && (
                                         <>
                                             <ButtonV2
                                                 type="button"
@@ -79,13 +78,15 @@ export default function HomeSecondaryComponentsSection({
                                         type="button"
                                         className={styles.secondaryActionButton}
                                         onClick={onInstallObsWidget}
-                                        disabled={isObsInstalled !== false || isObsInstalling}
+                                        disabled={widgetStatus !== 'missing' && widgetStatus !== 'incomplete'}
                                     >
-                                        {isObsInstalled
+                                        {widgetStatus === 'installed'
                                             ? t('pages.home.installed')
-                                            : isObsInstalled === null || isObsInstalling
-                                              ? t('common.loading')
-                                              : t('layout.installAction')}
+                                            : widgetStatus === 'incomplete'
+                                              ? t('obsWidget.repair')
+                                              : widgetStatus === 'missing'
+                                                ? t('layout.installAction')
+                                                : t('common.loading')}
                                     </ButtonV2>
                                 </div>
                             ) : isMetadataBackedSubcomponent(item.id) ? (

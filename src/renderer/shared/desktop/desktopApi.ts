@@ -210,6 +210,7 @@ export const desktopApi = {
         onOpenRequested: (listener: (payload: unknown) => void) => requireDesktopApi().addons.onOpenRequested(listener),
     },
     widgets: {
+        getObsStatus: () => requireDesktopApi().widgets.getObsStatus(),
         checkObsInstalled: () => requireDesktopApi().widgets.checkObsInstalled(),
         downloadObs: () => requireDesktopApi().widgets.downloadObs(),
         removeObs: () => requireDesktopApi().widgets.removeObs(),

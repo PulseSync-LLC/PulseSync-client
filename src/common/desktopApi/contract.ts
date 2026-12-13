@@ -114,7 +114,14 @@ export interface DesktopInstallStoreAddonRequest {
     title?: string
 }
 
+export type DesktopObsWidgetStatus = 'installed' | 'missing' | 'incomplete'
+
+export type DesktopPackageAddonArchiveResult =
+    | { success: true; fileName: string; bytes?: ArrayBuffer; base64?: string }
+    | { success: false; reason: string }
+
 export interface DesktopPackageAddonArchiveRequest {
+    format?: 'bytes'
     name?: string
     path?: string
 }
@@ -329,7 +336,7 @@ export interface PulseSyncDesktopApi {
         saveCollapsedSettingsSections(addonId: string, sections: Record<string, boolean>): Promise<void>
         importPext(source: string | File, fallbackUri?: string): Promise<{ success: true; addonName: string } | { success: false; reason: string }>
         installStore(request: DesktopInstallStoreAddonRequest): Promise<unknown>
-        packageArchive(request: DesktopPackageAddonArchiveRequest): Promise<unknown>
+        packageArchive(request: DesktopPackageAddonArchiveRequest): Promise<DesktopPackageAddonArchiveResult>
         exportArchive(request: DesktopExportAddonRequest): Promise<unknown>
         deleteDirectory(path: string): Promise<unknown>
         openDirectory(directoryName: string): void
@@ -361,6 +368,7 @@ export interface PulseSyncDesktopApi {
     }
     widgets: {
         checkObsInstalled(): Promise<boolean>
+        getObsStatus(): Promise<DesktopObsWidgetStatus>
         downloadObs(): void
         removeObs(): void
         getObsPath(): Promise<string | null>

@@ -32,6 +32,9 @@ export function useSettingsSchema({
     onUpdateDeveloperSetting,
 }: UseSettingsSchemaOptions): SettingsCategorySchema[] {
     const { t } = useTranslation()
+    const widgetInstalled = actions.widgetStatus === 'installed'
+    const widgetBusy = actions.widgetStatus === null || actions.widgetStatus === 'installing'
+    const widgetIncomplete = actions.widgetStatus === 'incomplete'
     const isModInstalled = app.mod.installed && Boolean(app.mod.version)
     const backendSelected = !actions.isAutonomousMode && actions.updateSource === 'backend'
     const githubSelected = actions.isAutonomousMode || actions.updateSource === 'github'
@@ -324,48 +327,52 @@ export function useSettingsSchema({
                             {
                                 id: 'obs-widget',
                                 title: t('contextMenu.obsWidget.title'),
-                                meta: t(
-                                    actions.widgetInstalled === null
-                                        ? 'common.loading'
-                                        : actions.widgetInstalled
-                                          ? 'settingsModal.status.installed'
-                                          : 'settingsModal.status.notInstalled',
-                                ),
+                                meta: widgetIncomplete
+                                    ? t('obsWidget.incomplete')
+                                    : t(
+                                          widgetBusy
+                                              ? 'common.loading'
+                                              : widgetInstalled
+                                                ? 'settingsModal.status.installed'
+                                                : 'settingsModal.status.notInstalled',
+                                      ),
                                 items: [
                                     {
                                         id: 'download-obs-widget',
                                         kind: 'action',
-                                        label: t('contextMenu.obsWidget.download', {
-                                            status: t(
-                                                actions.widgetInstalled === null
-                                                    ? 'common.loading'
-                                                    : actions.widgetInstalled
-                                                      ? 'contextMenu.status.installed'
-                                                      : 'contextMenu.status.notInstalled',
-                                            ),
-                                        }),
-                                        disabled: actions.widgetInstalled !== false,
+                                        label: widgetIncomplete
+                                            ? t('obsWidget.repair')
+                                            : t('contextMenu.obsWidget.download', {
+                                                  status: t(
+                                                      widgetBusy
+                                                          ? 'common.loading'
+                                                          : widgetInstalled
+                                                            ? 'contextMenu.status.installed'
+                                                            : 'contextMenu.status.notInstalled',
+                                                  ),
+                                              }),
+                                        disabled: widgetBusy || widgetInstalled,
                                         onClick: actions.downloadObsWidget,
                                     },
                                     {
                                         id: 'open-obs-widget-directory',
                                         kind: 'action',
                                         label: t('contextMenu.obsWidget.openFolder'),
-                                        disabled: !actions.widgetInstalled,
+                                        disabled: !widgetInstalled,
                                         onClick: actions.openObsWidgetDirectory,
                                     },
                                     {
                                         id: 'copy-obs-widget-path',
                                         kind: 'action',
                                         label: t('contextMenu.obsWidget.copyPath'),
-                                        disabled: !actions.widgetInstalled,
+                                        disabled: !widgetInstalled,
                                         onClick: () => void actions.copyWidgetPath(),
                                     },
                                     {
                                         id: 'remove-obs-widget',
                                         kind: 'action',
                                         label: t('contextMenu.obsWidget.remove'),
-                                        disabled: !actions.widgetInstalled,
+                                        disabled: !widgetInstalled,
                                         onClick: actions.removeObsWidget,
                                     },
                                 ],

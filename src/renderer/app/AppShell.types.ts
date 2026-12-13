@@ -4,6 +4,7 @@ import type Addon from '@entities/addon/model/addon.interface'
 import type { AppInfoInterface } from '@entities/appInfo/model/appinfo.interface'
 import type { ModInterface } from '@entities/mod/model/modInterface'
 import type SettingsInterface from '@entities/settings/model/settings.interface'
+import type { WidgetStatus } from '@entities/user/model/context/types'
 import type UserInterface from '@entities/user/model/user.interface'
 import type { Dispatch, ReactNode, SetStateAction } from 'react'
 import type { createHashRouter } from 'react-router'
@@ -31,8 +32,8 @@ export type AppProvidersProps = {
     setMusicInstalled: Dispatch<SetStateAction<boolean | null>>
     musicVersion: string | null
     setMusicVersion: Dispatch<SetStateAction<string | null>>
-    widgetInstalled: boolean | null
-    setWidgetInstalled: Dispatch<SetStateAction<boolean | null>>
+    widgetStatus: WidgetStatus
+    setWidgetStatus: Dispatch<SetStateAction<WidgetStatus>>
     app: SettingsInterface
     setApp: Dispatch<SetStateAction<SettingsInterface>>
     isAppDeprecated: boolean

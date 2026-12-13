@@ -51,13 +51,6 @@ async function requestStoreAddons(
     return request
 }
 
-type PackageArchiveResponse = {
-    base64?: string
-    fileName?: string
-    reason?: string
-    success?: boolean
-}
-
 type AddonStoreSubmitSuccessPayload = {
     addon?: { id?: string | null } | null
     addonId?: string | null
@@ -154,27 +147,17 @@ function extractStoreAddonId(payload: AddonStoreSubmitSuccessPayload | null): st
     return null
 }
 
-function base64ToBlob(base64: string, mimeType: string): Blob {
-    const binary = atob(base64)
-    const bytes = new Uint8Array(binary.length)
-    for (let i = 0; i < binary.length; i += 1) {
-        bytes[i] = binary.charCodeAt(i)
-    }
-    return new Blob([bytes], { type: mimeType })
-}
-
 async function packageAddon(addon: Addon): Promise<{ blob: Blob; fileName: string }> {
-    const packaged = (await desktopApi.addons.packageArchive({
+    const packaged = await desktopApi.addons.packageArchive({
+        format: 'bytes',
         name: addon.directoryName || addon.name,
         path: addon.path,
-    })) as PackageArchiveResponse
-
-    if (!packaged?.success || !packaged.base64 || !packaged.fileName) {
-        throw new AddonStoreSubmitError(packaged?.reason || 'PACKAGE_FAILED')
-    }
+    })
+    if (!packaged.success) throw new AddonStoreSubmitError(packaged.reason || 'PACKAGE_FAILED')
+    if (!packaged.bytes?.byteLength || !packaged.fileName) throw new AddonStoreSubmitError('PACKAGE_FAILED')
 
     return {
-        blob: base64ToBlob(packaged.base64, 'application/zip'),
+        blob: new Blob([packaged.bytes], { type: 'application/zip' }),
         fileName: packaged.fileName,
     }
 }
