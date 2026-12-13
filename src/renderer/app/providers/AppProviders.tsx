@@ -4,6 +4,7 @@ import { CssVarsProvider } from '@mui/joy'
 import { useTranslation } from 'react-i18next'
 import { RouterProvider } from 'react-router/dom'
 
+import { ClientUpdateChannelProvider } from '@app/providers/ClientUpdateChannelProvider'
 import { CLIENT_EXPERIMENTS, ExperimentsProvider, useExperiments } from '@app/providers/experiments'
 import LegacyAddonRestrictionsController from '@app/providers/experiments/LegacyAddonRestrictionsController'
 import ListeningProvider from '@app/providers/ListeningProvider'
@@ -259,18 +260,20 @@ export default function AppProviders({
                         <BackgroundPreferencesBridge router={router} />
                         <ListeningProvider>
                             <LegacyAddonRestrictionsController addons={addons} onChange={onLegacyAddonRestrictionsChange} user={user} />
-                            <DeferredSettingsModal onNavigate={path => void router.navigate(path)} />
-                            <UpdateChannelOverrideModal />
-                            <NotificationsProvider value={notificationsValue}>
-                                <PlayerProvider>
-                                    <CssVarsProvider>
-                                        <ModIntegrityRepairModal onReinstall={modInstallers.startUpdate} ready={localSettingsReady} />
-                                        <LayoutInstallersContext.Provider value={modInstallers}>
-                                            {localSettingsReady ? <RouterProvider router={router} /> : <Preloader />}
-                                        </LayoutInstallersContext.Provider>
-                                    </CssVarsProvider>
-                                </PlayerProvider>
-                            </NotificationsProvider>
+                            <ClientUpdateChannelProvider>
+                                <DeferredSettingsModal onNavigate={path => void router.navigate(path)} />
+                                <UpdateChannelOverrideModal />
+                                <NotificationsProvider value={notificationsValue}>
+                                    <PlayerProvider>
+                                        <CssVarsProvider>
+                                            <ModIntegrityRepairModal onReinstall={modInstallers.startUpdate} ready={localSettingsReady} />
+                                            <LayoutInstallersContext.Provider value={modInstallers}>
+                                                {localSettingsReady ? <RouterProvider router={router} /> : <Preloader />}
+                                            </LayoutInstallersContext.Provider>
+                                        </CssVarsProvider>
+                                    </PlayerProvider>
+                                </NotificationsProvider>
+                            </ClientUpdateChannelProvider>
                         </ListeningProvider>
                     </ExperimentsProvider>
                 </NewsProvider>
