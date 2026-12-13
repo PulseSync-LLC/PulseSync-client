@@ -1,5 +1,7 @@
 import React, { useId } from 'react'
 
+import { DropdownSelect } from '@pulsesync/uikit/inputs'
+
 import SettingsControl from '@widgets/modalContainer/modals/SettingsModal/components/SettingsControl'
 
 import * as styles from '@widgets/modalContainer/modals/SettingsModal/components/SettingsGroup/SettingsGroup.module.scss'
@@ -13,24 +15,14 @@ interface SettingsGroupProps {
 function SettingsDropdown({ choices, titleId, hint }: { choices: SettingsChoiceItem[]; titleId: string; hint?: string }) {
     const selected = choices.find(choice => choice.selected)
     return (
-        <select
+        <DropdownSelect
             className={styles.dropdown}
             aria-labelledby={titleId}
-            aria-description={selected?.description}
             aria-describedby={hint ? `${titleId}-hint` : undefined}
             value={selected?.id}
-            disabled={choices.every(choice => choice.disabled)}
-            onChange={event => choices.find(choice => choice.id === event.currentTarget.value)?.onSelect()}
-            onKeyDown={event => {
-                if (event.key === 'Escape' && event.currentTarget.matches(':open')) event.stopPropagation()
-            }}
-        >
-            {choices.map(choice => (
-                <option key={choice.id} value={choice.id} disabled={choice.disabled} aria-description={choice.description}>
-                    {choice.label}
-                </option>
-            ))}
-        </select>
+            options={choices.map(({ id, label, description, disabled }) => ({ value: id, label, description, disabled }))}
+            onChange={value => choices.find(choice => choice.id === value)?.onSelect()}
+        />
     )
 }
 
