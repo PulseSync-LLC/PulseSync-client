@@ -13,6 +13,7 @@ import RendererEvents from '@common/types/rendererEvents'
 import { captureBootstrapFailure } from '../shared/bootstrap/failureDiagnostic'
 import { addMainBreadcrumb } from '../shared/errorTracking'
 import logger from '../shared/logger'
+import { isMusicStartup } from '../shared/startupVisibility'
 import isAppDev from '../shared/utils/isAppDev'
 import { recordAuthActivity } from './auth/session'
 import { canSuspendRenderer } from './background'
@@ -554,9 +555,9 @@ export async function createWindow(
             })
             handleMainWindowReady()
         } catch (error) {
-            logger.main.error('Failed to load main renderer; keeping bootstrap window visible', error)
+            logger.main.error('Failed to load main renderer', error)
             if (!isAppQuitting && !rendererWindow.isDestroyed()) {
-                if (options.bootstrapWindow && !options.bootstrapWindow.isDestroyed()) options.bootstrapWindow.show()
+                if (!isMusicStartup() && options.bootstrapWindow && !options.bootstrapWindow.isDestroyed()) options.bootstrapWindow.show()
                 const retryIndex = rendererAttempts - 1
                 const retryDelay =
                     transientNetworkFailure && !options.activationPending

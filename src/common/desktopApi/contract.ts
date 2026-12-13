@@ -47,6 +47,7 @@ export interface DesktopSettingsPatch {
     openWindowOnManualLaunch?: boolean
     autoStartMusic?: boolean
     autoStartApp?: boolean
+    startWithMusic?: boolean
     hardwareAcceleration?: boolean
     deletePextAfterImport?: boolean
     autoUpdateStoreAddons?: boolean

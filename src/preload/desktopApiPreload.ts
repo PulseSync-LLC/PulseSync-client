@@ -260,9 +260,12 @@ const createPulseSyncDesktopApi = (): PulseSyncDesktopApi => ({
         applyCloudSnapshot: (session, snapshot, expected) => ipcRenderer.invoke(MainEvents.APPLY_CLOUD_SNAPSHOT, session, snapshot, expected),
         onCloudAddonApplied: listener => subscribePayload(RendererEvents.CLOUD_ADDON_SETTINGS_APPLIED, listener),
         getSnapshot: async () => {
-            const mod = await ipcRenderer.invoke(MainEvents.GET_INSTALLED_MOD_STATE)
+            const [mod, startWithMusic] = await Promise.all([
+                ipcRenderer.invoke(MainEvents.GET_INSTALLED_MOD_STATE),
+                ipcRenderer.invoke(MainEvents.GET_START_WITH_MUSIC),
+            ])
             return {
-                settings: ipcRenderer.sendSync(MainEvents.ELECTRON_STORE_GET, 'settings') ?? {},
+                settings: { ...ipcRenderer.sendSync(MainEvents.ELECTRON_STORE_GET, 'settings'), startWithMusic },
                 mod: mod ?? {},
                 app: ipcRenderer.sendSync(MainEvents.ELECTRON_STORE_GET, 'app') ?? {},
                 addons: ipcRenderer.sendSync(MainEvents.ELECTRON_STORE_GET, 'addons') ?? {},
@@ -270,6 +273,7 @@ const createPulseSyncDesktopApi = (): PulseSyncDesktopApi => ({
         },
 
         updatePreferences: async patch => {
+            if (patch.startWithMusic !== undefined) await ipcRenderer.invoke(MainEvents.SET_START_WITH_MUSIC, patch.startWithMusic)
             applySettingsPatch(patch)
         },
 

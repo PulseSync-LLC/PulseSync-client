@@ -26,7 +26,8 @@ export function useSettingsActions(enabled: boolean) {
     const { isExperimentEnabled } = useExperiments()
     const [updateSource, setUpdateSourceState] = useState<UpdateSource>('backend')
     const [updateStatus, setUpdateStatus] = useState<UpdateStatus>('IDLE')
-    const [desktopRuntime, setDesktopRuntime] = useState({ isLinux: false })
+    const [desktopRuntime, setDesktopRuntime] = useState({ isLinux: false, isWindows: false })
+    const [musicStartupSaving, setMusicStartupSaving] = useState(false)
     const [modSourceCatalog, setModSourceCatalog] = useState<ModSourceCatalog>({
         branches: [],
         selected: app.settings.modSource || STABLE_MOD_SOURCE,
@@ -144,6 +145,20 @@ export function useSettingsActions(enabled: boolean) {
         }
     }
 
+    const setStartWithMusic = async (enabled: boolean) => {
+        if (musicStartupSaving || !desktopRuntime.isWindows) return
+        setMusicStartupSaving(true)
+        try {
+            await desktopApi.settings.updatePreferences({ startWithMusic: enabled })
+            setApp(previous => ({ ...previous, settings: { ...previous.settings, startWithMusic: enabled } }))
+        } catch (error) {
+            console.error('[Settings] Failed to save music startup preference', error)
+            toast.custom('error', t('common.errorTitle'), t('settingsModal.musicStartup.error'))
+        } finally {
+            setMusicStartupSaving(false)
+        }
+    }
+
     const toggleSetting = (type: string, status: boolean) => {
         const statusLabel = status ? t('common.enabled') : t('common.disabled')
         const preferenceByType: Record<string, Record<string, boolean>> = {
@@ -258,7 +273,7 @@ export function useSettingsActions(enabled: boolean) {
         if (!enabled) return
         let active = true
         void desktopApi.getRuntimeInfo().then(runtimeInfo => {
-            if (active) setDesktopRuntime({ isLinux: runtimeInfo.isLinux })
+            if (active) setDesktopRuntime({ isLinux: runtimeInfo.isLinux, isWindows: runtimeInfo.platform === 'win32' })
         })
         return () => {
             active = false
@@ -330,6 +345,8 @@ export function useSettingsActions(enabled: boolean) {
         downloadObsWidget,
         isAutonomousMode,
         isLinux: desktopRuntime.isLinux,
+        isWindows: desktopRuntime.isWindows,
+        musicStartupSaving,
         modSourceCatalog,
         modSourceLoading,
         openAppDirectory,
@@ -344,6 +361,7 @@ export function useSettingsActions(enabled: boolean) {
         setLanguage,
         setModSource,
         setReleaseSource,
+        setStartWithMusic,
         subscriptionPageEnabled,
         toggleSetting,
         updateSource,

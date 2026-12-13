@@ -179,6 +179,19 @@ export function useSettingsSchema({
                                         checked: app.settings.autoStartApp,
                                         onChange: checked => actions.toggleSetting('autoStart', checked),
                                     },
+                                    ...(actions.isWindows
+                                        ? [
+                                              {
+                                                  id: 'start-with-music',
+                                                  kind: 'toggle' as const,
+                                                  label: t('settingsModal.musicStartup.label'),
+                                                  description: t('settingsModal.musicStartup.description'),
+                                                  checked: app.settings.startWithMusic,
+                                                  disabled: actions.musicStartupSaving,
+                                                  onChange: (checked: boolean) => void actions.setStartWithMusic(checked),
+                                              },
+                                          ]
+                                        : []),
                                 ],
                             },
                             {

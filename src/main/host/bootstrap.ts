@@ -6,7 +6,7 @@ import { app } from 'electron'
 import { captureBootstrapFailure as captureLaunchFailure } from '../shared/bootstrap/failureDiagnostic'
 import { type BootstrapperRuntimePaths, getBootstrapperRuntimePaths } from '../shared/bootstrapper/paths'
 import { captureMainException, flushErrorTracking, initMainErrorTracking } from '../shared/errorTracking'
-import { getStartupArguments } from '../shared/startupVisibility'
+import { getStartupArguments, isMusicStartup } from '../shared/startupVisibility'
 import { getDesktopUpdateManifestRequest } from '../shared/updater/desktopManifestSource'
 import { type BootstrapWindowController, createBootstrapWindow } from './bootstrap/bootstrapWindow'
 import { applyHardwareAccelerationPreference } from './bootstrap/hardwareAcceleration'
@@ -82,6 +82,8 @@ app.on('open-file', (event, filePath) => {
 function registerSecondInstanceDelivery(): void {
     app.on('second-instance', (_event, commandLine, workingDirectory, additionalData) => {
         const argv = normalizeSecondInstanceArgv(commandLine, app.isPackaged)
+        // Packaged Electron strips switches during normalization. Preserve explicit links and file opens.
+        if (isMusicStartup(commandLine) && argv.every(arg => arg.startsWith('--'))) return
         revealStartup()
         launchQueue.enqueue(
             createLaunchRequestInput({
@@ -286,7 +288,7 @@ async function startPackagedBootstrap(): Promise<void> {
         for (let attempt = 1; attempt < 3 && claim.state === 'blocked' && claim.block.retryable; attempt += 1) {
             if (claimShouldUseCanonicalStart(claim)) break
             console.warn('Retrying PulseSync active-app claim', { attempt, block: claim.block })
-            bootstrapWindow.show()
+            if (!isMusicStartup()) bootstrapWindow.show()
             await new Promise(resolve => setTimeout(resolve, attempt * 1000))
             claim = await claimOnce()
         }

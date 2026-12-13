@@ -151,6 +151,11 @@
             "title": "Actions"
         },
         "autoLaunch": "Automatic startup",
+        "musicStartup": {
+            "label": "Start with Yandex Music",
+            "description": "When you open Yandex Music with the mod installed, PulseSync starts in the tray and loads your themes and addons. Only on this computer.",
+            "error": "Could not save the Yandex Music startup preference."
+        },
         "additions": "Extensions",
         "addonManagement": "Installation and updates",
         "maintenance": "Maintenance",

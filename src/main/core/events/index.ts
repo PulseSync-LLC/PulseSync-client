@@ -39,6 +39,7 @@ import { realtime } from '../realtime'
 import { checkRendererUpdate, installRendererUpdate, publishRendererUpdateStatus } from '../rendererUpdate'
 import { isAllowedRemoteRendererUrl } from '../security/remoteRendererPolicy'
 import { setAutoStartEnabled } from '../startup/loginItem'
+import { getStartWithMusic, setStartWithMusic } from '../startup/musicStartup'
 import { updated } from '../startup/runtimeState'
 import { getState } from '../state'
 import { isUiReady, markUiReady } from '../uiReady'
@@ -385,6 +386,8 @@ const registerSystemEvents = (window: BrowserWindow): void => {
 }
 
 const registerAutoStartEvent = (): void => {
+    ipcMain.handle(MainEvents.GET_START_WITH_MUSIC, () => getStartWithMusic())
+    ipcMain.handle(MainEvents.SET_START_WITH_MUSIC, (_event, enabled: unknown) => setStartWithMusic(enabled))
     ipcMain.on(MainEvents.AUTO_START_APP, (_event, enabled: boolean) => {
         setAutoStartEnabled(enabled)
     })
