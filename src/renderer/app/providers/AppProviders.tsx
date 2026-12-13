@@ -1,4 +1,4 @@
-import { lazy, useContext, useEffect, useMemo, useState } from 'react'
+import { lazy, useContext, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 
 import { CssVarsProvider } from '@mui/joy'
 import { useTranslation } from 'react-i18next'
@@ -27,11 +27,11 @@ import type { UserContextValue } from '@entities/user/model/context/types'
 const SettingsModal = lazy(() => import('@widgets/modalContainer/modals/SettingsModal'))
 const ExtensionPublicationModal = lazy(() => import('@widgets/modalContainer/modals/ExtensionPublicationModal'))
 
-function BackgroundPreferencesBridge() {
+function BackgroundPreferencesBridge({ router }: Pick<AppProvidersProps, 'router'>) {
     const { user, loading: appLoading, isModUpdating, addons } = useContext(UserContext)
     const { loading, isExperimentEnabled, localOverrides } = useExperiments()
     const { Modals, isModalOpen } = useModalContext()
-    const [route, setRoute] = useState(() => window.location.hash.slice(1).split('?')[0])
+    const route = useSyncExternalStore(router.subscribe, () => router.state.location.pathname)
     const [hasDraftOrDialog, setHasDraftOrDialog] = useState(false)
     const modalOpen = Object.values(Modals).some(modal => isModalOpen(modal))
     const trackSendingEnabled = isExperimentEnabled(CLIENT_EXPERIMENTS.ClientTrackSending, false)
@@ -80,12 +80,6 @@ function BackgroundPreferencesBridge() {
             document.removeEventListener('input', inspect)
             document.removeEventListener('change', inspect)
         }
-    }, [])
-
-    useEffect(() => {
-        const changed = () => setRoute(window.location.hash.slice(1).split('?')[0])
-        window.addEventListener('hashchange', changed)
-        return () => window.removeEventListener('hashchange', changed)
     }, [])
 
     useEffect(() => {
@@ -262,7 +256,7 @@ export default function AppProviders({
                 <DeferredPublicationModal />
                 <NewsProvider key={user.id} enabled={!loading}>
                     <ExperimentsProvider userId={user.id} userPerm={user.perms} enabled={!loading}>
-                        <BackgroundPreferencesBridge />
+                        <BackgroundPreferencesBridge router={router} />
                         <ListeningProvider>
                             <LegacyAddonRestrictionsController addons={addons} onChange={onLegacyAddonRestrictionsChange} user={user} />
                             <DeferredSettingsModal onNavigate={path => void router.navigate(path)} />
