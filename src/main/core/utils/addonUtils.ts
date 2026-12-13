@@ -279,22 +279,19 @@ async function readAddonInventory(): Promise<AddonInventory> {
         return left.directoryName.localeCompare(right.directoryName) <= 0 ? left : right
     }
 
-    const cleanupShadowedAddonDirectory = async (shadowedAddon: Addon, preferredAddon: Addon, reason: 'identity' | 'fingerprint') => {
-        if (!shadowedAddon?.directoryName || shadowedAddon.directoryName === preferredAddon.directoryName) {
-            return
+    const duplicates = new Map<Addon, Addon[]>()
+    const recordDuplicate = (shadowed: Addon, preferred: Addon) => {
+        const group = duplicates.get(preferred) ?? []
+        for (const item of [shadowed, ...(duplicates.get(shadowed) ?? [])]) {
+            if (item.directoryName === preferred.directoryName) continue
+            group.push(item)
+            setAlias(item.directoryName, preferred.directoryName)
+            setAlias(item.id, preferred.directoryName)
+            setAlias(item.storeAddonId, preferred.directoryName)
+            setAlias(item.name, preferred.directoryName)
         }
-
-        const shadowedPath = path.join(addonsFolderPath, shadowedAddon.directoryName)
-        if (!fs.existsSync(shadowedPath)) {
-            return
-        }
-
-        try {
-            await fs.promises.rm(shadowedPath, { recursive: true, force: true })
-            logger.main.info(`Addons: removed duplicate ${reason} folder ${shadowedAddon.directoryName}. Keeping ${preferredAddon.directoryName}.`)
-        } catch (error) {
-            logger.main.warn(`Addons: failed to remove duplicate ${reason} folder ${shadowedAddon.directoryName}: ${String(error)}`)
-        }
+        duplicates.set(preferred, group)
+        duplicates.delete(shadowed)
     }
 
     const discovered = discoveredAddons.map(({ addon }) => addon)
@@ -336,12 +333,7 @@ async function readAddonInventory(): Promise<AddonInventory> {
         const preferredAddon = choosePreferredAddon(existingAddon, addon)
         const shadowedAddon = preferredAddon === existingAddon ? addon : existingAddon
 
-        setAlias(shadowedAddon.directoryName, preferredAddon.directoryName)
-        setAlias(shadowedAddon.id, preferredAddon.directoryName)
-        setAlias(shadowedAddon.storeAddonId, preferredAddon.directoryName)
-        setAlias(shadowedAddon.name, preferredAddon.directoryName)
-
-        await cleanupShadowedAddonDirectory(shadowedAddon, preferredAddon, 'identity')
+        recordDuplicate(shadowedAddon, preferredAddon)
         logger.main.info(
             `Addons: duplicate addon identity "${canonicalId}" detected for ${existingAddon.directoryName} and ${addon.directoryName}. Keeping ${preferredAddon.directoryName}.`,
         )
@@ -370,12 +362,7 @@ async function readAddonInventory(): Promise<AddonInventory> {
         const preferredAddon = choosePreferredAddon(existingAddon, addon)
         const shadowedAddon = preferredAddon === existingAddon ? addon : existingAddon
 
-        setAlias(shadowedAddon.directoryName, preferredAddon.directoryName)
-        setAlias(shadowedAddon.id, preferredAddon.directoryName)
-        setAlias(shadowedAddon.storeAddonId, preferredAddon.directoryName)
-        setAlias(shadowedAddon.name, preferredAddon.directoryName)
-
-        await cleanupShadowedAddonDirectory(shadowedAddon, preferredAddon, 'fingerprint')
+        recordDuplicate(shadowedAddon, preferredAddon)
         logger.main.info(
             `Addons: duplicate publication fingerprint detected for ${existingAddon.directoryName} and ${addon.directoryName}. Keeping ${preferredAddon.directoryName}.`,
         )
@@ -390,6 +377,9 @@ async function readAddonInventory(): Promise<AddonInventory> {
         }
     }
 
+    for (const addon of finalAddons) {
+        addon.duplicateDirectories = duplicates.get(addon)?.map(item => item.directoryName)
+    }
     return { addons: finalAddons, resolveStoredAddonKey }
 }
 

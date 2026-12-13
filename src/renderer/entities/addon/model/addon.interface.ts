@@ -4,6 +4,7 @@ export default interface Addon {
     id: string
     name: string
     directoryName: string
+    duplicateDirectories?: string[]
     installSource?: 'store' | 'local'
     storeAddonId?: string
     storeReleaseChannel?: 'stable' | 'dev'

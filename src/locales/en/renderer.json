@@ -441,6 +441,7 @@
         "editModeEnter": "Edit mode enabled",
         "editModeExit": "Edit mode disabled",
         "handleEventsMissing": "handleEvents.json not found",
+        "duplicateDirectories": "Using the copy in {{selected}}. Other folders were kept on disk ({{copies}}). Compare them before archiving any copies.",
         "initError": "Initialization error",
         "loadError": "Theme load error",
         "loadFailed": "Load failed",

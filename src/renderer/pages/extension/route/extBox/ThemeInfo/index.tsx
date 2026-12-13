@@ -441,6 +441,20 @@ const ThemeInfo: React.FC<Props> = ({
                 {addon.description ? <p>{addon.description}</p> : null}
             </div>
 
+            {!!addon.duplicateDirectories?.length && (
+                <section className={s.section}>
+                    <p className={s.duplicateFolders}>
+                        {t('extensions.duplicateDirectories', {
+                            selected: addon.directoryName,
+                            copies: addon.duplicateDirectories.join(', '),
+                        })}
+                    </p>
+                    <Button className={s.linkButton} onClick={() => desktopApi.addons.openRootDirectory()}>
+                        {t('options.addonsDirectory')}
+                    </Button>
+                </section>
+            )}
+
             {addon.type === 'web-addon' && isAddonAuthor(addon, user) && onEditProject && (
                 <section className={s.section}>
                     <Button className={s.linkButton} onClick={() => void onEditProject()}>

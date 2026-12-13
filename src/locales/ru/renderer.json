@@ -441,6 +441,7 @@
         "editModeEnter": "Режим редактирования включён",
         "editModeExit": "Режим редактирования выключен",
         "handleEventsMissing": "Файл handleEvents.json не найден",
+        "duplicateDirectories": "Выбрана копия из папки {{selected}}. Другие папки сохранены на диске ({{copies}}). Сравните их перед архивацией.",
         "initError": "Ошибка инициализации",
         "loadError": "Ошибка загрузки темы",
         "loadFailed": "Ошибка загрузки",
