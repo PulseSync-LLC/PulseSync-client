@@ -16,7 +16,7 @@ import logger from '../shared/logger'
 import isAppDev from '../shared/utils/isAppDev'
 import { recordAuthActivity } from './auth/session'
 import { canSuspendRenderer } from './background'
-import { queueAddonOpen, updateAvailable } from './events'
+import { queueAddonOpen } from './events'
 import { refreshRemoteLocalization } from './localization'
 import { getConfirmedModModification, isInstalledModMutationInProgress, onInstalledModBlocked } from './mod/integrity'
 import { getPulseSyncUserAgent } from './mod/network/userAgent'
@@ -362,7 +362,13 @@ export type MainWindowStartupHandle = {
 }
 
 export async function createWindow(
-    options: { bootstrapUi?: BootstrapUiController; bootstrapWindow?: BrowserWindow; startHidden?: boolean; activationPending?: boolean } = {},
+    options: {
+        bootstrapUi?: BootstrapUiController
+        bootstrapWindow?: BrowserWindow
+        startHidden?: boolean
+        activationPending?: boolean
+        beforeRendererLoad?: (window: BrowserWindow) => void
+    } = {},
 ): Promise<MainWindowStartupHandle> {
     const restorePos = State.get('settings.saveWindowPositionOnRestart') ?? true
     const restoreDim = State.get('settings.saveWindowDimensionsOnRestart') ?? true
@@ -575,6 +581,7 @@ export async function createWindow(
         }
     }
     options.bootstrapUi?.setActionHandlers({})
+    options.beforeRendererLoad?.(rendererWindow)
     void loadMainRenderer()
     rendererWindow.once('closed', () => {
         if (rendererRetryTimer) clearTimeout(rendererRetryTimer)
@@ -651,9 +658,6 @@ export async function createWindow(
         inSleepMode = true
     })
     powerMonitor.on('resume', () => {
-        if (inSleepMode && updateAvailable) {
-            getUpdater().install()
-        }
         inSleepMode = false
     })
 

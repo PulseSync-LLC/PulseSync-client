@@ -18,6 +18,7 @@ import { registerAddonEvents } from './events/addonEvents'
 import { registerFileEvents } from './events/fileEvents'
 import { registerLocalizationIpc } from './localization'
 import { installModUpdateFromAsar } from './mod/installModUpdateFrom'
+import { recoverInterruptedModInstall } from './mod/installTransaction'
 import { isInstalledModMutationInProgress } from './mod/integrity'
 import { modManager } from './mod/modManager'
 import { enableSystemProxySupport } from './network/systemProxy'
@@ -70,9 +71,12 @@ const checkOldYandexMusic = async () => {
         const namePart = 'Yandex.Music'
         const pkg = await findAppByName(namePart)
 
-        if (pkg && mainWindow && !mainWindow.isDestroyed()) {
-            logger.main.info('Old Yandex Music found, sending dialog event to renderer')
-            mainWindow.webContents.send(RendererEvents.SHOW_YANDEX_MUSIC_UPDATE_DIALOG)
+        if (pkg) {
+            runWhenUiReady(() => {
+                if (!mainWindow || mainWindow.isDestroyed()) return
+                logger.main.info('Old Yandex Music found, sending dialog event to renderer')
+                mainWindow.webContents.send(RendererEvents.SHOW_YANDEX_MUSIC_UPDATE_DIALOG)
+            })
         }
     } catch (err) {
         logger.main.warn('Unable to check old Yandex Music AppX package:', err)
@@ -99,6 +103,19 @@ export type ApplicationStartupHandle = {
 
 let applicationStarted = false
 
+function registerWindowHandlers(window: BrowserWindowType): void {
+    handleEvents(window)
+    const installPendingModUpdate = modManager(window)
+    startIdleUpdateMonitor(async () => {
+        if (isInstalledModMutationInProgress()) return
+        const updater = getUpdater()
+        if (updater.isBusy()) return
+        if (updater.getStatus() === UpdateStatus.DOWNLOADED && (await updater.install(true))) return
+        if (isInstalledModMutationInProgress() || (await installPendingModUpdate())) return
+        if (!isInstalledModMutationInProgress()) await installRendererUpdate(true)
+    })
+}
+
 export async function startMainApplication(context: ApplicationStartupContext = {}): Promise<ApplicationStartupHandle> {
     if (applicationStarted) {
         throw new Error('Application main has already started')
@@ -113,6 +130,13 @@ export async function startMainApplication(context: ApplicationStartupContext = 
         await enableSystemProxySupport()
         HandleErrorsElectron.processStoredCrashes()
         await initializeMusicPath()
+        try {
+            await recoverInterruptedModInstall()
+        } catch (error) {
+            // A locked executable or disconnected drive should not keep the client from opening. The journal is retried before the next write.
+            logger.main.error('Could not recover the interrupted mod install', error)
+            HandleErrorsElectron.handleError('startup', 'modInstall', 'recovery', error)
+        }
 
         setUpdated(checkCLIArguments(isAppDev))
         await prestartCheck()
@@ -132,8 +156,9 @@ export async function startMainApplication(context: ApplicationStartupContext = 
             bootstrapWindow: context.bootstrapWindow,
             startHidden,
             activationPending: context.bootstrapRuntime?.activeRuntime?.activationState === 'pending',
+            beforeRendererLoad: registerWindowHandlers,
         })
-        handleEvents(mainWindow)
+        if (isWindows()) void checkOldYandexMusic()
         const handleLaunchRequest = await createApplicationLaunchRequestHandler()
         const legacyCompletedLaunchRequestIds = State.get('app.completedLaunchRequestIds')
         let persistedCompletedLaunchRequestIds: string[] = []
@@ -175,18 +200,6 @@ export async function startMainApplication(context: ApplicationStartupContext = 
                 })
             })
         }
-        if (isWindows()) {
-            await checkOldYandexMusic()
-        }
-        const installPendingModUpdate = modManager(mainWindow)
-        startIdleUpdateMonitor(async () => {
-            if (isInstalledModMutationInProgress()) return
-            const updater = getUpdater()
-            if (updater.isBusy()) return
-            if (updater.getStatus() === UpdateStatus.DOWNLOADED && (await updater.install(true))) return
-            if (await installPendingModUpdate()) return
-            await installRendererUpdate(true)
-        })
         createApplicationMenu()
         createTray()
         void sendAppStartupTelemetry()

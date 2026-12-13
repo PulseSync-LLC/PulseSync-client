@@ -1,6 +1,7 @@
 import RendererEvents from '@common/types/rendererEvents'
 
 import logger from '../shared/logger'
+import { isInstalledModMutationInProgress } from './mod/integrity'
 import { isRendererSuspended } from './rendererMemory'
 import { type MainRendererSource, resolveMainRendererSource } from './rendererSource'
 import { canInstallIdleUpdate } from './updater/idleUpdate'
@@ -16,7 +17,7 @@ type RendererUpdateControllerOptions = {
 }
 
 function isSameRendererSource(left: MainRendererSource | null, right: MainRendererSource): boolean {
-    return Boolean(left && left.manifest.buildNumber === right.manifest.buildNumber && left.url === right.url)
+    return left?.manifest.buildNumber === right.manifest.buildNumber
 }
 
 class RendererUpdateController {
@@ -40,24 +41,24 @@ class RendererUpdateController {
         this.checkInFlight = false
     }
 
-    public async check(): Promise<boolean> {
+    public async check(manual = false): Promise<boolean> {
         const options = this.options
-        if (!options || options.window.isDestroyed() || this.checkInFlight) return false
+        if (!options || options.window.isDestroyed() || this.checkInFlight || this.installInFlight) return false
 
+        const activeSource = options.getActiveSource()
         this.checkInFlight = true
         try {
             const nextSource = await resolveMainRendererSource()
-            if (this.options !== options || options.window.isDestroyed()) return false
-            const activeSource = options.getActiveSource()
+            if (this.options !== options || options.window.isDestroyed() || this.installInFlight || activeSource !== options.getActiveSource())
+                return false
             if (!activeSource || isSameRendererSource(activeSource, nextSource)) {
-                if (this.pendingSource) options.window.flashFrame(false)
-                this.pendingSource = null
+                if (this.pendingSource) this.clearPending(options)
                 return false
             }
 
             const alreadyNotified = isSameRendererSource(this.pendingSource, nextSource)
             this.pendingSource = nextSource
-            if (!alreadyNotified) {
+            if (!alreadyNotified || manual) {
                 this.notifyAvailable(nextSource)
                 logger.main.info('Renderer update available', {
                     currentBuildNumber: activeSource.manifest.buildNumber,
@@ -83,17 +84,19 @@ class RendererUpdateController {
             const latestSource = await resolveMainRendererSource()
             if (this.options !== options || options.window.isDestroyed()) return false
             if (isSameRendererSource(options.getActiveSource(), latestSource)) {
-                this.pendingSource = null
-                options.window.flashFrame(false)
-                return false
+                this.clearPending(options)
+                return true
             }
 
             if (automatic && !(await canInstallIdleUpdate())) return false
-            if (this.options !== options || options.window.isDestroyed()) return false
-            if ((await options.activate(latestSource)) === false) return false
+            if (this.options !== options || options.window.isDestroyed() || (automatic && isInstalledModMutationInProgress())) return false
+            this.pendingSource = latestSource
+            if ((await options.activate(latestSource)) === false) {
+                if (this.options === options) this.notifyAvailable(latestSource)
+                return false
+            }
             if (this.options !== options || options.window.isDestroyed()) return true
-            this.pendingSource = null
-            options.window.flashFrame(false)
+            this.clearPending(options)
             logger.main.info('Renderer update applied', { buildNumber: latestSource.manifest.buildNumber })
             return true
         } catch (error) {
@@ -107,7 +110,14 @@ class RendererUpdateController {
     }
 
     public publishStatus(): void {
-        if (this.pendingSource) this.notifyAvailable(this.pendingSource)
+        // UI_READY is emitted inside activate(), before its promise resolves, including during fallback to the previous UI.
+        if (!this.installInFlight && this.pendingSource) this.notifyAvailable(this.pendingSource)
+    }
+
+    private clearPending(options: RendererUpdateControllerOptions): void {
+        this.pendingSource = null
+        options.window.flashFrame(false)
+        options.window.webContents.send(RendererEvents.CHECK_UPDATE, { kind: 'renderer', updateAvailable: false })
     }
 
     private notifyAvailable(source: MainRendererSource): void {
@@ -138,6 +148,6 @@ const rendererUpdateController = new RendererUpdateController()
 
 export const startRendererUpdateMonitor = (options: RendererUpdateControllerOptions): void => rendererUpdateController.start(options)
 export const stopRendererUpdateMonitor = (): void => rendererUpdateController.stop()
-export const checkRendererUpdate = (): Promise<boolean> => rendererUpdateController.check()
+export const checkRendererUpdate = (manual = false): Promise<boolean> => rendererUpdateController.check(manual)
 export const publishRendererUpdateStatus = (): void => rendererUpdateController.publishStatus()
 export const installRendererUpdate = (automatic = false): Promise<boolean> => rendererUpdateController.install(automatic)

@@ -6,7 +6,6 @@ import { pipeline as nodePipeline, Transform } from 'stream'
 import { promisify } from 'util'
 
 import RendererEvents from '../../../common/types/rendererEvents'
-import { HandleErrorsElectron } from '../../shared/handlers/handleErrorsElectron'
 import { t } from '../../shared/i18n'
 import logger from '../../shared/logger'
 
@@ -46,14 +45,6 @@ export function unlinkIfExists(p: string) {
     try {
         if (fs.existsSync(p)) fs.unlinkSync(p)
     } catch {}
-}
-
-export async function restoreBackupIfExists(savePath: string, backupPath: string): Promise<void> {
-    try {
-        if (fs.existsSync(backupPath)) await fs.promises.copyFile(backupPath, savePath)
-    } catch (error) {
-        HandleErrorsElectron.handleError('download.helpers', 'restoreBackupIfExists', 'copy', error)
-    }
 }
 
 export class DownloadError extends Error {

@@ -74,7 +74,7 @@ export async function closeMusicForIdleModUpdate(): Promise<{ wasRunning: boolea
 export function startIdleUpdateMonitor(install: () => Promise<void>): void {
     if (!app.isPackaged && process.env.PULSESYNC_ENABLE_DEV_UPDATER !== '1') return
     let installing = false
-    const timer = setInterval(async () => {
+    const tryInstall = async () => {
         if (installing || !isUserIdle()) return
         installing = true
         try {
@@ -84,7 +84,12 @@ export function startIdleUpdateMonitor(install: () => Promise<void>): void {
         } finally {
             installing = false
         }
-    }, CHECK_INTERVAL_MS)
+    }
+    const timer = setInterval(tryInstall, CHECK_INTERVAL_MS)
     timer.unref()
-    app.once('will-quit', () => clearInterval(timer))
+    powerMonitor.on('resume', tryInstall)
+    app.once('will-quit', () => {
+        clearInterval(timer)
+        powerMonitor.removeListener('resume', tryInstall)
+    })
 }

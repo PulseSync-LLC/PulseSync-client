@@ -6,20 +6,9 @@ import { t } from '../../../shared/i18n'
 import logger from '../../../shared/logger'
 import { copyFile } from '../../utils/appUtils'
 import { isLinuxAccessError } from '../../utils/appUtils/elevation'
-import {
-    DownloadError,
-    downloadToTempWithProgress,
-    resetProgress,
-    restoreBackupIfExists,
-    sendFailure,
-    sendProgress,
-    setProgress,
-    unlinkIfExists,
-} from '../download.helpers'
-import { installPreparedAsarAndPatchBundle, isCompressedArchiveLink } from '../mod-files'
+import { DownloadError, downloadToTempWithProgress, resetProgress, sendFailure, sendProgress, setProgress, unlinkIfExists } from '../download.helpers'
 import {
     ArtifactWorkerError,
-    hashArtifactInWorker,
     installUnpackedArtifactInWorker,
     prepareAsarArtifactInWorker,
     validateUnpackedArtifactInWorker,
@@ -84,34 +73,23 @@ function reportFailure(window: BrowserWindow, failure: ModDownloadFailure, onFai
     sendFailure(window, failure)
 }
 
-export async function downloadAndUpdateFile(
+export async function downloadAndPrepareAsar(
     window: BrowserWindow,
     link: string,
     tempFilePath: string,
-    savePath: string,
-    backupPath: string,
+    preparedFilePath: string,
     checksum?: string,
     cacheDir?: string,
     progress?: DownloadProgress,
     name?: string,
     onFailure?: (failure: ModDownloadFailure) => void,
 ): Promise<string | null> {
-    const preparedFilePath = `${tempFilePath}.prepared.${process.pid}.${Date.now()}.asar`
     const progressBase = progress?.base ?? 0
     const progressScale = progress?.scale ?? 1
     const networkProgressScale = progressScale * NETWORK_PROGRESS_RATIO
     const completedProgress = progressBase + progressScale
     const artifactName = name ?? 'app.asar'
     try {
-        if (checksum && fs.existsSync(savePath) && !isCompressedArchiveLink(link)) {
-            const currentHash = (await hashArtifactInWorker({ filePath: savePath })).checksum
-            if (currentHash === checksum) {
-                logger.modManager.info('app.asar hash matches, skipping download')
-                reportArtifactProgress(window, completedProgress, artifactName)
-                return checksum
-            }
-        }
-
         await downloadToTempWithProgress({
             window,
             url: link,
@@ -125,7 +103,7 @@ export async function downloadAndUpdateFile(
         })
 
         reportArtifactProgress(window, progressBase + networkProgressScale, artifactName)
-        const preparedChecksum = await prepareAndInstallAsarArtifact(tempFilePath, preparedFilePath, link, savePath, backupPath, checksum)
+        const preparedChecksum = await prepareAsarArtifact(tempFilePath, preparedFilePath, link, checksum)
         if (checksum && cacheDir) {
             try {
                 const cacheFile = path.join(cacheDir, `${checksum}.asar`)
@@ -139,11 +117,6 @@ export async function downloadAndUpdateFile(
 
         unlinkIfExists(tempFilePath)
 
-        if (!preparedChecksum) {
-            reportFailure(window, { error: t('main.modNetwork.patchError'), type: 'patch_error' }, onFailure)
-            return null
-        }
-
         reportArtifactProgress(window, completedProgress, artifactName)
         if (progress?.resetOnComplete ?? true) {
             resetProgress(window)
@@ -152,15 +125,14 @@ export async function downloadAndUpdateFile(
     } catch (err: any) {
         unlinkIfExists(tempFilePath)
         unlinkIfExists(preparedFilePath)
-        await restoreBackupIfExists(savePath, backupPath)
-        logger.modManager.error('File download/install error:', err)
+        logger.modManager.error('File download/preparation error:', err)
         logger.modManager.error('Error details:', {
             code: err?.code,
             message: err?.message,
             stack: err?.stack,
         })
         if (!isExpectedAsarDownloadFailure(err)) {
-            HandleErrorsElectron.handleError('downloadAndUpdateFile', 'pipeline', 'catch', err)
+            HandleErrorsElectron.handleError('downloadAndPrepareAsar', 'pipeline', 'catch', err)
         }
 
         if (isLinuxAccessError(err)) {
@@ -181,38 +153,25 @@ export async function downloadAndUpdateFile(
     }
 }
 
-export async function prepareAndInstallAsarArtifact(
-    archivePath: string,
-    preparedFilePath: string,
-    link: string,
-    savePath: string,
-    backupPath: string,
-    checksum?: string,
-    allowMusicReinstall = true,
-): Promise<string | null> {
+export async function prepareAsarArtifact(archivePath: string, preparedFilePath: string, link: string, checksum?: string): Promise<string> {
     const extension = path.extname(new URL(link).pathname).toLowerCase()
     const startedAt = Date.now()
 
-    try {
-        const workerResult = await prepareAsarArtifactInWorker({
-            archivePath,
-            archiveExtension: extension,
-            expectedChecksum: checksum,
-            outputPath: preparedFilePath,
-        })
-        logger.modManager.info('Prepared app.asar in worker', {
-            totalMs: Date.now() - startedAt,
-            workerThreadId: workerResult.workerThreadId,
-            ...workerResult.durations,
-        })
-        for (const warning of workerResult.warnings) {
-            logger.modManager.warn('ASAR worker warning:', warning)
-        }
-        const installed = await installPreparedAsarAndPatchBundle(savePath, workerResult.preparedPath, backupPath, allowMusicReinstall)
-        return installed ? workerResult.preparedChecksum : null
-    } finally {
-        await fs.promises.rm(preparedFilePath, { force: true }).catch(() => {})
+    const workerResult = await prepareAsarArtifactInWorker({
+        archivePath,
+        archiveExtension: extension,
+        expectedChecksum: checksum,
+        outputPath: preparedFilePath,
+    })
+    logger.modManager.info('Prepared app.asar in worker', {
+        totalMs: Date.now() - startedAt,
+        workerThreadId: workerResult.workerThreadId,
+        ...workerResult.durations,
+    })
+    for (const warning of workerResult.warnings) {
+        logger.modManager.warn('ASAR worker warning:', warning)
     }
+    return workerResult.preparedChecksum
 }
 
 export async function downloadAndExtractUnpacked(

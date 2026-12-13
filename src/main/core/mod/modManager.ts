@@ -14,6 +14,7 @@ import { CACHE_DIR, TEMP_DIR } from '../constants/paths'
 import { nativeRenameFile } from '../nativeModules'
 import { requirePulseSyncNative } from '../nativeModules/pulsesyncNative'
 import { getState } from '../state'
+import { millisecondsSinceUiReady, runWhenUiReady } from '../uiReady'
 import { canInstallIdleUpdate, closeMusicForIdleModUpdate, isUserIdle } from '../updater/idleUpdate'
 import {
     copyFile,
@@ -24,26 +25,18 @@ import {
     isWindows,
     isYandexMusicRunning,
     launchYandexMusic,
-    updateIntegrityHashInExe,
 } from '../utils/appUtils'
 import { formatPkexecError, grantLinuxOwnershipWithPkexec, isLinuxAccessError } from '../utils/appUtils/elevation'
 import { DownloadError, downloadToTempWithProgress, resetProgress, sendFailure, sendToRenderer, unlinkIfExists } from './download.helpers'
+import { hasPendingModRecovery, installModArtifacts, recoverInterruptedModInstall } from './installTransaction'
 import {
     beginInstalledModMutation,
     getConfirmedModModification,
     isInstalledModMutationInProgress,
     normalizeAsarChecksum,
-    readInstalledAsarChecksum,
     verifyInstalledModIntegrity,
 } from './integrity'
-import {
-    ensureBackup,
-    ensureLinuxModPath,
-    isCompressedArchiveLink,
-    resolveBasePaths,
-    restoreMacIntegrity,
-    restoreWindowsIntegrity,
-} from './mod-files'
+import { ensureLinuxModPath, isCompressedArchiveLink, resolveBasePaths, restoreMacIntegrity, restoreWindowsIntegrity } from './mod-files'
 import {
     cleanupModArtifacts,
     clearCacheOnVersionChange,
@@ -56,7 +49,7 @@ import {
     tryUseCacheOrDownload,
 } from './mod-manager.helpers'
 import { getModSourceSelection } from './modSource'
-import { downloadAndExtractUnpacked, prepareAndInstallAsarArtifact } from './network'
+import { downloadAndExtractUnpacked } from './network'
 import { ensureDir, isCachedArchiveValid, pruneCacheFiles } from './network/helpers'
 import { fetchGithubBranchBuilds, getGithubModRelease, getModReleasesForSource } from './network/releaseCatalog'
 import { getPulseSyncUserAgent } from './network/userAgent'
@@ -118,7 +111,7 @@ const downloadModUpdateToCache = async (
     request: DesktopInstallModRequest,
     onFailure: (failure: ModDownloadFailure) => void,
 ): Promise<PreparedModUpdate | null> => {
-    if (!normalizeAsarChecksum(request.checksum)) {
+    if (!normalizeAsarChecksum(request.checksum) || (request.unpackedChecksum && !normalizeAsarChecksum(request.unpackedChecksum))) {
         onFailure({ error: t('main.modNetwork.integrityError'), type: 'checksum_missing' })
         return null
     }
@@ -307,15 +300,19 @@ export const modManager = (window: BrowserWindow): (() => Promise<boolean>) => {
         if (
             currentPreparedUpdate &&
             (currentPreparedUpdate.identity === identity || preparedRequestIdentity === identity) &&
-            fileExists(currentPreparedUpdate.asarPath)
+            fileExists(currentPreparedUpdate.asarPath) &&
+            (!currentPreparedUpdate.unpackedPath || fileExists(currentPreparedUpdate.unpackedPath))
         ) {
             sendToRenderer(window, RendererEvents.MOD_UPDATE_READY, { release: currentPreparedUpdate.request })
             return
         }
         if (preparingModUpdateIdentity === identity) return
+        if (queuedModUpdate && getModUpdateIdentity(queuedModUpdate) === identity) return
 
+        const shouldStartQueue = !queuedModUpdate && !preparingModUpdate
         queuedModUpdate = request
-        void processModUpdateQueue()
+        logger.modManager.info('Accepted PREPARE_MOD_UPDATE', { version: request.version, sinceUiReadyMs: millisecondsSinceUiReady() })
+        if (shouldStartQueue) runWhenUiReady(() => void processModUpdateQueue())
     })
 
     ipcMain.handle(MainEvents.FIX_LINUX_MUSIC_PERMISSIONS, async () => {
@@ -351,7 +348,6 @@ export const modManager = (window: BrowserWindow): (() => Promise<boolean>) => {
         let finishMutation = automatic ? undefined : beginInstalledModMutation()
         let wasClosed = false
         let installSucceeded = false
-        let rollbackAsarPath: string | undefined
         try {
             const requestedIdentity = getModUpdateIdentity(requested)
             const prepared = preparedModUpdate
@@ -365,8 +361,7 @@ export const modManager = (window: BrowserWindow): (() => Promise<boolean>) => {
                 sendFailure(window, { error: t('main.modManager.modVersionNotFoundByChecksum'), type: 'release_unavailable' })
                 return
             }
-            const { version, musicVersion, name, link, unpackLink, unpackedChecksum, checksum, shouldReinstall, source, channel, branch, commit } =
-                request
+            const { unpackLink, unpackedChecksum, checksum, shouldReinstall } = request
             const requestIdentity = getModUpdateIdentity(request)
             const preparedArtifacts = preparedModUpdate?.identity === requestIdentity ? preparedModUpdate : null
 
@@ -377,8 +372,6 @@ export const modManager = (window: BrowserWindow): (() => Promise<boolean>) => {
                 })
             if (!automatic) sendInstallStarted()
 
-            const installSource = source === 'github' ? 'github' : 'backend'
-
             if (!automatic && shouldReinstall && !State.get('settings.musicReinstalled') && isWindows()) {
                 State.set('settings.musicReinstalled', true)
                 await downloadYandexMusic('reinstall')
@@ -386,12 +379,6 @@ export const modManager = (window: BrowserWindow): (() => Promise<boolean>) => {
             }
 
             const paths = await ensureLinuxModPath(await resolveBasePaths())
-            const restoreAutomaticAsar = async () => {
-                if (!rollbackAsarPath) return
-                await copyFile(rollbackAsarPath, paths.modAsar)
-                await updateIntegrityHashInExe(path.resolve(paths.music, '..', 'Яндекс Музыка.exe'), paths.modAsar, false)
-            }
-
             if (automatic) {
                 if (
                     !preparedArtifacts ||
@@ -409,21 +396,12 @@ export const modManager = (window: BrowserWindow): (() => Promise<boolean>) => {
                 ) {
                     return
                 }
-                rollbackAsarPath = path.join(TEMP_DIR, `previous-mod-${crypto.randomUUID()}.asar`)
-                await copyFile(paths.modAsar, rollbackAsarPath)
-                const closure = await closeMusicForIdleModUpdate()
-                if (!closure) return
-                wasClosed = closure.wasRunning
-                if (!isUserIdle() || preparedModUpdate !== preparedArtifacts || isInstalledModMutationInProgress()) return
-                lastAutomaticAttempt = requestIdentity
                 finishMutation = beginInstalledModMutation()
+                lastAutomaticAttempt = requestIdentity
                 sendInstallStarted()
-            } else {
-                wasClosed = await closeMusicIfRunning(window)
             }
 
             const ymMetadata = await getInstalledYmMetadata()
-            const resolvedMusicVersion = ymMetadata?.version ?? musicVersion
             let finalProgressName = 'app.asar'
 
             if (isMac()) {
@@ -436,265 +414,125 @@ export const modManager = (window: BrowserWindow): (() => Promise<boolean>) => {
                 }
             }
 
-            try {
-                await ensureBackup(paths)
-            } catch (e: any) {
-                if (e && e.code === 'file_not_found') {
-                    sendFailure(window, {
-                        error: t('main.modManager.modAsarNotFound', { name: path.basename(paths.modAsar) }),
-                        type: 'file_not_found',
-                    })
-                    if (!automatic) await downloadYandexMusic('reinstall')
-                    return
+            const beforeReplace = async (): Promise<boolean> => {
+                if (!automatic) {
+                    wasClosed = await closeMusicIfRunning(window)
+                    return true
                 }
-                if (isLinuxAccessError(e)) {
-                    sendFailure(window, { error: t('main.modManager.linuxPermissionsRequired'), type: 'linux_permissions_required' })
-                    return
-                }
-                HandleErrorsElectron.handleError('modManager', 'install', 'backup', e)
-                sendFailure(window, { error: e?.message || String(e), type: 'backup_error' })
-                return
+                const closure = preparedModUpdate === preparedArtifacts ? await closeMusicForIdleModUpdate() : null
+                wasClosed = closure?.wasRunning ?? false
+                if (closure && isUserIdle() && preparedModUpdate === preparedArtifacts) return true
+                lastAutomaticAttempt = null
+                if (preparedModUpdate) sendToRenderer(window, RendererEvents.MOD_UPDATE_READY, { release: preparedModUpdate.request })
+                resetProgress(window)
+                return false
             }
 
             const applyReleaseArtifacts = async (
-                releaseData: {
-                    checksum?: string
-                    branch?: string
-                    channel?: 'stable' | 'branch'
-                    commit?: string
-                    link: string
-                    name: string
-                    preparedAsarPath?: string
-                    preparedUnpackedPath?: string
-                    unpackLink?: string
-                    unpackedChecksum?: string
-                    version: string
-                    source: 'backend' | 'github'
-                },
-                onFailure?: (failure: ModDownloadFailure) => void,
+                release: DesktopInstallModRequest,
+                onFailure: (failure: ModDownloadFailure) => void,
             ): Promise<boolean> => {
-                if (releaseData.unpackLink && typeof requirePulseSyncNative().validateAsarUnpacked !== 'function') {
+                if (release.unpackLink && typeof requirePulseSyncNative().validateAsarUnpacked !== 'function') {
                     logger.modManager.error('NATIVE_MODULE_UPDATE_REQUIRED: update pulsesyncNative before installing ASAR/unpacked artifacts')
-                    const failure = { error: t('main.modNetwork.patchError'), type: 'native_module_update_required' }
-                    if (onFailure) onFailure(failure)
-                    else sendFailure(window, failure)
+                    onFailure({ error: t('main.modNetwork.patchError'), type: 'native_module_update_required' })
                     return false
                 }
-                const releaseChecksum = normalizeAsarChecksum(releaseData.checksum)
-                if (!releaseChecksum) {
-                    const failure = { error: t('main.modNetwork.integrityError'), type: 'checksum_missing' }
-                    if (onFailure) onFailure(failure)
-                    else sendFailure(window, failure)
+                const releaseChecksum = normalizeAsarChecksum(release.checksum)
+                const unpackedChecksum = normalizeAsarChecksum(release.unpackedChecksum)
+                if (!releaseChecksum || (release.unpackedChecksum && !unpackedChecksum)) {
+                    onFailure({ error: t('main.modNetwork.integrityError'), type: 'checksum_missing' })
                     return false
                 }
-                releaseData.checksum = releaseChecksum
-                const tempFilePath = path.join(TEMP_DIR, 'app.asar.download')
-                const hasUnpacked = Boolean(releaseData.unpackLink)
-                finalProgressName = hasUnpacked ? 'app.asar.unpacked' : 'app.asar'
-                const asarProgress = hasUnpacked ? PROGRESS_ASAR_WITH_UNPACKED : PROGRESS_ASAR_ONLY
-                const unpackedProgress = hasUnpacked ? PROGRESS_UNPACKED : undefined
-                let expectedInstalledChecksum: string | null = null
-
-                if (releaseData.preparedAsarPath && (await isCachedArchiveValid(releaseData.preparedAsarPath, releaseData.checksum))) {
-                    try {
-                        const preparedFilePath = `${tempFilePath}.prepared.${process.pid}.${Date.now()}.asar`
-                        expectedInstalledChecksum = await prepareAndInstallAsarArtifact(
-                            releaseData.preparedAsarPath,
-                            preparedFilePath,
-                            releaseData.link,
-                            paths.modAsar,
-                            rollbackAsarPath ?? paths.backupAsar,
-                            releaseData.checksum,
-                            !automatic,
-                        )
-                        if (expectedInstalledChecksum) {
-                            setProgressPercent(window, asarProgress.base + asarProgress.scale, 'app.asar')
-                        }
-                    } catch (cacheError) {
-                        logger.modManager.warn('Failed to apply prepared mod update cache, downloading again:', cacheError)
-                    }
-                }
-
-                if (expectedInstalledChecksum) {
-                    logger.modManager.info('Applied prepared app.asar update from cache')
-                } else if (automatic) {
-                    sendFailure(window, { error: t('main.modNetwork.patchError'), type: 'file_copy_error' })
-                    return false
-                } else {
-                    const cacheFile = path.join(CACHE_DIR, `${releaseData.checksum}.asar`)
-                    await fs.promises.mkdir(CACHE_DIR, { recursive: true }).catch(err => {
-                        logger.modManager.warn('Failed to create cache dir:', err)
-                    })
-
-                    const currentHash =
-                        !isCompressedArchiveLink(releaseData.link) && fileExists(paths.modAsar) ? await readChecksum(paths.modAsar) : null
-                    if (currentHash === releaseChecksum) {
-                        expectedInstalledChecksum = releaseChecksum
-                        logger.modManager.info('app.asar hash matches, skipping download')
-                        if (hasUnpacked) {
-                            setProgressPercent(window, PROGRESS_UNPACKED.base, 'app.asar.unpacked')
+                const prepared = preparedArtifacts?.identity === getModUpdateIdentity(release) ? preparedArtifacts : null
+                finalProgressName = release.unpackLink ? 'app.asar.unpacked' : 'app.asar'
+                const progress = release.unpackLink ? PROGRESS_ASAR_WITH_UNPACKED : PROGRESS_ASAR_ONLY
+                return await installModArtifacts(
+                    paths,
+                    async (asar, unpacked) => {
+                        let expectedChecksum: string | null
+                        const directory = path.dirname(asar)
+                        const currentHash =
+                            !automatic && !isCompressedArchiveLink(release.link) && fileExists(paths.modAsar)
+                                ? await readChecksum(paths.modAsar)
+                                : null
+                        if (currentHash === releaseChecksum) {
+                            await copyFile(paths.modAsar, asar)
+                            expectedChecksum = releaseChecksum
+                            setProgressPercent(window, progress.scale, 'app.asar')
                         } else {
-                            setProgressPercent(window, PROGRESS_ASAR_ONLY.scale, 'app.asar')
+                            expectedChecksum = await tryUseCacheOrDownload(
+                                window,
+                                prepared?.asarPath ?? path.join(CACHE_DIR, `${releaseChecksum}.asar`),
+                                path.join(directory, 'asar.download'),
+                                release.link,
+                                asar,
+                                releaseChecksum,
+                                CACHE_DIR,
+                                progress,
+                                onFailure,
+                                !automatic,
+                            )
+                            if (!expectedChecksum) return null
                         }
-                    } else {
-                        expectedInstalledChecksum = await tryUseCacheOrDownload(
-                            window,
-                            cacheFile,
-                            tempFilePath,
-                            releaseData.link,
-                            paths,
-                            releaseData.checksum,
-                            CACHE_DIR,
-                            asarProgress,
-                            onFailure,
-                        )
-                        if (!expectedInstalledChecksum) return false
-                    }
-                }
 
-                if ((await readInstalledAsarChecksum(paths.modAsar)) !== expectedInstalledChecksum) {
-                    await restoreAutomaticAsar()
-                    const failure = { error: t('main.modNetwork.integrityError'), type: 'checksum_mismatch' }
-                    if (onFailure) onFailure(failure)
-                    else sendFailure(window, failure)
-                    return false
-                }
+                        if (release.unpackLink) {
+                            setProgressPercent(window, PROGRESS_UNPACKED.base, 'app.asar.unpacked')
+                            const unpackedOk = await downloadAndExtractUnpacked(
+                                window,
+                                release.unpackLink,
+                                path.join(directory, 'unpacked.download'),
+                                path.join(directory, 'extract'),
+                                unpacked,
+                                unpackedChecksum ?? undefined,
+                                CACHE_DIR,
+                                PROGRESS_UNPACKED,
+                                onFailure,
+                                prepared?.unpackedPath,
+                                !automatic,
+                            )
+                            if (!unpackedOk) return null
+                        }
 
-                if (releaseData.unpackLink) {
-                    const unpackedBoundaryStartedAt = Date.now()
-                    setProgressPercent(window, PROGRESS_UNPACKED.base, 'app.asar.unpacked')
-                    logger.modManager.info('Starting app.asar.unpacked stage', {
-                        progressUpdateMs: Date.now() - unpackedBoundaryStartedAt,
-                    })
+                        return {
+                            replaceUnpacked: Boolean(release.unpackLink),
+                            musicVersion: ymMetadata?.version ?? release.musicVersion,
+                            mod: {
+                                version: release.version,
+                                musicVersion: ymMetadata?.version ?? '',
+                                realMusicVersion: release.musicVersion ?? '',
+                                name: release.name,
+                                checksum: expectedChecksum,
+                                releaseChecksum,
+                                releaseSource: release.source ?? 'backend',
+                                asarPath: paths.modAsar,
+                                unpackedChecksum: unpackedChecksum ?? '',
+                                installed: true,
+                                sourceType: release.channel === 'branch' ? 'branch' : 'stable',
+                                branch: release.channel === 'branch' ? release.branch || '' : '',
+                                commit: release.channel === 'branch' ? release.commit || '' : '',
+                            },
+                        }
+                    },
+                    beforeReplace,
+                )
+            }
 
-                    const unpackName = path.basename(new URL(releaseData.unpackLink).pathname)
-                    const tempUnpackedArchive = path.join(TEMP_DIR, unpackName || 'app.asar.unpacked')
-                    const tempUnpackedDir = path.join(TEMP_DIR, `pulsesync-unpacked-${process.pid}-${Date.now()}`)
-                    const targetUnpackedDir = path.join(path.dirname(paths.modAsar), 'app.asar.unpacked')
-
-                    const unpackedOk = await downloadAndExtractUnpacked(
-                        window,
-                        releaseData.unpackLink,
-                        tempUnpackedArchive,
-                        tempUnpackedDir,
-                        targetUnpackedDir,
-                        releaseData.unpackedChecksum,
-                        CACHE_DIR,
-                        unpackedProgress,
-                        onFailure,
-                        releaseData.preparedUnpackedPath,
-                        !automatic,
-                    )
-                    if (!unpackedOk) {
-                        await restoreAutomaticAsar()
-                        return false
-                    }
-                }
-
-                State.set('mod', {
-                    version: releaseData.version,
-                    musicVersion: ymMetadata?.version,
-                    realMusicVersion: musicVersion,
-                    name: releaseData.name,
-                    checksum: expectedInstalledChecksum,
-                    releaseChecksum,
-                    releaseSource: releaseData.source,
-                    asarPath: paths.modAsar,
-                    unpackedChecksum: releaseData.unpackedChecksum,
-                    installed: true,
-                    sourceType: releaseData.channel === 'branch' ? 'branch' : 'stable',
-                    branch: releaseData.channel === 'branch' ? releaseData.branch || '' : '',
-                    commit: releaseData.channel === 'branch' ? releaseData.commit || '' : '',
+            let failure: ModDownloadFailure | null = null
+            const recordFailure = (reason: ModDownloadFailure) => {
+                failure = reason
+            }
+            let installed = await applyReleaseArtifacts(request, recordFailure)
+            if (!installed && !automatic && request.source !== 'github' && isFallbackEligibleDownloadFailure(failure)) {
+                logger.modManager.warn('Backend mod download failed, trying GitHub fallback', failure)
+                const fallback = await getGithubModRelease().catch(error => {
+                    logger.modManager.error('GitHub fallback for mod update failed', error)
+                    return null
                 })
-
-                return true
+                if (fallback?.downloadUrl) installed = await applyReleaseArtifacts(toInstallRequest(fallback), recordFailure)
             }
-
-            let primaryFailure: ModDownloadFailure | null = null
-            const artifactsApplied = await applyReleaseArtifacts(
-                {
-                    version,
-                    name,
-                    link,
-                    unpackLink,
-                    unpackedChecksum,
-                    checksum,
-                    channel,
-                    source: installSource,
-                    branch,
-                    commit,
-                    preparedAsarPath: preparedArtifacts?.asarPath,
-                    preparedUnpackedPath: preparedArtifacts?.unpackedPath,
-                },
-                installSource === 'backend'
-                    ? failure => {
-                          primaryFailure = failure
-                      }
-                    : undefined,
-            )
-
-            if (!artifactsApplied) {
-                if (!automatic && installSource === 'backend' && isFallbackEligibleDownloadFailure(primaryFailure)) {
-                    const backendFailure = primaryFailure
-                    try {
-                        logger.modManager.warn('Backend mod download failed, trying GitHub fallback', backendFailure)
-                        const fallbackRelease = await getGithubModRelease()
-                        let fallbackFailure: ModDownloadFailure | null = null
-
-                        if (!fallbackRelease?.downloadUrl) {
-                            sendFailure(window, backendFailure)
-                            return
-                        }
-
-                        if (
-                            !(await applyReleaseArtifacts(
-                                {
-                                    version: fallbackRelease.modVersion,
-                                    name: fallbackRelease.name,
-                                    link: fallbackRelease.downloadUrl,
-                                    unpackLink: fallbackRelease.downloadUnpackedUrl || undefined,
-                                    unpackedChecksum: fallbackRelease.unpackedChecksum || undefined,
-                                    checksum: fallbackRelease.checksum_v2 || undefined,
-                                    channel: 'stable',
-                                    source: 'github',
-                                    branch: '',
-                                    commit: '',
-                                },
-                                failure => {
-                                    fallbackFailure = failure
-                                },
-                            ))
-                        ) {
-                            sendFailure(window, fallbackFailure ?? backendFailure)
-                            return
-                        }
-                    } catch (fallbackError) {
-                        logger.modManager.error('GitHub fallback for mod update failed', fallbackError)
-                        HandleErrorsElectron.handleError('modManager', 'install', 'github_fallback', fallbackError)
-                        sendFailure(window, backendFailure)
-                        return
-                    }
-                } else {
-                    if (primaryFailure) {
-                        sendFailure(window, primaryFailure)
-                    }
-                    return
-                }
-            }
-
-            const versionFilePath = path.join(paths.music, 'version.bin')
-            const tempVersionFilePath = path.join(TEMP_DIR, `version.${Date.now()}.${process.pid}.bin`)
-            if (resolvedMusicVersion) {
-                await fs.promises.writeFile(tempVersionFilePath, resolvedMusicVersion)
-                try {
-                    await copyFile(tempVersionFilePath, versionFilePath)
-                } finally {
-                    try {
-                        await fs.promises.unlink(tempVersionFilePath)
-                    } catch {}
-                }
-            } else {
-                logger.modManager.warn('Skipping version.bin update because no Yandex Music version was resolved')
+            if (!installed) {
+                if (failure) sendFailure(window, failure)
+                return
             }
 
             setProgressPercent(window, 1, finalProgressName)
@@ -706,7 +544,12 @@ export const modManager = (window: BrowserWindow): (() => Promise<boolean>) => {
             finishMutation?.()
             if (await sendSuccessAfterLaunch(window, wasClosed, RendererEvents.DOWNLOAD_SUCCESS, { success: true })) return
         } catch (error: any) {
-            logger.modManager.error('Unexpected error:', error)
+            logger.modManager.error('Failed to install mod:', error)
+            if (error?.code === 'file_not_found') {
+                sendFailure(window, { error: error.message, type: 'file_not_found' })
+                if (!automatic) await downloadYandexMusic('reinstall')
+                return
+            }
             if (isLinuxAccessError(error)) {
                 sendFailure(window, { error: t('main.modManager.linuxPermissionsRequired'), type: 'linux_permissions_required' })
                 return
@@ -715,12 +558,11 @@ export const modManager = (window: BrowserWindow): (() => Promise<boolean>) => {
             sendFailure(window, { error: error.message, type: 'unexpected_error' })
         } finally {
             finishMutation?.()
-            if (rollbackAsarPath) unlinkIfExists(rollbackAsarPath)
-            if (automatic && wasClosed && !installSucceeded) {
+            if (wasClosed && !installSucceeded && !hasPendingModRecovery()) {
                 try {
                     if (!(await isYandexMusicRunning())) await launchYandexMusic()
                 } catch (error) {
-                    logger.modManager.warn('Failed to reopen Yandex Music after automatic mod update', error)
+                    logger.modManager.warn('Failed to reopen Yandex Music after mod update', error)
                 }
             }
             installingMod = null
@@ -744,6 +586,7 @@ export const modManager = (window: BrowserWindow): (() => Promise<boolean>) => {
         if (installingMod || isInstalledModMutationInProgress()) return
         const finishMutation = beginInstalledModMutation()
         try {
+            await recoverInterruptedModInstall()
             const paths = await resolveBasePaths()
             const wasClosed = await closeMusicIfRunning(window)
 

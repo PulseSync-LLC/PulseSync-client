@@ -9,6 +9,7 @@ import { discardPreparedUpdate, type PrepareDesktopUpdateOptions, type PrepareUp
 import { getDesktopUpdateManifestRequest } from '../../shared/updater/desktopManifestSource'
 import { getUpdateSource, type UpdateSource } from '../../shared/updater/updateSource'
 import { mainWindow } from '../createWindow'
+import { beginInstalledModMutation, isInstalledModMutationInProgress } from '../mod/integrity'
 import { UpdateStatus } from './constants/updateStatus'
 import { canInstallIdleUpdate } from './idleUpdate'
 
@@ -301,17 +302,19 @@ class Updater {
     public async install(automatic = false): Promise<boolean> {
         if (!this.isRuntimeUpdateEnabled() || this.installInFlight || this.preferenceChangeInFlight || this.updateStatus !== UpdateStatus.DOWNLOADED)
             return false
+        if (isInstalledModMutationInProgress()) return false
         this.installInFlight = true
+        let releaseMutationLock: (() => void) | undefined
         try {
             if (automatic && !(await canInstallIdleUpdate().catch(() => false))) return false
-            const canApply = automatic
-                ? async () => {
-                      if (!(await canInstallIdleUpdate().catch(() => false))) return false
-                      this.safeSend(RendererEvents.DOWNLOAD_UPDATE_PROGRESS, { phase: 'installing' })
-                      return true
-                  }
-                : undefined
-            if (!automatic) this.safeSend(RendererEvents.DOWNLOAD_UPDATE_PROGRESS, { phase: 'installing' })
+            const canApply = async () => {
+                if (automatic && !(await canInstallIdleUpdate().catch(() => false))) return false
+                // The bootstrapper flushes its launch queue before this callback. A mod install may have started while waiting.
+                if (isInstalledModMutationInProgress()) return false
+                releaseMutationLock = beginInstalledModMutation()
+                this.safeSend(RendererEvents.DOWNLOAD_UPDATE_PROGRESS, { phase: 'installing' })
+                return true
+            }
             const handedOff = (await bootstrapRuntime?.handoffPreparedUpdate(canApply)) ?? false
             if (handedOff === 'deferred') return false
             if (handedOff) return true
@@ -329,6 +332,7 @@ class Updater {
             this.safeSend(RendererEvents.DOWNLOAD_UPDATE_FAILED, { phase: 'install', code: 'handoff-failed' })
             return false
         } finally {
+            releaseMutationLock?.()
             this.installInFlight = false
         }
     }

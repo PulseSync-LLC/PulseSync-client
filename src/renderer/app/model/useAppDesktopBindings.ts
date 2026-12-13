@@ -39,7 +39,8 @@ export function useAppDesktopBindings({
     toastReference,
 }: Params) {
     const manualUpdateCheckPendingRef = useRef(false)
-    const rendererUpdateAvailableRef = useRef(false)
+    const rendererUpdateVersionRef = useRef<string | null>(null)
+    const clientUpdateDownloadedRef = useRef(false)
 
     const handleOpenAddon = useCallback(
         (data: unknown) => {
@@ -138,6 +139,11 @@ export function useAppDesktopBindings({
         }
 
         const handleCheckUpdate = (data: any) => {
+            if (data?.kind === 'renderer' && data.updateAvailable === false) {
+                rendererUpdateVersionRef.current = null
+                setUpdate(clientUpdateDownloadedRef.current)
+                return
+            }
             const isManualCheck = !!data?.manual
             const isChecking = !!data?.checking
 
@@ -150,7 +156,8 @@ export function useAppDesktopBindings({
             }
 
             if (data?.updateAvailable === false) {
-                setUpdate(rendererUpdateAvailableRef.current)
+                clientUpdateDownloadedRef.current = false
+                setUpdate(rendererUpdateVersionRef.current !== null)
 
                 if (isManualCheck && !isChecking) {
                     manualUpdateCheckPendingRef.current = false
@@ -205,7 +212,8 @@ export function useAppDesktopBindings({
                         : 'updates.downloadError'
             const message = t(errorKey)
             manualUpdateCheckPendingRef.current = false
-            setUpdate(rendererUpdateAvailableRef.current)
+            clientUpdateDownloadedRef.current = false
+            setUpdate(rendererUpdateVersionRef.current !== null)
             if (toastReference.current) {
                 toast.update(toastReference.current, {
                     kind: 'error',
@@ -231,10 +239,16 @@ export function useAppDesktopBindings({
                 })
             }
             toastReference.current = null
+            clientUpdateDownloadedRef.current = true
             setUpdate(true)
         }
 
         const handleUpdateAvailable = async (payload: DesktopUpdateAvailablePayload) => {
+            if (payload.kind === 'renderer' && payload.version === PULSESYNC_RENDERER_BUILD_NUMBER) {
+                rendererUpdateVersionRef.current = null
+                setUpdate(clientUpdateDownloadedRef.current)
+                return
+            }
             const isManualCheck = manualUpdateCheckPendingRef.current
             manualUpdateCheckPendingRef.current = false
 
@@ -249,14 +263,15 @@ export function useAppDesktopBindings({
             }
 
             if (payload.kind === 'renderer') {
-                rendererUpdateAvailableRef.current = true
+                rendererUpdateVersionRef.current = payload.version
                 if (!isManualCheck) toast.dismiss(CLIENT_UPDATE_TOAST_ID)
                 toastReference.current = null
                 setUpdate(true)
                 return
             }
             const nextStatus = await desktopApi.updates.getStatus()
-            setUpdate(nextStatus === 'DOWNLOADED')
+            clientUpdateDownloadedRef.current = nextStatus === 'DOWNLOADED'
+            setUpdate(clientUpdateDownloadedRef.current || rendererUpdateVersionRef.current !== null)
         }
 
         const unsubscribers = [

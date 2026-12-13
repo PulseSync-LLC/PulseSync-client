@@ -57,7 +57,6 @@ import type { BrowserWindow } from 'electron'
 const updater = getUpdater()
 const State = getState()
 let reqModal = 0
-export let updateAvailable = false
 export let authorized = false
 let pendingAddonOpen: string | null = null
 let updaterStartListenerBound = false
@@ -310,7 +309,6 @@ const registerSystemEvents = (window: BrowserWindow): void => {
                 () => setUpdateChannelOverride(nextOverride, allowDevToBetaSwitch),
                 `channel-switch:${previousEffectiveChannel}->${nextEffectiveChannel}`,
             )
-            updateAvailable = false
         } else {
             setUpdateChannelOverride(nextOverride, allowDevToBetaSwitch)
         }
@@ -331,7 +329,6 @@ const registerSystemEvents = (window: BrowserWindow): void => {
 
         if (previousSource !== nextSource) {
             await updater.changePreferences(() => setUpdateSource(nextSource), `source-switch:${previousSource}->${nextSource}`)
-            updateAvailable = false
         } else {
             setUpdateSource(nextSource)
         }
@@ -414,7 +411,6 @@ const registerUpdateEvents = (): void => {
             updaterStartListenerBound = true
             updater.onUpdate(version => {
                 mainWindow.webContents.send(RendererEvents.UPDATE_AVAILABLE, { kind: 'client', version })
-                updateAvailable = true
             })
         }
         updater.start()
@@ -496,18 +492,10 @@ export const handleEvents = (window: BrowserWindow): void => {
 export const checkOrFindUpdate = async (hard?: boolean, manual = false) => {
     logger.updater.info('Check update')
     const status = await updater.check(manual, { suppressUpToDateEvent: true })
-    if (status === UpdateStatus.DOWNLOADED) {
-        if (hard) {
-            await updater.install()
-            updateAvailable = updater.getStatus() === UpdateStatus.DOWNLOADED
-            return
-        }
-        updateAvailable = true
-    } else if (status === UpdateStatus.DOWNLOADING) {
-        updateAvailable = true
+    if (status === UpdateStatus.DOWNLOADED && hard) {
+        await updater.install()
     } else if (status === UpdateStatus.IDLE || status === null) {
-        updateAvailable = false
-        const rendererUpdateAvailable = await checkRendererUpdate()
+        const rendererUpdateAvailable = await checkRendererUpdate(manual)
         if (!rendererUpdateAvailable && status === null) {
             mainWindow.webContents.send(RendererEvents.CHECK_UPDATE, { updateAvailable: false, manual })
         }
