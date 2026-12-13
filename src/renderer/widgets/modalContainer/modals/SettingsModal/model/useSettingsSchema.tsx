@@ -283,8 +283,8 @@ export function useSettingsSchema({
             ],
         },
         {
-            id: 'extensions',
-            label: t('settingsModal.additions'),
+            id: 'components',
+            label: t('settingsModal.components'),
             sections: [
                 {
                     id: 'integrations',
