@@ -63,7 +63,7 @@ const ExtensionView: React.FC<ExtensionViewProps> = ({
     const { t } = useTranslation()
     const { user } = useContext(UserContext)
     const { docs } = useAddonFiles(addon)
-    const { configExists, config, editConfig, configApi } = useConfig(addon)
+    const { configStatus, config, editConfig, configApi } = useConfig(addon)
 
     const [activeTab, setActiveTab] = useState<ActiveTab>('README' as ActiveTab)
     const [editMode, setEditMode] = useState(false)
@@ -145,10 +145,10 @@ const ExtensionView: React.FC<ExtensionViewProps> = ({
 
     const renderTabContent = (active: ActiveTab) => (
         <TabContent
-            key={addon.path}
+            key={JSON.stringify([addon.id, addon.path])}
             active={active}
             docs={docs}
-            configExists={configExists}
+            configStatus={configStatus}
             config={config}
             editConfig={editConfig}
             configApi={configApi}
@@ -194,7 +194,7 @@ const ExtensionView: React.FC<ExtensionViewProps> = ({
                     },
                 ]}
             />
-            {activeTab === 'Settings' && configExists && addon.type !== 'web-addon' && (
+            {activeTab === 'Settings' && editConfig && addon.type !== 'web-addon' && (
                 <button
                     className={cn(s.edit, editMode && s.activeEdit)}
                     onClick={() => setEditMode(e => !e)}

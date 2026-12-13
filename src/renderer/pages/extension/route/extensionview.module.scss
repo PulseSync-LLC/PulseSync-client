@@ -108,6 +108,12 @@
     background: var(--accent);
     border: 0;
     border-radius: 7px;
+
+    &:disabled {
+        cursor: default;
+
+        opacity: 0.6;
+    }
 }
 
 .galleryContainer {

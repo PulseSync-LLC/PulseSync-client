@@ -1,9 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useMemo, useState } from 'react'
 
-import path from 'path'
 import { useTranslation } from 'react-i18next'
 
-import { HANDLE_EVENTS_FILENAME } from '@common/addons/handleEvents'
 import appConfig from '@common/appConfig'
 import AddonRelationsPanel from '@pages/extension/route/extBox/AddonRelationsPanel'
 import MetadataEditor from '@pages/extension/route/extBox/MetadataEditor'
@@ -16,22 +14,15 @@ import MarkdownContent from '@shared/ui/PSUI/MarkdownContent'
 
 import * as styles from '@pages/extension/route/extensionview.module.scss'
 
+import type { useConfig } from './useConfig'
 import type Addon from '@entities/addon/model/addon.interface'
 import type { StoreAddonRelease } from '@entities/addon/model/storeAddon.interface'
 import type { AddonConfig } from '@features/configurationSettings/types'
 import type { ActiveTab, AddonRelationsProps, DocTab } from '@pages/extension/route/extBox/types'
 
-interface Props extends AddonRelationsProps {
+interface Props extends AddonRelationsProps, ReturnType<typeof useConfig> {
     active: ActiveTab
     docs: DocTab[]
-    configExists: boolean | null
-    config: AddonConfig | null
-    editConfig?: AddonConfig | null
-    configApi: {
-        reload?: () => Promise<void> | void
-        save?: (cfg: AddonConfig) => Promise<void> | void
-        saveSchema?: (cfg: AddonConfig) => Promise<void> | void
-    }
     editMode: boolean
     addon: Addon
     addonRelationsEnabled?: boolean
@@ -220,6 +211,7 @@ const createDefaultTemplate = (): AddonConfig => ({
 const TabContent: React.FC<Props> = ({
     active,
     docs,
+    configStatus,
     config,
     editConfig,
     configApi,
@@ -238,16 +230,6 @@ const TabContent: React.FC<Props> = ({
 }) => {
     const { t } = useTranslation()
     const [creating, setCreating] = useState(false)
-    const [settingsKey, setSettingsKey] = useState(0)
-
-    useEffect(() => {
-        setCreating(false)
-        setSettingsKey(k => k + 1)
-    }, [addon.path])
-
-    useEffect(() => {
-        if (creating && config) setCreating(false)
-    }, [creating, config])
 
     const asset = useMemo(
         () => (f: string) =>
@@ -264,23 +246,40 @@ const TabContent: React.FC<Props> = ({
     }
 
     const activeConfig = editMode ? (editConfig ?? config) : config
-    const isConfigEmpty = !activeConfig || !Array.isArray(activeConfig.sections) || activeConfig.sections.length === 0
-
     if (active === 'Settings') {
-        if (addon.type === 'web-addon' && isConfigEmpty) return <div className={styles.alertContent}>{t('common.fileNotFound')}</div>
-
-        if (isConfigEmpty && !creating)
+        if (configStatus === 'loading')
+            return (
+                <div className={styles.alertContent} role="status">
+                    {t('common.loading')}
+                </div>
+            )
+        if (configStatus === 'error' || configStatus === 'invalid') {
+            return (
+                <div className={styles.alertContent} role="alert">
+                    <p>{t(configStatus === 'invalid' ? 'extensions.configInvalid' : 'extensions.configReadError')}</p>
+                    <button className={styles.primaryButton} onClick={() => void configApi.reload()}>
+                        {t('extensions.configRetry')}
+                    </button>
+                    <button className={styles.primaryButton} onClick={() => desktopApi.addons.openDirectory(addon.directoryName)}>
+                        {t('extensions.configFolder')}
+                    </button>
+                </div>
+            )
+        }
+        if (configStatus === 'missing' && addon.type !== 'web-addon')
             return (
                 <div className={styles.alertContent}>
                     <p>{t('extensions.handleEventsMissing')}</p>
                     <button
                         className={styles.primaryButton}
+                        disabled={creating}
                         onClick={async () => {
                             setCreating(true)
-                            const fp = path.join(addon.path, HANDLE_EVENTS_FILENAME)
-                            await desktopApi.addons.files.writeText(fp, JSON.stringify(createDefaultTemplate(), null, 4))
-                            await configApi?.reload?.()
-                            setSettingsKey(k => k + 1)
+                            try {
+                                await configApi.create(createDefaultTemplate())
+                            } finally {
+                                setCreating(false)
+                            }
                         }}
                     >
                         {t('extensions.createHandleEvents')}
@@ -288,29 +287,27 @@ const TabContent: React.FC<Props> = ({
                 </div>
             )
 
-        if (creating && isConfigEmpty) return <div className={styles.alertContent}>{t('extensions.reopenTheme')}</div>
-
-        if (activeConfig) {
-            return editMode ? (
-                <ConfigurationSettingsEdit
-                    key={`${addon.path}:${settingsKey}:edit`}
-                    addonId={addon.directoryName}
-                    configApi={configApi}
-                    save={configApi.saveSchema}
-                    configData={activeConfig}
-                    filePreviewSrc={asset}
-                />
-            ) : (
-                <ConfigurationSettings
-                    key={`${addon.path}:${settingsKey}:use`}
-                    addonId={addon.directoryName}
-                    configApi={configApi}
-                    save={configApi.save}
-                    configData={activeConfig}
-                    filePreviewSrc={asset}
-                />
-            )
+        if (!activeConfig || (!editMode && !activeConfig.sections.length)) {
+            return <div className={styles.alertContent}>{t('extensions.configEmpty')}</div>
         }
+
+        return editMode && editConfig ? (
+            <ConfigurationSettingsEdit
+                addonId={addon.directoryName}
+                configApi={configApi}
+                save={configApi.saveSchema}
+                configData={activeConfig}
+                filePreviewSrc={asset}
+            />
+        ) : (
+            <ConfigurationSettings
+                addonId={addon.directoryName}
+                configApi={configApi}
+                save={configApi.save}
+                configData={activeConfig}
+                filePreviewSrc={asset}
+            />
+        )
     }
 
     if (active === 'Metadata') {

@@ -9,6 +9,7 @@ import type {
     ColorItem,
     FileItem,
     Item,
+    SaveAddonConfig,
     Section,
     SelectorItem,
     SliderItem,
@@ -121,8 +122,8 @@ type Params = {
     addMenuClassName: string
     configData: AddonConfig
     onChange?: (next: AddonConfig) => void
-    save?: (next: AddonConfig) => Promise<void> | void
-    configApiSave?: (next: AddonConfig) => Promise<void> | void
+    save?: SaveAddonConfig
+    configApiSave?: SaveAddonConfig
     t: TFunction
 }
 
@@ -151,7 +152,7 @@ export function useConfigurationEditor({ addonId, addMenuClassName, configData, 
         }
     }, [cfg, configData])
 
-    const saver = useMemo<undefined | ((c: AddonConfig) => Promise<void> | void)>(() => {
+    const saver = useMemo<SaveAddonConfig | undefined>(() => {
         if (typeof save === 'function') return save
         if (typeof configApiSave === 'function') return configApiSave
         return undefined
@@ -440,7 +441,7 @@ export function useConfigurationEditor({ addonId, addMenuClassName, configData, 
         const clean = stripInternal(cfg)
         const snapshot = JSON.stringify(clean)
         if (snapshot === lastSavedSnapRef.current) return
-        if (saver) await saver(clean)
+        if (saver && (await saver(clean)) === false) return false
         baselineRef.current = ensureStableKeys(structuredClone(cfg))
         lastSavedSnapRef.current = JSON.stringify(stripInternal(baselineRef.current))
         setSavedTick(tick => tick + 1)

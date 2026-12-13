@@ -10,13 +10,13 @@ import ChangesBar from '@shared/ui/PSUI/ChangesBar'
 
 import * as css from '@features/configurationSettings/ConfigurationSettingsEdit.module.scss'
 
-import type { AddonConfig } from '@features/configurationSettings/types'
+import type { AddonConfig, SaveAddonConfig } from '@features/configurationSettings/types'
 
 type Props = {
     addonId: string
     configData: AddonConfig
     onChange?: (next: AddonConfig) => void
-    save?: (next: AddonConfig) => Promise<void> | void
+    save?: SaveAddonConfig
     filePreviewSrc?: (p: string) => string
 } & Record<string, any>
 

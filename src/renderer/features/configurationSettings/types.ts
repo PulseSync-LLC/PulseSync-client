@@ -72,6 +72,8 @@ export type Section = {
     items: Item[]
 }
 
+export type SaveAddonConfig = (next: AddonConfig) => Promise<void | boolean> | void
+
 export type AddonConfig = {
     sections: Section[]
 }
