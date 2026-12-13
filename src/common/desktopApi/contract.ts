@@ -140,6 +140,8 @@ export interface DesktopAddonFileDialogRequest {
     metadata?: boolean
 }
 
+export type DesktopAddonConfigReadResult = { status: 'ok'; text: string } | { status: 'missing' } | { status: 'error' }
+
 export interface DesktopAddonFileWriteResult {
     error?: string
     success: boolean
@@ -325,7 +327,7 @@ export interface PulseSyncDesktopApi {
         saveOrganization(organization: DesktopAddonOrganization): Promise<void>
         getCollapsedSettingsSections(addonId: string): Record<string, boolean>
         saveCollapsedSettingsSections(addonId: string, sections: Record<string, boolean>): Promise<void>
-        importPext(path: string): Promise<unknown>
+        importPext(source: string | File, fallbackUri?: string): Promise<{ success: true; addonName: string } | { success: false; reason: string }>
         installStore(request: DesktopInstallStoreAddonRequest): Promise<unknown>
         packageArchive(request: DesktopPackageAddonArchiveRequest): Promise<unknown>
         exportArchive(request: DesktopExportAddonRequest): Promise<unknown>
@@ -345,6 +347,8 @@ export interface PulseSyncDesktopApi {
         }
         files: {
             exists(path: string): Promise<boolean>
+            readConfigText(path: string): Promise<DesktopAddonConfigReadResult>
+            createSchema(path: string, content: string): Promise<DesktopAddonFileWriteResult>
             readText(path: string, encoding?: string): Promise<string | null>
             writeText(path: string, content: string): Promise<DesktopAddonFileWriteResult>
             readBase64(path: string): Promise<string | null>

@@ -172,7 +172,7 @@ export const desktopApi = {
         getCollapsedSettingsSections: (addonId: string) => requireDesktopApi().addons.getCollapsedSettingsSections(addonId),
         saveCollapsedSettingsSections: (addonId: string, sections: Record<string, boolean>) =>
             requireDesktopApi().addons.saveCollapsedSettingsSections(addonId, sections),
-        importPext: (path: string) => requireDesktopApi().addons.importPext(path),
+        importPext: (source: string | File, fallbackUri?: string) => requireDesktopApi().addons.importPext(source, fallbackUri),
         installStore: (request: Parameters<PulseSyncDesktopApi['addons']['installStore']>[0]) => requireDesktopApi().addons.installStore(request),
         packageArchive: (request: Parameters<PulseSyncDesktopApi['addons']['packageArchive']>[0]) =>
             requireDesktopApi().addons.packageArchive(request),
@@ -195,6 +195,8 @@ export const desktopApi = {
         },
         files: {
             exists: (path: string) => requireDesktopApi().addons.files.exists(path),
+            readConfigText: (path: string) => requireDesktopApi().addons.files.readConfigText(path),
+            createSchema: (path: string, content: string) => requireDesktopApi().addons.files.createSchema(path, content),
             readText: (path: string, encoding?: string) => requireDesktopApi().addons.files.readText(path, encoding),
             writeText: (path: string, content: string) => requireDesktopApi().addons.files.writeText(path, content),
             readBase64: (path: string) => requireDesktopApi().addons.files.readBase64(path),

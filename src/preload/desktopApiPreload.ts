@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 
 import { BACKGROUND_IPC } from '@common/background'
 import { DESKTOP_CORE_VERSION, DESKTOP_HOST_VERSION } from '@common/desktopRuntime/version'
@@ -466,7 +466,10 @@ const createPulseSyncDesktopApi = (): PulseSyncDesktopApi => ({
             ipcRenderer.send(MainEvents.ELECTRON_STORE_SET, getCollapsedSettingsSectionsKey(addonId), normalizeCollapsedSettingsSections(sections))
         },
 
-        importPext: filePath => ipcRenderer.invoke(MainEvents.IMPORT_PEXT_FILE, filePath),
+        importPext: (source, fallbackUri) => {
+            const filePath = typeof source === 'string' ? source : webUtils.getPathForFile(source) || fallbackUri
+            return ipcRenderer.invoke(MainEvents.IMPORT_PEXT_FILE, filePath ?? '')
+        },
 
         installStore: request => ipcRenderer.invoke(MainEvents.INSTALL_STORE_ADDON, request),
 
@@ -505,6 +508,8 @@ const createPulseSyncDesktopApi = (): PulseSyncDesktopApi => ({
         files: {
             exists: targetPath => ipcRenderer.invoke(MainEvents.ADDON_FILE_EXISTS, targetPath),
 
+            readConfigText: targetPath => ipcRenderer.invoke(MainEvents.ADDON_CONFIG_READ, targetPath),
+            createSchema: (targetPath, content) => ipcRenderer.invoke(MainEvents.ADDON_SCHEMA_CREATE, targetPath, content),
             readText: (targetPath, encoding) => ipcRenderer.invoke(MainEvents.ADDON_FILE_READ_TEXT, targetPath, encoding),
 
             writeText: (targetPath, content) => ipcRenderer.invoke(MainEvents.ADDON_FILE_WRITE_TEXT, targetPath, content),
