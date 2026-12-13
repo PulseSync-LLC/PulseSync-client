@@ -117,4 +117,4 @@ jobs:
         run: yarn bootstrapper:verify-release-routing
 
       - name: Verify desktop behavior and release compatibility
-        run: node --experimental-test-module-mocks --import tsx --test tests/*.test.mjs
+        run: yarn test

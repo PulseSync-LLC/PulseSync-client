@@ -39,6 +39,7 @@
         "publish:api": "tsx scripts/changelog-publish.ts --api",
         "publish:beta": "tsx scripts/build.ts --application --publish beta --debug",
         "publish:dev": "tsx scripts/build.ts --application --publish dev --debug",
+        "test": "node --experimental-test-module-mocks --import tsx --test tests/*.test.mjs",
         "lint": "yarn lint:code && yarn lint:styles",
         "lint:fix": "yarn lint:code:fix && yarn lint:styles:fix",
         "lint:code": "yarn oxlint .",
