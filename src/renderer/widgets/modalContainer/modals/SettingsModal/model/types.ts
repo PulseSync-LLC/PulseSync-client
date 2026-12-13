@@ -28,22 +28,23 @@ export interface SettingsChoiceItem {
     description?: string
     disabled?: boolean
     id: string
-    kind: 'choice'
     label: string
     onSelect: () => void
     selected: boolean
 }
 
-export type SettingsItem = SettingsToggleItem | SettingsActionItem | SettingsChoiceItem
+export type SettingsItem = SettingsToggleItem | SettingsActionItem
 
-export interface SettingsGroupSchema {
-    collapsible?: boolean
+export type SettingsGroupSchema = {
     id: string
-    items: SettingsItem[]
     meta?: string
-    segmented?: boolean
     title: string
-}
+    searchLabel?: string
+} & (
+    | { kind?: 'list'; items: SettingsItem[] }
+    | { kind: 'segmented'; items: SettingsChoiceItem[] }
+    | { kind: 'dropdown'; items: SettingsChoiceItem[] }
+)
 
 export type SettingsSectionContent =
     | {

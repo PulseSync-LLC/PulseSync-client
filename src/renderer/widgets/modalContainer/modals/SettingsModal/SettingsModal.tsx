@@ -17,7 +17,12 @@ import toast from '@shared/ui/toast'
 
 import * as styles from '@widgets/modalContainer/modals/SettingsModal/SettingsModal.module.scss'
 
-import type { DeveloperSetting, SettingsCategorySchema, SettingsSectionId } from '@widgets/modalContainer/modals/SettingsModal/model/types'
+import type {
+    DeveloperSetting,
+    SettingsCategorySchema,
+    SettingsGroupSchema,
+    SettingsSectionId,
+} from '@widgets/modalContainer/modals/SettingsModal/model/types'
 
 interface SettingsModalProps {
     onNavigate: (path: string) => void
@@ -35,12 +40,13 @@ const filterSettingsCategories = (categories: SettingsCategorySchema[], query: s
             const sectionMatches = categoryMatches || matches(section.label, section.title)
             if (section.content.kind === 'custom') return sectionMatches ? [section] : []
 
-            const groups = section.content.groups.flatMap(group => {
-                const items =
-                    sectionMatches || matches(group.title, group.meta)
-                        ? group.items
-                        : group.items.filter(item => matches(item.label, 'description' in item ? item.description : undefined))
-                return items.length ? [{ ...group, collapsible: false, items: group.segmented ? group.items : items }] : []
+            const groups = section.content.groups.flatMap<SettingsGroupSchema>(group => {
+                if (sectionMatches || matches(group.title, group.meta, group.searchLabel)) return [group]
+                if (group.kind === 'segmented' || group.kind === 'dropdown') {
+                    return group.items.some(item => matches(item.label, item.description)) ? [group] : []
+                }
+                const items = group.items.filter(item => matches(item.label, 'description' in item ? item.description : undefined))
+                return items.length ? [{ ...group, items }] : []
             })
 
             return groups.length

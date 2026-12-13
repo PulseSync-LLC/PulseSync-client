@@ -55,7 +55,6 @@ export function useSettingsSchema({
     const selectedModSource = actions.modSourceCatalog.selected
     const branchSourceItems = actions.modSourceCatalog.branches.map(build => ({
         id: `mod-source-branch-${build.branch}`,
-        kind: 'choice' as const,
         label: build.branch === 'dev' ? t('contextMenu.mod.devBranch') : build.branch,
         description: t('contextMenu.mod.experimentalBuild', {
             commit: build.commit.slice(0, 7),
@@ -69,7 +68,6 @@ export function useSettingsSchema({
     if (selectedModSource.type === 'branch' && !actions.modSourceCatalog.branches.some(build => build.branch === selectedModSource.branch)) {
         branchSourceItems.push({
             id: `mod-source-branch-${selectedModSource.branch}`,
-            kind: 'choice',
             label: selectedModSource.branch === 'dev' ? t('contextMenu.mod.devBranch') : selectedModSource.branch,
             description: t('contextMenu.mod.branchUnavailable'),
             selected: true,
@@ -94,18 +92,16 @@ export function useSettingsSchema({
                             {
                                 id: 'language',
                                 title: t('contextMenu.language.title'),
-                                segmented: true,
+                                kind: 'segmented',
                                 items: [
                                     {
                                         id: 'language-ru',
-                                        kind: 'choice',
                                         label: t('contextMenu.language.russian'),
                                         selected: app.settings.language === 'ru',
                                         onSelect: () => void actions.setLanguage('ru'),
                                     },
                                     {
                                         id: 'language-en',
-                                        kind: 'choice',
                                         label: t('contextMenu.language.english'),
                                         selected: app.settings.language === 'en',
                                         onSelect: () => void actions.setLanguage('en'),
@@ -319,30 +315,21 @@ export function useSettingsSchema({
                             },
                             {
                                 id: 'mod-version',
+                                kind: 'dropdown',
                                 title: t('contextMenu.mod.version'),
+                                searchLabel: t('contextMenu.mod.testVersions'),
                                 items: [
                                     {
                                         id: 'mod-source-stable',
-                                        kind: 'choice',
                                         label: t('contextMenu.mod.stable'),
                                         description: t('contextMenu.mod.stableDescription'),
                                         selected: selectedModSource.type === 'stable',
                                         disabled: actions.modSourceLoading,
                                         onSelect: () => void actions.setModSource({ type: 'stable', branch: '' }),
                                     },
+                                    ...branchSourceItems,
                                 ],
                             },
-                            ...(branchSourceItems.length
-                                ? [
-                                      {
-                                          id: 'mod-test-versions',
-                                          collapsible: true,
-                                          meta: selectedModSource.type === 'branch' ? selectedModSource.branch : undefined,
-                                          title: t('contextMenu.mod.testVersions'),
-                                          items: branchSourceItems,
-                                      },
-                                  ]
-                                : []),
                             {
                                 id: 'mod-maintenance',
                                 title: t('settingsModal.maintenance'),
@@ -497,11 +484,10 @@ export function useSettingsSchema({
                             {
                                 id: 'update-source',
                                 title: t('settingsModal.updateSource'),
-                                segmented: true,
+                                kind: 'segmented',
                                 items: [
                                     {
                                         id: 'update-source-backend',
-                                        kind: 'choice',
                                         label: t('contextMenu.updates.backend'),
                                         selected: backendSelected,
                                         disabled: actions.isAutonomousMode || actions.updateSourceSwitchBlocked,
@@ -509,7 +495,6 @@ export function useSettingsSchema({
                                     },
                                     {
                                         id: 'update-source-github',
-                                        kind: 'choice',
                                         label: t('contextMenu.updates.github'),
                                         selected: githubSelected,
                                         disabled: actions.isAutonomousMode || actions.updateSourceSwitchBlocked,

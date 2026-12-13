@@ -1,38 +1,60 @@
 import React, { useId } from 'react'
 
-import { MdExpandMore } from 'react-icons/md'
-
 import SettingsControl from '@widgets/modalContainer/modals/SettingsModal/components/SettingsControl'
 
 import * as styles from '@widgets/modalContainer/modals/SettingsModal/components/SettingsGroup/SettingsGroup.module.scss'
 
-import type { SettingsGroupSchema } from '@widgets/modalContainer/modals/SettingsModal/model/types'
+import type { SettingsChoiceItem, SettingsGroupSchema } from '@widgets/modalContainer/modals/SettingsModal/model/types'
 
 interface SettingsGroupProps {
     group: SettingsGroupSchema
 }
 
-const SettingsGroup: React.FC<SettingsGroupProps> = ({ group }) => {
-    const groupId = useId()
-    const titleId = `${groupId}-title`
-    const choices = group.segmented ? group.items.filter(item => item.kind === 'choice') : []
-    const tabbableChoice = choices.find(item => item.selected && !item.disabled) ?? choices.find(item => !item.disabled)
-    const heading = (
-        <>
-            <span className={styles.title} id={titleId}>
-                {group.title}
-            </span>
-            {group.meta && <span className={styles.meta}>{group.meta}</span>}
-        </>
+function SettingsDropdown({ choices, titleId }: { choices: SettingsChoiceItem[]; titleId: string }) {
+    const selected = choices.find(choice => choice.selected)
+    return (
+        <select
+            className={styles.dropdown}
+            aria-labelledby={titleId}
+            aria-description={selected?.description}
+            value={selected?.id}
+            disabled={choices.every(choice => choice.disabled)}
+            onChange={event => choices.find(choice => choice.id === event.currentTarget.value)?.onSelect()}
+            onKeyDown={event => {
+                if (event.key === 'Escape' && event.currentTarget.matches(':open')) event.stopPropagation()
+            }}
+        >
+            {choices.map(choice => (
+                <option key={choice.id} value={choice.id} disabled={choice.disabled} aria-description={choice.description}>
+                    {choice.label}
+                </option>
+            ))}
+        </select>
     )
-    const items = group.segmented ? (
+}
+
+function SettingsGroupItems({ group, titleId }: SettingsGroupProps & { titleId: string }) {
+    if (group.kind === 'dropdown') return <SettingsDropdown choices={group.items} titleId={titleId} />
+    if (group.kind !== 'segmented') {
+        return (
+            <div className={styles.items}>
+                {group.items.map(item => (
+                    <SettingsControl key={item.id} item={item} />
+                ))}
+            </div>
+        )
+    }
+
+    const choices = group.items
+    const tabbableChoice = choices.find(item => item.selected && !item.disabled) ?? choices.find(item => !item.disabled)
+    return (
         <div className={styles.segments} role="radiogroup" aria-labelledby={titleId}>
             {choices.map(choice => (
                 <label className={styles.segment} key={choice.id}>
                     <input
                         className={styles.segmentInput}
                         type="radio"
-                        name={groupId}
+                        name={titleId}
                         checked={choice.selected}
                         disabled={choice.disabled}
                         tabIndex={choice === tabbableChoice ? 0 : -1}
@@ -45,30 +67,20 @@ const SettingsGroup: React.FC<SettingsGroupProps> = ({ group }) => {
                 </label>
             ))}
         </div>
-    ) : (
-        <div className={styles.items}>
-            {group.items.map(item => (
-                <SettingsControl key={item.id} item={item} />
-            ))}
-        </div>
     )
+}
 
-    if (group.collapsible) {
-        return (
-            <details className={styles.group}>
-                <summary className={styles.summary} tabIndex={0}>
-                    <span className={styles.header}>{heading}</span>
-                    <MdExpandMore className={styles.chevron} size={20} aria-hidden="true" />
-                </summary>
-                {items}
-            </details>
-        )
-    }
-
+const SettingsGroup: React.FC<SettingsGroupProps> = ({ group }) => {
+    const titleId = useId()
     return (
         <section className={styles.group}>
-            <div className={styles.header}>{heading}</div>
-            {items}
+            <div className={styles.header}>
+                <span className={styles.title} id={titleId}>
+                    {group.title}
+                </span>
+                {group.meta && <span className={styles.meta}>{group.meta}</span>}
+            </div>
+            <SettingsGroupItems group={group} titleId={titleId} />
         </section>
     )
 }
