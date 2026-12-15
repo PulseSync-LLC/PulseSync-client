@@ -1293,6 +1293,7 @@
             "ui": {
                 "createTitle": "Your room",
                 "createDescription": "Become the host and invite your friends. Participants will follow playback in your Music app.",
+                "subscriptionPromo": "A PulseSync subscription lets you create your own room and invite up to 9 friends.",
                 "joinTitle": "Join with a code",
                 "joinDescription": "Ask the host for an invitation code and enter it below",
                 "roomTitle": "Room",

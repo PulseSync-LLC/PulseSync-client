@@ -4,9 +4,11 @@ import { Button } from '@pulsesync/uikit/actions'
 import { Badge } from '@pulsesync/uikit/data-display'
 import { Input } from '@pulsesync/uikit/inputs'
 import { useTranslation } from 'react-i18next'
-import { MdAdd, MdContentCopy, MdLogin, MdLogout, MdRefresh, MdWarningAmber } from 'react-icons/md'
+import { MdAdd, MdContentCopy, MdLogin, MdLogout, MdOpenInNew, MdRefresh, MdWarningAmber } from 'react-icons/md'
 
+import config from '@common/appConfig'
 import { hostIsLoading } from '@common/listening/playback'
+import { CLIENT_EXPERIMENTS, useExperiments } from '@app/providers/experiments'
 import { useListening } from '@app/providers/ListeningProvider'
 import PageLayout from '@widgets/layout/PageLayout'
 import { desktopApi } from '@shared/desktop/desktopApi'
@@ -23,6 +25,7 @@ import type { ListeningOperation } from '@common/listening/types'
 
 export default function JointPage() {
     const { t } = useTranslation()
+    const { isExperimentEnabled } = useExperiments()
     const state = useListening()
     const [invitation, setInvitation] = useState('')
     const [busy, setBusy] = useState(false)
@@ -92,6 +95,9 @@ export default function JointPage() {
     const lostRoomConnection = Boolean(room && !connected)
     const canJoin = !busy && !connecting && state.available && state.modReady && Boolean(invitation.trim())
     const subscriptionRequired = state.canCreateRoom === false
+    const subscriptionUrl = isExperimentEnabled(CLIENT_EXPERIMENTS.WebSubscriptionsPage, false)
+        ? `${config.WEBSITE_URL}/subscription`
+        : config.BOOSTY_URL
     const playbackStatus =
         connected && room?.status === 'open' && room.controller?.connection === 'online' ? (room.playback?.actual.status ?? 'waiting') : 'waiting'
     return (
@@ -132,24 +138,22 @@ export default function JointPage() {
                                 <section className={styles.panel} aria-labelledby="listening-create-title">
                                     <div className={styles.sectionHeading}>
                                         <h2 id="listening-create-title">{t('pages.joint.ui.createTitle')}</h2>
-                                        <p>
-                                            {t(
-                                                subscriptionRequired
-                                                    ? 'pages.joint.errors.SUBSCRIPTION_REQUIRED'
-                                                    : 'pages.joint.ui.createDescription',
-                                            )}
-                                        </p>
+                                        <p>{t(subscriptionRequired ? 'pages.joint.ui.subscriptionPromo' : 'pages.joint.ui.createDescription')}</p>
                                     </div>
                                     <Button
                                         variant="primary"
                                         size="sm"
                                         uppercase={false}
-                                        icon={<MdAdd />}
+                                        icon={subscriptionRequired ? <MdOpenInNew /> : <MdAdd />}
                                         className={styles.primaryAction}
-                                        disabled={busy || connecting || !state.available || !state.modReady || subscriptionRequired}
-                                        onClick={() => void run({ type: 'create' })}
+                                        disabled={!subscriptionRequired && (busy || connecting || !state.available || !state.modReady)}
+                                        onClick={
+                                            subscriptionRequired
+                                                ? () => void desktopApi.system.openExternal(subscriptionUrl)
+                                                : () => void run({ type: 'create' })
+                                        }
                                     >
-                                        {t('pages.joint.create')}
+                                        {t(subscriptionRequired ? 'header.subscription.open' : 'pages.joint.create')}
                                     </Button>
                                 </section>
                             ) : (
