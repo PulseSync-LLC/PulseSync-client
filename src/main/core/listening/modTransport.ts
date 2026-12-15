@@ -5,7 +5,7 @@ import type { ModListeningFrame, ModListeningRoomResult, ModListeningSource } fr
 import type { Socket } from 'socket.io'
 
 export class ListeningModTransport {
-    private readonly sockets = new Set<Socket>()
+    private readonly sockets = new Map<Socket, boolean>()
     private selected?: Socket
     source?: ModListeningSource
     onChange = () => {}
@@ -21,11 +21,14 @@ export class ListeningModTransport {
     get ready(): boolean {
         return this.selected?.connected === true
     }
+    get confirmsTargets(): boolean {
+        return this.selected !== undefined && this.sockets.get(this.selected) === true
+    }
 
     register(socket: Socket): void {
         if (socket.data.modIntegrityVerified !== true) return
         const select = () => {
-            const clients = [...this.sockets].filter(candidate => candidate.connected)
+            const clients = [...this.sockets.keys()].filter(candidate => candidate.connected)
             const next = clients.length === 1 ? clients[0] : undefined
             if (this.selected !== next) {
                 this.selected = next
@@ -34,8 +37,9 @@ export class ListeningModTransport {
             }
         }
         socket.on(LISTENING_MOD.hello, (value: unknown) => {
-            if (record(value).protocolVersion !== 1) return
-            this.sockets.add(socket)
+            const hello = record(value)
+            if (hello.protocolVersion !== 1) return
+            this.sockets.set(socket, hello.targetConfirmation === true)
             select()
         })
         socket.on(LISTENING_MOD.source, (value: unknown) => {
@@ -101,7 +105,7 @@ export class ListeningModTransport {
         this.selected?.emit(LISTENING_MOD.frame, frame)
     }
     disable(): void {
-        for (const socket of this.sockets)
+        for (const socket of this.sockets.keys())
             socket.emit(LISTENING_MOD.frame, {
                 protocolVersion: 1,
                 enabled: false,

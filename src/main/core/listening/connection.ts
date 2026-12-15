@@ -5,6 +5,7 @@ import { io } from 'socket.io-client'
 import { listeningParticipant, listeningRoom, listeningUuid, record } from '@common/listening/validation'
 
 import { getPulseSyncUserAgent } from '../mod/network/userAgent'
+import { PLAYBACK_MAX_AGE_MS } from './projection'
 import { ServerClock } from './serverClock'
 
 import type { ListeningRoom } from '@common/listening/types'
@@ -22,9 +23,12 @@ export class ListeningConnection {
     private clockTimer?: NodeJS.Timeout
     private generation = 0
     private clockWork: number | null = null
+    private missedClockPings = 0
     private readonly serverClock = new ServerClock()
     private snapshotAt = 0
     private refreshGeneration: number | null = null
+    private staleRefreshAt = -Infinity
+    roomNeedsRefresh = false
     room: ListeningRoom | null = null
     resumableRoomId: string | null = null
     userId: string | null = null
@@ -80,21 +84,25 @@ export class ListeningConnection {
                 delta.queueRevision !== room.queueRevision ||
                 delta.revision !== room.revision + 1
             )
-                return this.refresh()
-            this.accept({ ...room, playback: delta.playback, revision: delta.revision, serverNowMs: delta.serverNowMs })
+                return this.refreshRoomGap()
+            this.accept({ ...room, playback: delta.playback, revision: delta.revision, serverNowMs: delta.serverNowMs }, false, true)
         })
         socket.on('room:participant', value => {
             const delta = record(value),
                 room = this.room
             if (room && delta.roomId === room.roomId && typeof delta.revision === 'number' && delta.revision <= room.revision) return
             if (!room || delta.roomId !== room.roomId || delta.revision !== room.revision + 1 || !listeningParticipant(delta.participant))
-                return this.refresh()
+                return this.refreshRoomGap()
             const participant = delta.participant
-            this.accept({
-                ...room,
-                revision: delta.revision,
-                participants: room.participants.map(entry => (entry.userId === participant.userId ? participant : entry)),
-            })
+            this.accept(
+                {
+                    ...room,
+                    revision: delta.revision,
+                    participants: room.participants.map(entry => (entry.userId === participant.userId ? participant : entry)),
+                },
+                false,
+                true,
+            )
         })
         socket.on('room:command', value => this.command(value))
         socket.on('room:closed', value => {
@@ -173,7 +181,7 @@ export class ListeningConnection {
             if (generation !== this.generation) throw new Error('CANCELLED')
             await this.calibrate()
             if (generation !== this.generation || !socket.connected) throw new Error('CANCELLED')
-            this.clockTimer = setInterval(() => void this.calibrate(), 10000)
+            this.clockTimer = setInterval(() => void this.calibrate(), 2500)
             this.clockTimer.unref()
         } catch (error) {
             if (generation === this.generation) this.close()
@@ -187,7 +195,8 @@ export class ListeningConnection {
         let ack: unknown
         for (let attempt = 0; ; attempt++) {
             try {
-                ack = await socket.volatile.timeout(4000).emitWithAck(event, payload)
+                const sender = event === 'clock:ping' ? socket.timeout(2000) : socket.volatile.timeout(4000)
+                ack = await sender.emitWithAck(event, payload)
                 break
             } catch {
                 if (!retry || attempt >= 1 || socket !== this.socket || !socket.connected) throw new Error('ACK_TIMEOUT')
@@ -205,18 +214,41 @@ export class ListeningConnection {
         return result.data
     }
 
-    accept(value: unknown, replace = false): void {
+    accept(value: unknown, replace = false, delta = false): void {
         if (!replace && !this.room) return
         try {
             const room = listeningRoom(value)
             if (!replace && this.room && (room.roomId !== this.room.roomId || room.revision < this.room.revision)) return
             this.room = room
+            if (!delta) this.roomNeedsRefresh = false
             this.snapshotAt = performance.now()
             this.changed()
         } catch {
             this.close()
             this.lost('PROTOCOL_INVALID')
         }
+    }
+    private refreshRoomGap(): void {
+        if (!this.room) return
+        if (!this.roomNeedsRefresh) {
+            this.roomNeedsRefresh = true
+            this.changed()
+        }
+        this.refresh()
+    }
+    refreshIfPlaybackStale(): void {
+        const room = this.room
+        const clock = this.clock
+        const now = performance.now()
+        if (!room || now - this.staleRefreshAt < 5000) return
+        const waitingForPlayback =
+            room.hostUserId !== this.userId &&
+            room.status === 'open' &&
+            room.controller?.connection === 'online' &&
+            (room.playback ? clock && clock.nowMs - room.playback.anchorServerMs >= PLAYBACK_MAX_AGE_MS : room.queue.currentItemId !== null)
+        if (!this.roomNeedsRefresh && !waitingForPlayback) return
+        this.staleRefreshAt = now
+        this.refresh()
     }
     refresh(): void {
         const roomId = this.room?.roomId
@@ -253,9 +285,15 @@ export class ListeningConnection {
                 !Number.isSafeInteger(sample.serverSendMs)
             )
                 return
+            this.missedClockPings = 0
             this.serverClock.add(sent, received, Number(sample.serverReceiveMs), Number(sample.serverSendMs))
-        } catch {
-            /* Expired calibration suspends following until the next successful sample. */
+        } catch (error) {
+            if (generation !== this.generation) return
+            if (this.room && error instanceof Error && error.message === 'ACK_TIMEOUT') {
+                if (++this.missedClockPings >= 2) this.lost('HEARTBEAT_TIMEOUT')
+            } else {
+                this.missedClockPings = 0
+            }
         } finally {
             if (this.clockWork === generation) this.clockWork = null
         }
@@ -288,6 +326,9 @@ export class ListeningConnection {
         clearTimeout(this.timer)
         clearInterval(this.clockTimer)
         this.serverClock.reset()
+        this.missedClockPings = 0
+        this.roomNeedsRefresh = false
+        this.staleRefreshAt = -Infinity
         this.queueModes = false
         this.queuePlayback = false
         this.participantRtt = false

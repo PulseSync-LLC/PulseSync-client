@@ -101,6 +101,7 @@ export interface ModListeningRoom {
 export type ModListeningRoomResult = { ok: true; room: ModListeningRoom } | { ok: false; error: string }
 export interface ModListeningSource {
     synchronization?: 'preparing' | 'timeout' | null
+    confirmedTargetId?: string | null
     repeatMode?: 'none' | 'context' | 'one'
     shuffle?: boolean
     capturedAtMs: number
@@ -131,6 +132,7 @@ export interface ModListeningFrame {
         playbackRate: number
         durationMs?: number | null
         uncertaintyMs?: number
+        confirmationId?: string
     } | null
     queue: ListeningItem[]
     command: { commandId: string; action: ListeningAction; item?: ListeningItem } | null

@@ -41,8 +41,8 @@ export class ListeningController {
         () => this.ticket(),
         () => {
             if (this.connection.room) this.rememberParticipation(this.connection.room.status !== 'closed')
-            this.publish()
             this.frame()
+            this.publish()
         },
         reason => this.disconnected(reason),
         value => this.command(value),
@@ -74,6 +74,7 @@ export class ListeningController {
     private participantTokens = 2
     private participantTokenAt = performance.now()
     private pendingCommand: ModListeningFrame['command'] = null
+    private targetConfirmation?: { key: string; id: string }
 
     constructor(private readonly access: ListeningAccess) {
         this.mod.onChange = () => {
@@ -154,6 +155,9 @@ export class ListeningController {
         this.published = undefined
     }
     snapshot(): ListeningView {
+        const source = this.mod.source
+        const freshSource = source && performance.now() - source.capturedAtMs < 3000 ? source : undefined
+        const preparing = this.targetConfirmation && freshSource?.confirmedTargetId !== this.targetConfirmation.id
         return {
             ...this.view,
             userId: this.connection.userId,
@@ -167,10 +171,7 @@ export class ListeningController {
                 retryInMs: this.retryAt ? Math.max(0, Math.ceil((this.retryAt - performance.now()) / 1000) * 1000) : null,
                 lastDisconnectReason: this.lastDisconnectReason,
                 sourceError: this.host.error,
-                synchronization:
-                    this.connection.room && this.mod.source && performance.now() - this.mod.source.capturedAtMs < 3000
-                        ? (this.mod.source.synchronization ?? null)
-                        : null,
+                synchronization: this.connection.room ? (freshSource?.synchronization ?? (preparing ? 'preparing' : null)) : null,
             },
         }
     }
@@ -291,7 +292,8 @@ export class ListeningController {
                             true,
                         ),
                     )
-                    this.connection.accept(resumed.snapshot, true)
+                    this.connection.accept(resumed.snapshot, !this.connection.room)
+                    this.mod.source = undefined
                 } catch (error) {
                     if (error instanceof Error && ['FORBIDDEN', 'ROOM_NOT_FOUND', 'ROOM_CLOSED'].includes(error.message)) {
                         this.connection.room = null
@@ -316,8 +318,8 @@ export class ListeningController {
             this.participantState = ''
             this.participantWork = null
             if (!this.connection.room && !this.busy) this.idle()
-            this.publish()
             this.frame()
+            this.publish()
         })()
         this.connecting = work
         try {
@@ -402,19 +404,23 @@ export class ListeningController {
         }
         if (this.connection.connected || this.connection.room || this.resume || this.connecting) void this.configure()
         const connected = this.connection.connected && this.view.connection === 'connected'
-        if (connected && this.mod.source) void this.host.report(this.connection, this.mod.source)
+        if (connected) {
+            this.connection.refreshIfPlaybackStale()
+            if (this.mod.source) void this.host.report(this.connection, this.mod.source)
+        }
         const frame = this.frame()
         this.publish()
         const room = this.connection.room
         if (!room || !connected || this.participantWork) return
         const fresh = this.mod.source && performance.now() - this.mod.source.capturedAtMs < 3000
         const following = frame.role === 'host' ? Boolean(this.connection.clock) : Boolean(frame.target && frame.target.status !== 'buffering')
+        const awaitingConfirmation = frame.target?.confirmationId != null && this.mod.source?.confirmedTargetId !== frame.target.confirmationId
         const status =
             !fresh || this.mod.source!.reason
                 ? 'unavailable'
                 : !following
                   ? 'suspended'
-                  : this.mod.source!.status === 'buffering' || this.mod.source!.synchronization === 'preparing'
+                  : awaitingConfirmation || this.mod.source!.status === 'buffering' || this.mod.source!.synchronization === 'preparing'
                     ? 'buffering'
                     : 'following'
         const reason = !fresh ? 'client_unavailable' : (this.mod.source!.reason ?? null)
@@ -459,11 +465,20 @@ export class ListeningController {
                 userId: this.connection.userId,
                 clock: this.connection.clock,
                 connected: this.connection.connected && this.view.connection === 'connected',
+                roomNeedsRefresh: this.connection.roomNeedsRefresh,
             },
             this.view.available,
             this.disconnectedAt,
             this.pendingCommand,
         )
+        const target = frame.target
+        if (this.mod.confirmsTargets && target && target.status !== 'buffering') {
+            const key = JSON.stringify([frame.roomId, frame.epoch, target.item.itemId, target.status, target.playbackRate])
+            if (this.targetConfirmation?.key !== key) this.targetConfirmation = { key, id: randomUUID() }
+            target.confirmationId = this.targetConfirmation.id
+        } else {
+            this.targetConfirmation = undefined
+        }
         this.mod.send(frame)
         return frame
     }
@@ -495,6 +510,7 @@ export class ListeningController {
         this.connection.close()
         this.host.reset()
         this.pendingCommand = null
+        this.targetConfirmation = undefined
         this.lastDisconnectReason = reason
         if (['FEATURE_UNAVAILABLE', 'PROTOCOL_INVALID', 'PROTOCOL_UNSUPPORTED', 'CONFIGURATION_INVALID'].includes(reason)) {
             clearTimeout(this.reconnect)
@@ -528,6 +544,7 @@ export class ListeningController {
         this.host.reset()
         this.pendingCommand = null
         this.view.connection = this.connection.connected ? 'connected' : 'idle'
+        this.targetConfirmation = undefined
         this.disconnectedAt = 0
         this.participantAt = -Infinity
         this.participantState = ''

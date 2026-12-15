@@ -91,6 +91,7 @@ export function listeningSource(value: unknown): ModListeningSource | null {
     const source = record(value)
     if (
         (source.synchronization !== undefined && !oneOf(source.synchronization, [null, 'preparing', 'timeout'])) ||
+        (source.confirmedTargetId != null && !listeningUuid(source.confirmedTargetId)) ||
         (source.repeatMode !== undefined && !oneOf(source.repeatMode, ['none', 'context', 'one'])) ||
         (source.shuffle !== undefined && typeof source.shuffle !== 'boolean') ||
         !integer(source.capturedAtMs, 1) ||

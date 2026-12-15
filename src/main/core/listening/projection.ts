@@ -1,8 +1,10 @@
 import type { ListeningConnection } from './connection'
 import type { ModListeningFrame } from '@common/listening/types'
 
+export const PLAYBACK_MAX_AGE_MS = 10000
+
 export function projectListeningFrame(
-    connection: Pick<ListeningConnection, 'room' | 'clock' | 'userId' | 'connected'>,
+    connection: Pick<ListeningConnection, 'room' | 'clock' | 'userId' | 'connected' | 'roomNeedsRefresh'>,
     available: boolean,
     disconnectedAt: number,
     command: ModListeningFrame['command'],
@@ -17,6 +19,7 @@ export function projectListeningFrame(
     const age = playback && clock ? clock.nowMs - playback.anchorServerMs : Infinity
     const target =
         connection.connected &&
+        !connection.roomNeedsRefresh &&
         room?.status === 'open' &&
         room.controller?.connection === 'online' &&
         playback &&
@@ -24,7 +27,7 @@ export function projectListeningFrame(
         item &&
         clock &&
         age >= -2000 &&
-        age <= 10000
+        age < PLAYBACK_MAX_AGE_MS
             ? {
                   item,
                   durationMs: playback.actual.durationMs,
@@ -50,7 +53,7 @@ export function projectListeningFrame(
         revision: room?.revision ?? 0,
         validForMs: 3000,
         target: role === 'listener' ? target : null,
-        command: role === 'host' ? command : null,
+        command: role === 'host' && connection.connected && !connection.roomNeedsRefresh ? command : null,
         queue: room?.queue.items ?? [],
         repeatMode: room?.queue.repeatMode ?? 'none',
         shuffle: room?.queue.shuffle ?? false,
