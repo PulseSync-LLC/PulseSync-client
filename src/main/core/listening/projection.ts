@@ -1,7 +1,10 @@
+import { hostIsLoading } from '@common/listening/playback'
+
 import type { ListeningConnection } from './connection'
 import type { ModListeningFrame } from '@common/listening/types'
 
 export const PLAYBACK_MAX_AGE_MS = 10000
+const RECONNECT_GRACE_MS = 60000
 
 export function projectListeningFrame(
     connection: Pick<ListeningConnection, 'room' | 'clock' | 'userId' | 'connected' | 'roomNeedsRefresh'>,
@@ -12,7 +15,7 @@ export function projectListeningFrame(
     const room = connection.room,
         clock = connection.clock
     const role = room ? (room.hostUserId === connection.userId ? 'host' : 'listener') : null
-    const active = available && (!disconnectedAt || performance.now() - disconnectedAt < 20000)
+    const active = available && (!disconnectedAt || performance.now() - disconnectedAt < RECONNECT_GRACE_MS)
     const hostUnavailable = room?.participants.some(participant => participant.userId === room.hostUserId && participant.following === 'unavailable')
     const playback = room?.playback,
         item = room?.queue.items.find(entry => entry.itemId === playback?.actual.itemId)
@@ -20,6 +23,8 @@ export function projectListeningFrame(
     const target =
         connection.connected &&
         !connection.roomNeedsRefresh &&
+        !hostUnavailable &&
+        !hostIsLoading(room) &&
         room?.status === 'open' &&
         room.controller?.connection === 'online' &&
         playback &&
@@ -31,7 +36,7 @@ export function projectListeningFrame(
             ? {
                   item,
                   durationMs: playback.actual.durationMs,
-                  status: hostUnavailable ? 'buffering' : playback.actual.status,
+                  status: playback.actual.status,
                   playbackRate: playback.actual.playbackRate,
                   uncertaintyMs: clock.uncertaintyMs + playback.clockUncertaintyMs,
                   positionMs: Math.round(

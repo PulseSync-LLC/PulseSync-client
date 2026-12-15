@@ -6,6 +6,7 @@ import { Input } from '@pulsesync/uikit/inputs'
 import { useTranslation } from 'react-i18next'
 import { MdAdd, MdContentCopy, MdLogin, MdLogout, MdRefresh, MdWarningAmber } from 'react-icons/md'
 
+import { hostIsLoading } from '@common/listening/playback'
 import { useListening } from '@app/providers/ListeningProvider'
 import PageLayout from '@widgets/layout/PageLayout'
 import { desktopApi } from '@shared/desktop/desktopApi'
@@ -186,6 +187,11 @@ export default function JointPage() {
                                                 {room.participantLimit !== undefined && ` / ${room.participantLimit}`}
                                             </span>
                                         </div>
+                                        {connected && state.userId !== room.hostUserId && hostIsLoading(room) && (
+                                            <p className={styles.hint} role="status">
+                                                {t('pages.joint.ui.waitingForHostMusic')}
+                                            </p>
+                                        )}
                                         {room.status !== 'open' && (
                                             <p className={styles.hint} role="status">
                                                 {t('pages.joint.roomStatus.' + room.status)}

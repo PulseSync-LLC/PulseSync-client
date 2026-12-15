@@ -1296,6 +1296,7 @@
                 "joinTitle": "Join with a code",
                 "joinDescription": "Ask the host for an invitation code and enter it below",
                 "roomTitle": "Room",
+                "waitingForHostMusic": "Waiting for the host’s music to load",
                 "participantsTitle": "Participants",
                 "overCapacity": "Current participants can stay. New participants can join when space becomes available.",
                 "kickParticipant": "Remove from room",
