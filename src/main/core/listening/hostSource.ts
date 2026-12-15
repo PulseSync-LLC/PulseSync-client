@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto'
 
 import { record } from '@common/listening/validation'
 
+import { hasOnlinePeer } from './projection'
+
 import type { ListeningConnection } from './connection'
 import type { ListeningItem, ListeningRoom, ModListeningSource } from '@common/listening/types'
 
@@ -21,6 +23,7 @@ function sameQueue(left: ListeningRoom['queue'], right: ListeningRoom['queue']):
 export class HostSource {
     private generation = 0
     private targetItemId: string | null = null
+    private commandDeadline = Infinity
     private epoch = 0
     private roomId = ''
     private sequence = 0
@@ -35,7 +38,7 @@ export class HostSource {
     awaitingCommand: string | null = null
     error: string | null = null
 
-    async report(connection: ListeningConnection, source: ModListeningSource): Promise<void> {
+    async report(connection: ListeningConnection, source: ModListeningSource, force = false): Promise<void> {
         this.pending = { connection, source }
         if (this.busy) return
         clearTimeout(this.pendingTimer)
@@ -57,6 +60,8 @@ export class HostSource {
         this.prepare(room)
         const generation = this.generation
         if (this.awaitingCommand && !this.appliedCommandId) return
+        const appliedCommandId = this.appliedCommandId
+        if (connection.playbackRecovery && !force && !appliedCommandId && !hasOnlinePeer(room, connection.userId)) return
         this.busy = true
         try {
             const available = new Map<string, string[]>()
@@ -91,9 +96,9 @@ export class HostSource {
                 ) <=
                     250 + clock.uncertaintyMs + (room.playback?.clockUncertaintyMs ?? 0),
             )
-            if (!this.appliedCommandId && !queueChanged && room.playback && ordinaryProgress && performance.now() - this.lastAt < 5100) return
+            if (!force && !appliedCommandId && !queueChanged && room.playback && ordinaryProgress && performance.now() - this.lastAt < 5100) return
             const now = performance.now()
-            const urgent = this.appliedCommandId !== null || queueChanged || !room.playback || !ordinaryProgress
+            const urgent = force || appliedCommandId !== null || queueChanged || !room.playback || !ordinaryProgress
             const delay = Math.max(this.retryAt - now, urgent ? 0 : 500 - (now - this.attemptedAt))
             if (delay > 0) {
                 this.pending = { connection, source }
@@ -108,7 +113,7 @@ export class HostSource {
                 return
             }
             let atomic = false
-            if (!this.appliedCommandId && queueChanged) {
+            if (!appliedCommandId && queueChanged) {
                 this.attemptedAt = performance.now()
                 const result = record(
                     await connection.request(
@@ -136,7 +141,7 @@ export class HostSource {
                     connection.accept(await connection.request('room:get', { roomId: room.roomId }))
                 }
             }
-            if (generation !== this.generation) return
+            if (generation !== this.generation || (this.awaitingCommand && this.awaitingCommand !== appliedCommandId)) return
             const current = connection.room
             if (
                 !current ||
@@ -146,7 +151,7 @@ export class HostSource {
                 !current.controller
             )
                 return
-            const itemId = this.appliedCommandId ? this.targetItemId : currentItemId
+            const itemId = appliedCommandId ? this.targetItemId : currentItemId
             if (!itemId) return
             if (!atomic) {
                 const currentClock = connection.clock
@@ -158,15 +163,13 @@ export class HostSource {
                     epoch: current.epoch,
                     queueRevision: current.queueRevision,
                     ...playbackSample(source, itemId, ++this.sequence, currentClock),
-                    appliedCommandId: this.appliedCommandId,
+                    appliedCommandId,
                 }
                 if (urgent) await connection.request('room:playback:report', payload, true)
                 else await connection.requestLatest('room:playback:report', () => payload)
             }
             if (generation !== this.generation) return
-            this.appliedCommandId = null
-            this.awaitingCommand = null
-            this.targetItemId = null
+            if (appliedCommandId !== null && this.awaitingCommand === appliedCommandId) this.clearCommand()
             this.lastAt = performance.now()
             this.lastActual = { actual: source, itemId }
             this.error = null
@@ -195,15 +198,29 @@ export class HostSource {
         this.sequence = 0
         this.lastAt = 0
     }
-    expectCommand(room: ListeningRoom, commandId: string, itemId: string | null): void {
+    expectCommand(room: ListeningRoom, commandId: string, itemId: string | null, deadline = Infinity): void {
         this.prepare(room)
+        this.appliedCommandId = null
         this.awaitingCommand = commandId
         this.targetItemId = itemId
+        this.commandDeadline = deadline
     }
     commandApplied(commandId: string, ok: boolean): void {
         if (commandId !== this.awaitingCommand) return
         if (ok) this.appliedCommandId = commandId
-        else this.awaitingCommand = null
+        else this.clearCommand()
+    }
+    expireCommand(): string | null {
+        const commandId = this.awaitingCommand
+        if (!commandId || performance.now() < this.commandDeadline) return null
+        this.clearCommand()
+        return commandId
+    }
+    private clearCommand(): void {
+        this.targetItemId = null
+        this.commandDeadline = Infinity
+        this.appliedCommandId = null
+        this.awaitingCommand = null
     }
     reset(): void {
         this.generation++
@@ -212,13 +229,11 @@ export class HostSource {
         this.pending = undefined
         this.attemptedAt = -Infinity
         this.retryAt = 0
-        this.targetItemId = null
         this.epoch = 0
         this.roomId = ''
         this.error = null
         this.lastActual = undefined
-        this.appliedCommandId = null
-        this.awaitingCommand = null
+        this.clearCommand()
     }
 }
 

@@ -38,6 +38,7 @@ export class ListeningConnection {
     userId: string | null = null
     queueModes = false
     queuePlayback = false
+    playbackRecovery = false
     participantRtt = false
     moderation = false
     get diagnostics() {
@@ -173,6 +174,7 @@ export class ListeningConnection {
                     this.resumableRoomId = typeof session.roomId === 'string' ? session.roomId : null
                     this.queueModes = session.queueModes === true
                     this.queuePlayback = session.queuePlayback === true
+                    this.playbackRecovery = session.playbackRecovery === true
                     this.participantRtt = session.participantRtt === true
                     this.moderation = session.capabilities.includes('rooms:moderation')
                     this.scheduleRenew(ticket.renewAtMonotonicMs, generation)
@@ -365,6 +367,7 @@ export class ListeningConnection {
         this.presenceRevisionBase = undefined
         this.queueModes = false
         this.queuePlayback = false
+        this.playbackRecovery = false
         this.participantRtt = false
         this.moderation = false
         this.resumableRoomId = null

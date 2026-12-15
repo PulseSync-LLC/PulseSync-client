@@ -8,7 +8,7 @@ import { ListeningConnection } from './connection'
 import { HostSource } from './hostSource'
 import { ListeningModTransport } from './modTransport'
 import { participantProfiles } from './participantProfiles'
-import { projectListeningFrame } from './projection'
+import { hasOnlinePeer, projectListeningFrame } from './projection'
 import { performRoomOperation } from './roomOperations'
 
 import type { ListeningAccess } from './access'
@@ -80,6 +80,7 @@ export class ListeningController {
     private participantTokens = 2
     private participantTokenAt = performance.now()
     private pendingCommand: ModListeningFrame['command'] = null
+    private commandScope?: { roomId: string; epoch: number; queueRevision: number; revision: number }
     private targetConfirmation?: { key: string; id: string }
     private resumeSync?: { roomId: string; startedAt: number }
     private resumeAckMs: number | null = null
@@ -95,10 +96,25 @@ export class ListeningController {
         }
         this.mod.onApplied = (id, ok) => {
             if (id !== this.pendingCommand?.commandId) return
-            this.host.commandApplied(id, ok)
-            this.mod.onSource()
             this.pendingCommand = null
-            if (!ok) this.view.error = 'PLAYBACK_FAILED'
+            this.host.commandApplied(id, ok)
+            if (!ok) {
+                this.view.error = 'PLAYBACK_FAILED'
+                const room = this.connection.room
+                const scope = this.commandScope
+                if (room?.controller && this.connection.playbackRecovery) {
+                    void this.connection
+                        .request(
+                            'room:playback:failed',
+                            { roomId: room.roomId, controllerId: room.controller.controllerId, epoch: room.epoch, commandId: id },
+                            true,
+                        )
+                        .catch(() => {
+                            if (this.commandScope === scope) this.connection.refresh()
+                        })
+                }
+            }
+            this.mod.onSource()
             this.publish()
         }
         this.mod.onOpen = () => {
@@ -358,6 +374,20 @@ export class ListeningController {
             const operation = listeningOperation(input)
             if (!this.mod.ready && ['create', 'join', 'control'].includes(operation.type)) throw new Error('MOD_UNAVAILABLE')
             if (operation.type !== 'control') await this.start(true)
+            else {
+                const room = this.connection.room
+                if (
+                    this.view.connection === 'connected' &&
+                    this.connection.playbackRecovery &&
+                    room &&
+                    room.hostUserId === this.connection.userId &&
+                    !hasOnlinePeer(room, this.connection.userId) &&
+                    this.mod.source
+                ) {
+                    await this.host.report(this.connection, this.mod.source, true)
+                    if (this.connection.room?.roomId !== room.roomId || this.connection.room?.epoch !== room.epoch) throw new Error('CANCELLED')
+                }
+            }
             if (!this.connection.connected || this.view.connection !== 'connected') throw new Error(this.view.error ?? 'NOT_CONNECTED')
             // An interrupted acknowledgement may hide a committed create/join. Resume discovers membership on the service.
             if (operation.type === 'create' || operation.type === 'join') {
@@ -393,19 +423,32 @@ export class ListeningController {
     private command(value: unknown): void {
         const command = record(value),
             room = this.connection.room
+        const revision = command.acceptedRevision
+        const expiresAt = command.expiresAt
+        const prior = this.commandScope
         if (
             !room ||
+            this.connection.roomNeedsRefresh ||
             room.hostUserId !== this.connection.userId ||
             command.roomId !== room.roomId ||
             command.epoch !== room.epoch ||
             command.controllerId !== room.controller?.controllerId ||
-            command.acceptedRevision !== room.revision ||
+            typeof revision !== 'number' ||
+            !Number.isSafeInteger(revision) ||
+            revision < 1 ||
+            revision > room.revision ||
+            (command.queueRevision === undefined ? revision !== room.revision : command.queueRevision !== room.queueRevision) ||
+            (prior?.roomId === room.roomId && prior.epoch === room.epoch && prior.revision >= revision) ||
+            (expiresAt !== undefined && (typeof expiresAt !== 'number' || !Number.isSafeInteger(expiresAt))) ||
             !listeningUuid(command.commandId) ||
             !listeningAction(command.action)
         )
             return
         const itemId = command.action.type === 'selectItem' ? command.action.itemId : room.queue.currentItemId
-        this.host.expectCommand(room, command.commandId, itemId ?? null)
+        const remainingMs = expiresAt === undefined ? Infinity : expiresAt - (this.connection.clock?.nowMs ?? room.serverNowMs)
+        if (remainingMs <= 0) return
+        this.commandScope = { roomId: room.roomId, epoch: room.epoch, queueRevision: room.queueRevision, revision }
+        this.host.expectCommand(room, command.commandId, itemId ?? null, performance.now() + remainingMs)
         this.pendingCommand = {
             commandId: command.commandId,
             action: command.action,
@@ -423,6 +466,11 @@ export class ListeningController {
         const connected = this.connection.connected && this.view.connection === 'connected'
         if (connected) {
             this.connection.refreshIfPlaybackStale()
+            const expired = this.host.expireCommand()
+            if (expired) {
+                if (this.pendingCommand?.commandId === expired) this.pendingCommand = null
+                this.view.error = 'PLAYBACK_FAILED'
+            }
             if (this.mod.source) void this.host.report(this.connection, this.mod.source)
         }
         const frame = this.frame()
@@ -438,6 +486,10 @@ export class ListeningController {
         this.publish()
         const room = this.connection.room
         if (!room || !connected || this.participantWork) return
+        if (this.connection.playbackRecovery && !hasOnlinePeer(room, this.connection.userId)) {
+            this.participantState = ''
+            return
+        }
         const participantState = JSON.stringify(this.participantReport(frame))
         const now = performance.now()
         if (participantState === this.participantState && now - this.participantAt < 30000) return
@@ -452,6 +504,7 @@ export class ListeningController {
             .requestLatest('room:participant:report', () => {
                 const current = this.connection.room
                 if (current?.roomId !== room.roomId || this.participantWork !== participantWork) throw new Error('CANCELLED')
+                if (this.connection.playbackRecovery && !hasOnlinePeer(current, this.connection.userId)) throw new Error('CANCELLED')
                 const report = this.participantReport(this.frame())
                 reportedState = JSON.stringify(report)
                 this.participantTokens--
@@ -491,9 +544,16 @@ export class ListeningController {
         return { status: buffering ? 'buffering' : 'following', reason: null }
     }
     private frame(): ModListeningFrame {
+        const room = this.connection.room
+        const scope = this.commandScope
+        const awaiting = this.host.awaitingCommand
+        if (scope && awaiting && (room?.roomId !== scope.roomId || room.epoch !== scope.epoch || room.queueRevision !== scope.queueRevision)) {
+            this.host.commandApplied(awaiting, false)
+            this.pendingCommand = null
+        }
         const frame = projectListeningFrame(
             {
-                room: this.connection.room,
+                room,
                 userId: this.connection.userId,
                 clock: this.connection.clock,
                 connected: this.connection.connected && this.view.connection === 'connected',
@@ -542,6 +602,7 @@ export class ListeningController {
         this.connection.close()
         this.host.reset()
         this.pendingCommand = null
+        this.commandScope = undefined
         this.targetConfirmation = undefined
         this.resumeSync = undefined
         this.lastDisconnectReason = reason
@@ -576,6 +637,7 @@ export class ListeningController {
         this.connection.resumableRoomId = null
         this.host.reset()
         this.pendingCommand = null
+        this.commandScope = undefined
         this.view.connection = this.connection.connected ? 'connected' : 'idle'
         this.targetConfirmation = undefined
         this.resumeSync = undefined

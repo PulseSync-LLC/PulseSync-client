@@ -1,10 +1,14 @@
 import { hostIsLoading } from '@common/listening/playback'
 
 import type { ListeningConnection } from './connection'
-import type { ModListeningFrame } from '@common/listening/types'
+import type { ListeningRoom, ModListeningFrame } from '@common/listening/types'
 
 export const PLAYBACK_MAX_AGE_MS = 10000
 const RECONNECT_GRACE_MS = 60000
+
+export function hasOnlinePeer(room: ListeningRoom, userId: string | null): boolean {
+    return room.participants.some(participant => participant.userId !== userId && participant.connection === 'online')
+}
 
 export function projectListeningFrame(
     connection: Pick<ListeningConnection, 'room' | 'clock' | 'userId' | 'connected' | 'roomNeedsRefresh'>,
