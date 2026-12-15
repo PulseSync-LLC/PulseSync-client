@@ -31,9 +31,7 @@ desktop:
   - 'schema.graphql'
   - '.github/actions/cache-build-deps/**'
   - '.github/workflows/actions.lock'
-  - '.github/workflows/build-dev.yml'
   - '.github/workflows/desktop-tests.yml'
-  - '.github/release-paths.yml'
   - '.github/workflows/publish-release.yml'
 desktop_core:
   - 'src/main/core/**'
