@@ -1225,6 +1225,7 @@
                 "CONNECTION_FAILED": "Could not connect to the service. Retrying.",
                 "HEARTBEAT_TIMEOUT": "The service stopped responding. Reconnecting.",
                 "ACK_TIMEOUT": "The service did not acknowledge the request in time.",
+                "SEND_QUEUE_BUSY": "The connection is busy. Try again.",
                 "SERVICE_UNAVAILABLE": "The service is temporarily unavailable. Retrying.",
                 "ROOM_ENDED": "Room membership has ended. Create or join a room again.",
                 "ROOM_REMOVED": "You are no longer in this room.",
@@ -1277,6 +1278,9 @@
                 "sourceError": "Playback publishing error",
                 "participantIssues": "Participant issues",
                 "synchronization": "Playback synchronization",
+                "unsentRequests": "Requests dropped before sending",
+                "ackTimeouts": "Acknowledgment timeouts",
+                "resumeSync": "Resume request to playback sync",
                 "synchronizationStatus": {
                     "preparing": "Preparing playback",
                     "timeout": "Could not confirm synchronization. Retrying."

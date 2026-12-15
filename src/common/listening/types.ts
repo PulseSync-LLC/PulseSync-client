@@ -71,6 +71,9 @@ export interface ListeningView {
         lastDisconnectReason: string | null
         sourceError: string | null
         synchronization?: ModListeningSource['synchronization']
+        unsentRequests?: number
+        ackTimeouts?: number
+        resumeSyncMs?: number | null
     }
 }
 export const LISTENING_IPC = { get: 'listening:get', run: 'listening:run', stop: 'listening:stop', changed: 'listening:changed' } as const

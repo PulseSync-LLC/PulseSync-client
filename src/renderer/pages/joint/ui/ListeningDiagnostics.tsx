@@ -78,6 +78,24 @@ export default function ListeningDiagnostics({ connection, modReady, diagnostics
                                 <dt>{t('pages.joint.diagnostics.source')}</dt>
                                 <dd>{age(diagnostics.sourceAgeMs)}</dd>
                             </div>
+                            {diagnostics.unsentRequests !== undefined && (
+                                <div>
+                                    <dt>{t('pages.joint.diagnostics.unsentRequests')}</dt>
+                                    <dd>{diagnostics.unsentRequests.toLocaleString()}</dd>
+                                </div>
+                            )}
+                            {diagnostics.ackTimeouts !== undefined && (
+                                <div>
+                                    <dt>{t('pages.joint.diagnostics.ackTimeouts')}</dt>
+                                    <dd>{diagnostics.ackTimeouts.toLocaleString()}</dd>
+                                </div>
+                            )}
+                            {diagnostics.resumeSyncMs != null && (
+                                <div>
+                                    <dt>{t('pages.joint.diagnostics.resumeSync')}</dt>
+                                    <dd>{milliseconds(diagnostics.resumeSyncMs)}</dd>
+                                </div>
+                            )}
                             {queue && (
                                 <>
                                     <div>

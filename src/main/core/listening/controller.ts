@@ -33,6 +33,9 @@ const diagnosticFields = [
     'lastDisconnectReason',
     'sourceError',
     'synchronization',
+    'unsentRequests',
+    'ackTimeouts',
+    'resumeSyncMs',
 ] as const
 export class ListeningController {
     readonly mod = new ListeningModTransport()
@@ -75,6 +78,8 @@ export class ListeningController {
     private participantTokenAt = performance.now()
     private pendingCommand: ModListeningFrame['command'] = null
     private targetConfirmation?: { key: string; id: string }
+    private resumeSync?: { roomId: string; startedAt: number }
+    private resumeSyncMs: number | null = null
 
     constructor(private readonly access: ListeningAccess) {
         this.mod.onChange = () => {
@@ -172,6 +177,7 @@ export class ListeningController {
                 lastDisconnectReason: this.lastDisconnectReason,
                 sourceError: this.host.error,
                 synchronization: this.connection.room ? (freshSource?.synchronization ?? (preparing ? 'preparing' : null)) : null,
+                resumeSyncMs: this.resumeSyncMs,
             },
         }
     }
@@ -280,6 +286,7 @@ export class ListeningController {
             const room = this.connection.room
             const roomId = room?.roomId ?? this.connection.resumableRoomId
             if (roomId) {
+                const resumeStartedAt = performance.now()
                 try {
                     const resumed = record(
                         await this.connection.request(
@@ -294,6 +301,9 @@ export class ListeningController {
                     )
                     this.connection.accept(resumed.snapshot, !this.connection.room)
                     this.mod.source = undefined
+                    if (this.connection.room && this.connection.room.hostUserId !== this.connection.userId) {
+                        this.resumeSync = { roomId, startedAt: resumeStartedAt }
+                    }
                 } catch (error) {
                     if (error instanceof Error && ['FORBIDDEN', 'ROOM_NOT_FOUND', 'ROOM_CLOSED'].includes(error.message)) {
                         this.connection.room = null
@@ -340,7 +350,7 @@ export class ListeningController {
         try {
             const operation = listeningOperation(input)
             if (!this.mod.ready && ['create', 'join', 'control'].includes(operation.type)) throw new Error('MOD_UNAVAILABLE')
-            await this.start(true)
+            if (operation.type !== 'control') await this.start(true)
             if (!this.connection.connected || this.view.connection !== 'connected') throw new Error(this.view.error ?? 'NOT_CONNECTED')
             // An interrupted acknowledgement may hide a committed create/join. Resume discovers membership on the service.
             if (operation.type === 'create' || operation.type === 'join') {
@@ -409,54 +419,69 @@ export class ListeningController {
             if (this.mod.source) void this.host.report(this.connection, this.mod.source)
         }
         const frame = this.frame()
+        if (
+            this.resumeSync &&
+            this.resumeSync.roomId === frame.roomId &&
+            frame.target?.confirmationId &&
+            this.mod.source?.confirmedTargetId === frame.target.confirmationId
+        ) {
+            this.resumeSyncMs = Math.round(performance.now() - this.resumeSync.startedAt)
+            this.resumeSync = undefined
+        }
         this.publish()
         const room = this.connection.room
         if (!room || !connected || this.participantWork) return
-        const fresh = this.mod.source && performance.now() - this.mod.source.capturedAtMs < 3000
-        const following = frame.role === 'host' ? Boolean(this.connection.clock) : Boolean(frame.target && frame.target.status !== 'buffering')
-        const awaitingConfirmation = frame.target?.confirmationId != null && this.mod.source?.confirmedTargetId !== frame.target.confirmationId
-        const status =
-            !fresh || this.mod.source!.reason
-                ? 'unavailable'
-                : !following
-                  ? 'suspended'
-                  : awaitingConfirmation || this.mod.source!.status === 'buffering' || this.mod.source!.synchronization === 'preparing'
-                    ? 'buffering'
-                    : 'following'
-        const reason = !fresh ? 'client_unavailable' : (this.mod.source!.reason ?? null)
-        const participantState = JSON.stringify([status, reason])
+        const participantState = JSON.stringify(this.participantReport(frame))
         const now = performance.now()
         if (participantState === this.participantState && now - this.participantAt < 30000) return
         this.participantTokens = Math.min(2, this.participantTokens + Math.max(0, now - this.participantTokenAt) / 5000)
         this.participantTokenAt = now
         if (this.participantTokens < 1) return
-        this.participantTokens--
-        this.participantAt = now
         const participantWork = {}
         this.participantWork = participantWork
         const generation = this.generation
+        let reportedState = participantState
         void this.connection
-            .request('room:participant:report', {
-                roomId: room.roomId,
-                reportSeq: ++this.participantSeq,
-                observedRevision: room.revision,
-                status,
-                reason,
-                ...(this.connection.participantRtt ? { rttMs: this.connection.clock ? this.connection.diagnostics.rttMs : null } : {}),
+            .requestLatest('room:participant:report', () => {
+                const current = this.connection.room
+                if (current?.roomId !== room.roomId || this.participantWork !== participantWork) throw new Error('CANCELLED')
+                const report = this.participantReport(this.frame())
+                reportedState = JSON.stringify(report)
+                this.participantTokens--
+                this.participantAt = performance.now()
+                return {
+                    roomId: current.roomId,
+                    reportSeq: ++this.participantSeq,
+                    observedRevision: current.revision,
+                    ...report,
+                    ...(this.connection.participantRtt ? { rttMs: this.connection.clock ? this.connection.diagnostics.rttMs : null } : {}),
+                }
             })
             .then(() => {
-                if (generation === this.generation && this.participantWork === participantWork) this.participantState = participantState
+                if (generation === this.generation && this.participantWork === participantWork) this.participantState = reportedState
             })
             .catch(error => {
                 if (generation !== this.generation || this.participantWork !== participantWork) return
                 if (error instanceof Error && error.message === 'RATE_LIMITED') {
                     this.participantTokens = 0
                     this.participantTokenAt = performance.now()
-                } else if (connected) this.connection.refresh()
+                } else if (error instanceof Error && ['REVISION_CONFLICT', 'STALE_SOURCE', 'FORBIDDEN'].includes(error.message)) {
+                    this.connection.refresh()
+                }
             })
             .finally(() => {
                 if (this.participantWork === participantWork) this.participantWork = null
             })
+    }
+    private participantReport(frame: ModListeningFrame) {
+        const source = this.mod.source
+        if (!source || performance.now() - source.capturedAtMs >= 3000) return { status: 'unavailable', reason: 'client_unavailable' }
+        if (source.reason) return { status: 'unavailable', reason: source.reason }
+        const following = frame.role === 'host' ? Boolean(this.connection.clock) : Boolean(frame.target && frame.target.status !== 'buffering')
+        if (!following) return { status: 'suspended', reason: null }
+        const awaitingConfirmation = frame.target?.confirmationId != null && source.confirmedTargetId !== frame.target.confirmationId
+        const buffering = awaitingConfirmation || source.status === 'buffering' || source.synchronization === 'preparing'
+        return { status: buffering ? 'buffering' : 'following', reason: null }
     }
     private frame(): ModListeningFrame {
         const frame = projectListeningFrame(
@@ -511,6 +536,7 @@ export class ListeningController {
         this.host.reset()
         this.pendingCommand = null
         this.targetConfirmation = undefined
+        this.resumeSync = undefined
         this.lastDisconnectReason = reason
         if (['FEATURE_UNAVAILABLE', 'PROTOCOL_INVALID', 'PROTOCOL_UNSUPPORTED', 'CONFIGURATION_INVALID'].includes(reason)) {
             clearTimeout(this.reconnect)
@@ -545,6 +571,8 @@ export class ListeningController {
         this.pendingCommand = null
         this.view.connection = this.connection.connected ? 'connected' : 'idle'
         this.targetConfirmation = undefined
+        this.resumeSync = undefined
+        this.resumeSyncMs = null
         this.disconnectedAt = 0
         this.participantAt = -Infinity
         this.participantState = ''

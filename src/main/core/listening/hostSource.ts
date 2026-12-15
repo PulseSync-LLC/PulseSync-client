@@ -93,7 +93,7 @@ export class HostSource {
             )
             if (!this.appliedCommandId && !queueChanged && room.playback && ordinaryProgress && performance.now() - this.lastAt < 5100) return
             const now = performance.now()
-            const urgent = this.appliedCommandId !== null || queueChanged || !ordinaryProgress
+            const urgent = this.appliedCommandId !== null || queueChanged || !room.playback || !ordinaryProgress
             const delay = Math.max(this.retryAt - now, urgent ? 0 : 500 - (now - this.attemptedAt))
             if (delay > 0) {
                 this.pending = { connection, source }
@@ -152,18 +152,16 @@ export class HostSource {
                 const currentClock = connection.clock
                 if (!currentClock) return
                 this.attemptedAt = performance.now()
-                await connection.request(
-                    'room:playback:report',
-                    {
-                        roomId: current.roomId,
-                        controllerId: current.controller.controllerId,
-                        epoch: current.epoch,
-                        queueRevision: current.queueRevision,
-                        ...playbackSample(source, itemId, ++this.sequence, currentClock),
-                        appliedCommandId: this.appliedCommandId,
-                    },
-                    true,
-                )
+                const payload = {
+                    roomId: current.roomId,
+                    controllerId: current.controller.controllerId,
+                    epoch: current.epoch,
+                    queueRevision: current.queueRevision,
+                    ...playbackSample(source, itemId, ++this.sequence, currentClock),
+                    appliedCommandId: this.appliedCommandId,
+                }
+                if (urgent) await connection.request('room:playback:report', payload, true)
+                else await connection.requestLatest('room:playback:report', () => payload)
             }
             if (generation !== this.generation) return
             this.appliedCommandId = null

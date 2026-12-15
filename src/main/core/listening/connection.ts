@@ -6,6 +6,7 @@ import { listeningParticipant, listeningRoom, listeningUuid, record } from '@com
 
 import { getPulseSyncUserAgent } from '../mod/network/userAgent'
 import { PLAYBACK_MAX_AGE_MS } from './projection'
+import { ListeningRequestQueue } from './requestQueue'
 import { ServerClock } from './serverClock'
 
 import type { ListeningRoom } from '@common/listening/types'
@@ -19,6 +20,8 @@ export interface ListeningTicket {
 export class ListeningConnection {
     private cancelConnect?: () => void
     private socket?: Socket
+    private requests?: ListeningRequestQueue
+    private readonly requestMetrics = { unsentRequests: 0, ackTimeouts: 0 }
     private timer?: NodeJS.Timeout
     private clockTimer?: NodeJS.Timeout
     private generation = 0
@@ -28,6 +31,7 @@ export class ListeningConnection {
     private snapshotAt = 0
     private refreshGeneration: number | null = null
     private staleRefreshAt = -Infinity
+    private presenceRevisionBase?: number
     roomNeedsRefresh = false
     room: ListeningRoom | null = null
     resumableRoomId: string | null = null
@@ -41,6 +45,7 @@ export class ListeningConnection {
             rttMs: this.serverClock.rttMs,
             clockUncertaintyMs: this.clock?.uncertaintyMs ?? null,
             snapshotAgeMs: this.room && this.snapshotAt ? Math.round(performance.now() - this.snapshotAt) : null,
+            ...this.requestMetrics,
         }
     }
     get connected(): boolean {
@@ -85,7 +90,7 @@ export class ListeningConnection {
                 delta.revision !== room.revision + 1
             )
                 return this.refreshRoomGap()
-            this.accept({ ...room, playback: delta.playback, revision: delta.revision, serverNowMs: delta.serverNowMs }, false, true)
+            this.accept({ ...room, playback: delta.playback, revision: delta.revision, serverNowMs: delta.serverNowMs }, false, 'delta')
         })
         socket.on('room:participant', value => {
             const delta = record(value),
@@ -94,6 +99,12 @@ export class ListeningConnection {
             if (!room || delta.roomId !== room.roomId || delta.revision !== room.revision + 1 || !listeningParticipant(delta.participant))
                 return this.refreshRoomGap()
             const participant = delta.participant
+            const previous = room.participants.find(entry => entry.userId === participant.userId)
+            const presenceOnly =
+                previous &&
+                previous.role === participant.role &&
+                previous.connection === participant.connection &&
+                (previous.following !== participant.following || previous.reason !== participant.reason || previous.rttMs !== participant.rttMs)
             this.accept(
                 {
                     ...room,
@@ -101,7 +112,7 @@ export class ListeningConnection {
                     participants: room.participants.map(entry => (entry.userId === participant.userId ? participant : entry)),
                 },
                 false,
-                true,
+                presenceOnly ? 'presence' : 'delta',
             )
         })
         socket.on('room:command', value => this.command(value))
@@ -179,6 +190,7 @@ export class ListeningConnection {
                 socket.connect()
             })
             if (generation !== this.generation) throw new Error('CANCELLED')
+            this.requests = new ListeningRequestQueue(socket, this.requestMetrics)
             await this.calibrate()
             if (generation !== this.generation || !socket.connected) throw new Error('CANCELLED')
             this.clockTimer = setInterval(() => void this.calibrate(), 2500)
@@ -190,19 +202,19 @@ export class ListeningConnection {
     }
 
     async request(event: string, payload: unknown, retry = false): Promise<unknown> {
-        const socket = this.socket
-        if (!socket?.connected) throw new Error('NOT_CONNECTED')
-        let ack: unknown
-        for (let attempt = 0; ; attempt++) {
-            try {
-                const sender = event === 'clock:ping' ? socket.timeout(2000) : socket.volatile.timeout(4000)
-                ack = await sender.emitWithAck(event, payload)
-                break
-            } catch {
-                if (!retry || attempt >= 1 || socket !== this.socket || !socket.connected) throw new Error('ACK_TIMEOUT')
-            }
-        }
-        if (socket !== this.socket) throw new Error('CANCELLED')
+        const build = typeof payload === 'function' ? () => payload() : () => payload
+        return this.sendRequest(event, build, retry, false)
+    }
+
+    async requestLatest(event: string, payload: () => unknown): Promise<unknown> {
+        return this.sendRequest(event, payload, false, true)
+    }
+
+    private async sendRequest(event: string, payload: () => unknown, retry: boolean, latest: boolean): Promise<unknown> {
+        const requests = this.requests
+        if (!requests || !this.connected) throw new Error('NOT_CONNECTED')
+        const ack = event === 'clock:ping' ? await requests.ping(payload()) : await requests.request(event, payload, retry, latest)
+        if (requests !== this.requests) throw new Error('CANCELLED')
         const result = record(ack)
         if (result.ok !== true) {
             const code = record(result.error).code
@@ -214,11 +226,29 @@ export class ListeningConnection {
         return result.data
     }
 
-    accept(value: unknown, replace = false, delta = false): void {
+    playbackCommandRevision(requested: ListeningRoom): number {
+        const current = this.room
+        if (
+            !current ||
+            current.roomId !== requested.roomId ||
+            current.epoch !== requested.epoch ||
+            this.roomNeedsRefresh ||
+            (current.revision !== requested.revision &&
+                (this.presenceRevisionBase === undefined || requested.revision < this.presenceRevisionBase || requested.revision > current.revision))
+        )
+            throw new Error('REVISION_CONFLICT')
+        return current.revision
+    }
+
+    accept(value: unknown, replace = false, delta?: 'delta' | 'presence'): void {
         if (!replace && !this.room) return
         try {
             const room = listeningRoom(value)
             if (!replace && this.room && (room.roomId !== this.room.roomId || room.revision < this.room.revision)) return
+            // A status update can race a locally queued player command. Advance its expected
+            // revision only across consecutive status deltas that actually changed presence.
+            if (delta === 'presence' && this.room) this.presenceRevisionBase ??= this.room.revision
+            else if (replace || this.room?.revision !== room.revision) this.presenceRevisionBase = undefined
             this.room = room
             if (!delta) this.roomNeedsRefresh = false
             this.snapshotAt = performance.now()
@@ -232,6 +262,7 @@ export class ListeningConnection {
         if (!this.room) return
         if (!this.roomNeedsRefresh) {
             this.roomNeedsRefresh = true
+            this.presenceRevisionBase = undefined
             this.changed()
         }
         this.refresh()
@@ -325,10 +356,13 @@ export class ListeningConnection {
         this.cancelConnect = undefined
         clearTimeout(this.timer)
         clearInterval(this.clockTimer)
+        this.requests?.close()
+        this.requests = undefined
         this.serverClock.reset()
         this.missedClockPings = 0
         this.roomNeedsRefresh = false
         this.staleRefreshAt = -Infinity
+        this.presenceRevisionBase = undefined
         this.queueModes = false
         this.queuePlayback = false
         this.participantRtt = false

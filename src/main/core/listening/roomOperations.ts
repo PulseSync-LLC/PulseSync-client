@@ -93,14 +93,14 @@ export async function performRoomOperation(
         } else if (operation.type === 'control') {
             await connection.request(
                 'room:playback:command',
-                {
+                () => ({
                     roomId: room.roomId,
                     commandId,
-                    expectedRevision: room.revision,
+                    expectedRevision: connection.playbackCommandRevision(room),
                     epoch: room.epoch,
                     controllerId: room.controller?.controllerId,
                     action: operation.action,
-                },
+                }),
                 true,
             )
         }
