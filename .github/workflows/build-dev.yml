@@ -245,7 +245,7 @@ jobs:
       ref: ${{ github.sha }}
       channel: dev
       component: desktopCore
-      publish_renderer: true
+      publish_renderer: ${{ needs.changes.outputs.renderer == 'true' }}
       automatic: true
       build_os: all
       build_version: ${{ needs.version.outputs.build_version }}
@@ -267,14 +267,14 @@ jobs:
     secrets: inherit
 
   github_prerelease:
-    name: Publish Desktop and renderer
+    name: Publish Desktop prerelease
     needs: [changes, version, build]
     if: ${{ needs.changes.outputs.desktop == 'true' }}
     uses: ./.github/workflows/publish-release.yml
     with:
       source: ${{ github.sha }}
       channel: dev
-      renderer_channel: dev
+      renderer_channel: ${{ needs.changes.outputs.renderer == 'true' && 'dev' || '' }}
       build_os: all
       build_version: ${{ needs.version.outputs.build_version }}
       tag: ${{ needs.version.outputs.build_version }}
