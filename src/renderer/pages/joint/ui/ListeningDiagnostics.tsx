@@ -22,6 +22,7 @@ export default function ListeningDiagnostics({ connection, modReady, diagnostics
         value === null ? t('pages.joint.diagnostics.unknown') : `${value} ${t('pages.joint.diagnostics.ms')}`
     const age = (value: number | null) =>
         value === null ? t('pages.joint.diagnostics.unknown') : t('pages.joint.diagnostics.seconds', { count: Math.ceil(value / 1000) })
+    const requestFailures = Object.entries(diagnostics.requestFailures ?? {})
 
     return (
         <Accordion
@@ -88,6 +89,32 @@ export default function ListeningDiagnostics({ connection, modReady, diagnostics
                                 <div>
                                     <dt>{t('pages.joint.diagnostics.ackTimeouts')}</dt>
                                     <dd>{diagnostics.ackTimeouts.toLocaleString()}</dd>
+                                </div>
+                            )}
+                            {diagnostics.ackDisconnects !== undefined && (
+                                <div>
+                                    <dt>{t('pages.joint.diagnostics.ackDisconnects')}</dt>
+                                    <dd>{diagnostics.ackDisconnects.toLocaleString()}</dd>
+                                </div>
+                            )}
+                            {requestFailures.length > 0 && (
+                                <div>
+                                    <dt>{t('pages.joint.diagnostics.requestFailures')}</dt>
+                                    <dd>
+                                        <ul className={styles.participantIssues}>
+                                            {requestFailures.map(([event, counts]) => (
+                                                <li key={event}>
+                                                    <code>{event}</code> {t('pages.joint.diagnostics.requestFailureCounts', { ...counts })}
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    </dd>
+                                </div>
+                            )}
+                            {diagnostics.resumeAckMs != null && (
+                                <div>
+                                    <dt>{t('pages.joint.diagnostics.resumeAck')}</dt>
+                                    <dd>{milliseconds(diagnostics.resumeAckMs)}</dd>
                                 </div>
                             )}
                             {diagnostics.resumeSyncMs != null && (

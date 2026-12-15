@@ -35,6 +35,9 @@ const diagnosticFields = [
     'synchronization',
     'unsentRequests',
     'ackTimeouts',
+    'ackDisconnects',
+    'requestFailures',
+    'resumeAckMs',
     'resumeSyncMs',
 ] as const
 export class ListeningController {
@@ -79,6 +82,7 @@ export class ListeningController {
     private pendingCommand: ModListeningFrame['command'] = null
     private targetConfirmation?: { key: string; id: string }
     private resumeSync?: { roomId: string; startedAt: number }
+    private resumeAckMs: number | null = null
     private resumeSyncMs: number | null = null
 
     constructor(private readonly access: ListeningAccess) {
@@ -177,6 +181,7 @@ export class ListeningController {
                 lastDisconnectReason: this.lastDisconnectReason,
                 sourceError: this.host.error,
                 synchronization: this.connection.room ? (freshSource?.synchronization ?? (preparing ? 'preparing' : null)) : null,
+                resumeAckMs: this.resumeAckMs,
                 resumeSyncMs: this.resumeSyncMs,
             },
         }
@@ -299,6 +304,8 @@ export class ListeningController {
                             true,
                         ),
                     )
+                    this.resumeAckMs = Math.round(performance.now() - resumeStartedAt)
+                    this.resumeSyncMs = null
                     this.connection.accept(resumed.snapshot, !this.connection.room)
                     this.mod.source = undefined
                     if (this.connection.room && this.connection.room.hostUserId !== this.connection.userId) {
@@ -572,6 +579,7 @@ export class ListeningController {
         this.view.connection = this.connection.connected ? 'connected' : 'idle'
         this.targetConfirmation = undefined
         this.resumeSync = undefined
+        this.resumeAckMs = null
         this.resumeSyncMs = null
         this.disconnectedAt = 0
         this.participantAt = -Infinity

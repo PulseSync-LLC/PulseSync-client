@@ -1280,6 +1280,10 @@
                 "synchronization": "Playback synchronization",
                 "unsentRequests": "Requests dropped before sending",
                 "ackTimeouts": "Acknowledgment timeouts",
+                "ackDisconnects": "Unacknowledged on disconnect",
+                "requestFailures": "Failures by event",
+                "requestFailureCounts": "· unsent {{unsentRequests}} · ACK timeout {{ackTimeouts}} · disconnected before ACK {{ackDisconnects}}",
+                "resumeAck": "Resume request to ACK",
                 "resumeSync": "Resume request to playback sync",
                 "synchronizationStatus": {
                     "preparing": "Preparing playback",

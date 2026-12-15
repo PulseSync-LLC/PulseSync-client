@@ -52,6 +52,12 @@ export type ListeningOperation =
     | { type: 'offer'; userId: string }
     | { type: 'transfer' | 'kick'; userId: string }
     | { type: 'control'; action: ListeningAction }
+export interface ListeningRequestFailures {
+    unsentRequests: number
+    ackTimeouts: number
+    ackDisconnects: number
+}
+
 export interface ListeningView {
     available: boolean
     canCreateRoom?: boolean
@@ -73,6 +79,9 @@ export interface ListeningView {
         synchronization?: ModListeningSource['synchronization']
         unsentRequests?: number
         ackTimeouts?: number
+        ackDisconnects?: number
+        requestFailures?: Record<string, ListeningRequestFailures>
+        resumeAckMs?: number | null
         resumeSyncMs?: number | null
     }
 }

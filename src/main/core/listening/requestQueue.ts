@@ -1,12 +1,12 @@
+import type { ListeningRequestFailures } from '@common/listening/types'
 import type { Socket } from 'socket.io-client'
 
 const QUEUE_LIMIT = 8
 const COMMAND_TIMEOUT_MS = 4000
 const SAMPLE_TIMEOUT_MS = 1500
 
-export interface ListeningRequestMetrics {
-    unsentRequests: number
-    ackTimeouts: number
+export interface ListeningRequestMetrics extends ListeningRequestFailures {
+    requestFailures: Record<string, ListeningRequestFailures>
 }
 
 interface WaitingRequest {
@@ -73,7 +73,7 @@ export class ListeningRequestQueue {
 
     private discard(request: WaitingRequest, code: string): void {
         clearTimeout(request.timer)
-        this.metrics.unsentRequests++
+        this.count(request.event, 'unsentRequests')
         request.reject(new Error(code))
     }
 
@@ -123,17 +123,30 @@ export class ListeningRequestQueue {
         if (!sent) {
             this.socket.sendBuffer.splice(buffered)
             void ack.catch(() => {})
-            this.metrics.unsentRequests++
+            this.count(event, 'unsentRequests')
             throw new Error('SEND_QUEUE_BUSY')
         }
+        let result: unknown
         try {
-            const result = await ack
-            if (this.closed) throw new Error('CANCELLED')
-            return result
+            result = await ack
         } catch {
-            if (this.closed || !this.socket.connected) throw new Error('CANCELLED')
-            this.metrics.ackTimeouts++
+            if (this.closed || !this.socket.connected) {
+                this.count(event, 'ackDisconnects')
+                throw new Error('CANCELLED')
+            }
+            this.count(event, 'ackTimeouts')
             throw new Error('ACK_TIMEOUT')
+        }
+        if (this.closed) throw new Error('CANCELLED')
+        return result
+    }
+
+    private count(event: string, outcome: keyof ListeningRequestFailures): void {
+        this.metrics[outcome]++
+        const previous = this.metrics.requestFailures[event] ?? { unsentRequests: 0, ackTimeouts: 0, ackDisconnects: 0 }
+        this.metrics.requestFailures = {
+            ...this.metrics.requestFailures,
+            [event]: { ...previous, [outcome]: previous[outcome] + 1 },
         }
     }
 }

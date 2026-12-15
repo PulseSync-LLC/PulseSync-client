@@ -1280,6 +1280,10 @@
                 "synchronization": "Синхронизация воспроизведения",
                 "unsentRequests": "Запросы, отброшенные до отправки",
                 "ackTimeouts": "Таймауты подтверждения",
+                "ackDisconnects": "Без подтверждения при разрыве связи",
+                "requestFailures": "Сбои по событиям",
+                "requestFailureCounts": "· до отправки {{unsentRequests}} · таймаут ACK {{ackTimeouts}} · разрыв до ACK {{ackDisconnects}}",
+                "resumeAck": "От запроса восстановления до ACK",
                 "resumeSync": "От запроса восстановления до синхронизации",
                 "synchronizationStatus": {
                     "preparing": "Подготовка воспроизведения",

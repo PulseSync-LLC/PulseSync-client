@@ -6,7 +6,7 @@ import { listeningParticipant, listeningRoom, listeningUuid, record } from '@com
 
 import { getPulseSyncUserAgent } from '../mod/network/userAgent'
 import { PLAYBACK_MAX_AGE_MS } from './projection'
-import { ListeningRequestQueue } from './requestQueue'
+import { type ListeningRequestMetrics, ListeningRequestQueue } from './requestQueue'
 import { ServerClock } from './serverClock'
 
 import type { ListeningRoom } from '@common/listening/types'
@@ -21,7 +21,7 @@ export class ListeningConnection {
     private cancelConnect?: () => void
     private socket?: Socket
     private requests?: ListeningRequestQueue
-    private readonly requestMetrics = { unsentRequests: 0, ackTimeouts: 0 }
+    private readonly requestMetrics: ListeningRequestMetrics = { unsentRequests: 0, ackTimeouts: 0, ackDisconnects: 0, requestFailures: {} }
     private timer?: NodeJS.Timeout
     private clockTimer?: NodeJS.Timeout
     private generation = 0
