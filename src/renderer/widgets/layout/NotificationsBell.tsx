@@ -54,6 +54,7 @@ function getInternalNotificationPath(link: string | null | undefined): string | 
             pathname === '/joint' ||
             pathname === '/store' ||
             pathname === '/users' ||
+            pathname === '/friends' ||
             /^\/profile\/[^/?#]+$/i.test(pathname)
 
         return isInternalPath ? `${pathname}${url.search}${url.hash}` : null
@@ -127,6 +128,9 @@ const NotificationsBell: React.FC = () => {
 
             if (notification.category === 'security') {
                 return t('header.notifications.categories.security')
+            }
+            if (notification.category === 'social') {
+                return t('header.friends')
             }
 
             return t('header.notifications.categories.system')

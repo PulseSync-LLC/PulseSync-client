@@ -28,8 +28,6 @@ export default interface UserInterface {
     bannerHash: string
     bannerType: string
     perms: string
-    isFriend: boolean
-    isFollowing: boolean
     levelInfoV2?: LevelInfoV2 | null
     userAchievements: any[]
     badges: any[]

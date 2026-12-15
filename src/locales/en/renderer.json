@@ -790,6 +790,11 @@
                 "giveawayWonBody": "You won \"{{prize}}\" in \"{{giveaway}}\".",
                 "giveawayWonPrize": "{{name}} for {{months}} mo",
                 "giveawayFallbackTitle": "Subscription giveaway",
+                "friendRequestedTitle": "New friend request",
+                "friendRequestedBody": "{{name}} sent you a friend request.",
+                "friendAcceptedTitle": "Friend request accepted",
+                "friendAcceptedBody": "You and {{name}} are now friends.",
+                "friendFallbackName": "PulseSync user",
                 "giveawayFallbackPrize": "PulseSync subscription",
                 "subscriptionPurchaseSucceededTitle": "Subscription purchased",
                 "subscriptionPurchaseSucceededBody": "{{plan}} is active until {{date}}. Thanks for your support.",
@@ -1172,6 +1177,48 @@
             "modName": "PulseSync Mod",
             "clientName": "PulseSync Client"
         },
+        "friends": {
+            "title": "Friends",
+            "online": "Online",
+            "all": "All",
+            "incoming": "Incoming requests",
+            "outgoing": "Sent requests",
+            "addFriend": "Add Friend",
+            "searchLabel": "Name or @username",
+            "search": "Search",
+            "searchHint": "Enter a name or @username to find someone.",
+            "requests": "Requests",
+            "requestFilter": {
+                "incoming": "Received",
+                "outgoing": "Sent"
+            },
+            "openProfile": "Open profile",
+            "openTrack": "Open track",
+            "level": "Level",
+            "accept": "Accept",
+            "decline": "Decline",
+            "cancel": "Cancel request",
+            "remove": "Remove friend",
+            "requestSent": "Request sent",
+            "actionsFor": "Actions for {{name}}",
+            "status": {
+                "FRIENDS": "Friends",
+                "INCOMING": "Incoming request",
+                "OUTGOING": "Request sent"
+            },
+            "previous": "Previous",
+            "next": "Next",
+            "loading": "Loading…",
+            "loadError": "Couldn't load the data.",
+            "retry": "Try again",
+            "empty": {
+                "friends": "No friends yet. Find people you know and send them a request.",
+                "online": "None of your friends are online right now.",
+                "incoming": "No incoming requests yet.",
+                "outgoing": "You have no sent requests.",
+                "search": "No people found. Check the name or try a different search."
+            }
+        },
         "joint": {
             "comingSoon": "Coming soon",
             "title": "Listen together",
@@ -1345,19 +1392,10 @@
             "userNotFound": "User not found",
             "withMessage": "Error: {{message}}"
         },
-        "friends": {
-            "placeholder": "Friends list will appear here."
-        },
         "friendButton": {
             "actionError": "An error occurred. Please try again.",
-            "addFriend": "Add friend",
-            "editProfile": "Edit profile",
-            "follow": "Follow",
-            "following": "Following",
-            "friends": "Friends",
-            "removeFriend": "Remove friend",
-            "requestError": "Error while adding/removing a friend",
-            "unfollow": "Unfollow"
+            "addFriend": "Send friend request",
+            "editProfile": "Edit profile"
         },
         "level": "Level {{level}}",
         "noNickname": "No nickname",

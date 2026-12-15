@@ -13,6 +13,7 @@ const Dev = lazy(() => import('@pages/dev'))
 const AuthPage = lazy(() => import('@pages/auth'))
 const CallbackPage = lazy(() => import('@pages/auth/callback'))
 const UsersPage = lazy(() => import('@pages/users'))
+const FriendsPage = lazy(() => import('@pages/friends'))
 const ExtensionPage = lazy(() => import('@pages/extension'))
 const JointPage = lazy(() => import('@pages/joint'))
 const StorePage = lazy(() => import('@pages/store'))
@@ -97,6 +98,14 @@ export function createAppRouter() {
         { path: '/dev', element: withErrorBoundary(<Dev />) },
         { path: '/auth/callback', element: withErrorBoundary(<CallbackPage />) },
         { path: '/users', element: withErrorBoundary(<UsersRoute />) },
+        {
+            path: '/friends',
+            element: withErrorBoundary(
+                <RequireAuthorized>
+                    <FriendsPage />
+                </RequireAuthorized>,
+            ),
+        },
         {
             path: '/:contactId',
             element: withErrorBoundary(

@@ -16,6 +16,8 @@ export type NotificationTone = 'success' | 'error' | 'warning'
 
 export const REALTIME_NOTIFICATION_TYPES = new Set([
     'achievement.completed',
+    'friend.requested',
+    'friend.accepted',
     'subscription.giveaway.started',
     'subscription.giveaway.won',
     'subscription.purchase.succeeded',
@@ -45,6 +47,17 @@ export function createNotificationPresenter(t: (key: string, options?: TOptions)
 
     function getNotificationPresentation(notification: NotificationItem): NotificationPresentation {
         switch (notification.type) {
+            case 'friend.requested':
+            case 'friend.accepted': {
+                const accepted = notification.type === 'friend.accepted'
+                const name = String(notification.payload?.name || t('header.notifications.items.friendFallbackName'))
+                return {
+                    tone: 'success',
+                    title: t(accepted ? 'header.notifications.items.friendAcceptedTitle' : 'header.notifications.items.friendRequestedTitle'),
+                    body: t(accepted ? 'header.notifications.items.friendAcceptedBody' : 'header.notifications.items.friendRequestedBody', { name }),
+                }
+            }
+
             case 'addon.review.pending':
                 return {
                     tone: 'warning',

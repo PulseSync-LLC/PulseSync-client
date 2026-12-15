@@ -1,6 +1,7 @@
 import React from 'react'
 
 import { motion } from 'framer-motion'
+import { useNavigate } from 'react-router'
 
 import { useModalContext } from '@app/providers/modal'
 import { getUserBadgesWithSubscription } from '@entities/user/lib/userBadges'
@@ -28,6 +29,7 @@ type Props = {
 }
 
 export default function UserMenuCard({ avatarInputRef, avatarProgress, bannerInputRef, bannerProgress, isOpen, logout, onClose, t, user }: Props) {
+    const navigate = useNavigate()
     const { Modals, openModal } = useModalContext()
     const profileSlug = getProfileSlug(user)
     const visibleBadges = getUserBadgesWithSubscription(user)
@@ -119,7 +121,14 @@ export default function UserMenuCard({ avatarInputRef, avatarProgress, bannerInp
                 >
                     {t('header.myProfile')}
                 </button>
-                <button className={styles.menu_button} disabled>
+                <button
+                    type="button"
+                    className={styles.menu_button}
+                    onClick={() => {
+                        onClose()
+                        void navigate('/friends')
+                    }}
+                >
                     {t('header.friends')}
                 </button>
                 <button className={styles.menu_button} disabled>

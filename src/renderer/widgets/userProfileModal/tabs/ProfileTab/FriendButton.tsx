@@ -1,102 +1,100 @@
-import React, { useCallback, useState } from 'react'
+import { useState } from 'react'
 
-import { useMutation } from '@apollo/client/react'
-import cn from 'clsx'
+import { useMutation, useQuery } from '@apollo/client/react'
+import { Button } from '@pulsesync/uikit/actions'
 import { useTranslation } from 'react-i18next'
-import { MdHowToReg, MdPeopleAlt, MdPersonAdd, MdPersonOff, MdPersonRemove, MdSettings } from 'react-icons/md'
+import { MdPersonAdd, MdSettings } from 'react-icons/md'
 
 import config from '@common/appConfig'
-import toggleFollowMutation from '@features/toggleFollow/api/toggleFollow.query'
+import { FRIENDSHIP, MY_FRIENDSHIPS, SEARCH_FRIEND_CANDIDATES, SEND_FRIEND_REQUEST, UPDATE_FRIENDSHIP } from '@features/friendships/api'
+import { useFriendshipUpdates } from '@features/friendships/useFriendshipUpdates'
+import { desktopApi } from '@shared/desktop/desktopApi'
 import { isProfileSlugForUser } from '@shared/lib/profileSlug'
-import Button from '@shared/ui/buttonV2'
 
 import * as styles from '@widgets/userProfileModal/userProfileModal.module.scss'
 
-interface FriendButtonProps {
-    userProfile: any
-    user: any
-    profileName: string
-}
+import type UserInterface from '@entities/user/model/user.interface'
+import type { FriendshipAction } from '@features/friendships/api'
 
-type ToggleFollowData = {
-    toggleFollow: {
-        isFollowing: boolean
-        areFriends: boolean
-    }
-}
-
-type ToggleFollowVars = {
-    targetId: string
-}
-
-const FriendButton: React.FC<FriendButtonProps> = ({ userProfile, user, profileName }) => {
+function ProfileRelationship({ userId }: { userId: string }) {
     const { t } = useTranslation()
-    const [isHovered, setIsHovered] = useState(false)
+    const variables = { userId }
+    const { data, loading, error: loadError, refetch } = useQuery(FRIENDSHIP, { variables, fetchPolicy: 'network-only' })
+    const [send] = useMutation(SEND_FRIEND_REQUEST, { refetchQueries: [MY_FRIENDSHIPS, SEARCH_FRIEND_CANDIDATES] })
+    const [update] = useMutation(UPDATE_FRIENDSHIP, { refetchQueries: [MY_FRIENDSHIPS, SEARCH_FRIEND_CANDIDATES] })
+    const [busy, setBusy] = useState(false)
+    const [actionError, setActionError] = useState(false)
+    const friendship = data?.friendship
+    useFriendshipUpdates(refetch, userId)
 
-    const [runToggleFollow, { loading, error }] = useMutation<ToggleFollowData, ToggleFollowVars>(toggleFollowMutation, {
-        onCompleted: data => {
-            userProfile.isFollowing = data.toggleFollow.isFollowing
-            userProfile.isFriend = data.toggleFollow.areFriends
-        },
-    })
-
-    const handleToggleFollow = useCallback(async () => {
+    const apply = async (action: 'SEND' | FriendshipAction) => {
+        setBusy(true)
+        setActionError(false)
         try {
-            await runToggleFollow({
-                variables: { targetId: userProfile.id as string },
-            })
-        } catch (e) {
-            console.error(t('profile.friendButton.requestError'), e)
+            if (action === 'SEND') {
+                await send({ variables })
+            } else if (friendship) {
+                await update({ variables: { friendshipId: friendship.id, action } })
+            }
+            await refetch()
+        } catch {
+            setActionError(true)
+        } finally {
+            setBusy(false)
         }
-    }, [userProfile])
-    const openProfileSettings = useCallback(() => {
-        window.open(config.WEBSITE_URL + '/settings')
-    }, [])
-    if (isProfileSlugForUser(profileName, user)) {
-        return (
-            <>
-                <Button className={styles.buttonAddFriend} onClick={() => openProfileSettings()}>
-                    <MdSettings size={20} /> {t('profile.friendButton.editProfile')}
-                </Button>
-            </>
-        )
     }
 
-    let buttonTextNormal = t('profile.friendButton.addFriend')
-    let buttonTextHover = t('profile.friendButton.addFriend')
-    let normalIcon = <MdPersonAdd size={20} />
-    let hoverIcon = <MdPersonAdd size={20} />
-    let buttonClass = styles.buttonAddFriendWhite
-
-    if (userProfile.isFriend) {
-        buttonTextNormal = t('profile.friendButton.friends')
-        buttonTextHover = t('profile.friendButton.removeFriend')
-        normalIcon = <MdPeopleAlt size={20} />
-        hoverIcon = <MdPersonOff size={20} />
-        buttonClass = styles.buttonRemoveFriend
-    } else if (userProfile.isFollowing) {
-        buttonTextNormal = t('profile.friendButton.following')
-        buttonTextHover = t('profile.friendButton.unfollow')
-        normalIcon = <MdHowToReg size={20} />
-        hoverIcon = <MdPersonRemove size={20} />
-        buttonClass = styles.buttonUnsubscribe
-    }
+    const action = (kind: FriendshipAction, label: string) => (
+        <Button size="sm" variant={kind === 'ACCEPT' ? 'primary' : 'secondary'} uppercase={false} disabled={busy} onClick={() => void apply(kind)}>
+            {label}
+        </Button>
+    )
 
     return (
-        <Button
-            type="button"
-            className={cn(styles.friendActionButton, buttonClass)}
-            onClick={handleToggleFollow}
-            onMouseEnter={() => setIsHovered(true)}
-            onMouseLeave={() => setIsHovered(false)}
-            disabled={loading}
-            aria-busy={loading}
-            aria-disabled={loading}
-            title={error ? t('profile.friendButton.actionError') : undefined}
-        >
-            {isHovered ? hoverIcon : normalIcon} {isHovered ? buttonTextHover : buttonTextNormal}
-        </Button>
+        <div className={styles.profileRelationship}>
+            <div className={styles.profileRelationshipActions}>
+                {loading && !data && <span role="status">{t('pages.friends.loading')}</span>}
+                {loadError && !data && (
+                    <Button size="sm" variant="secondary" uppercase={false} onClick={() => void refetch().catch(() => undefined)}>
+                        {t('pages.friends.retry')}
+                    </Button>
+                )}
+                {data && !friendship && (
+                    <Button size="sm" icon={<MdPersonAdd />} uppercase={false} disabled={busy} onClick={() => void apply('SEND')}>
+                        {t('profile.friendButton.addFriend')}
+                    </Button>
+                )}
+                {friendship?.kind === 'INCOMING' && (
+                    <>
+                        {action('ACCEPT', t('pages.friends.accept'))}
+                        {action('DECLINE', t('pages.friends.decline'))}
+                    </>
+                )}
+                {friendship?.kind === 'OUTGOING' && action('CANCEL', t('pages.friends.cancel'))}
+                {friendship?.kind === 'FRIENDS' && action('REMOVE', t('pages.friends.remove'))}
+            </div>
+            {(actionError || loadError) && <span role="alert">{t('profile.friendButton.actionError')}</span>}
+            {friendship?.kind === 'OUTGOING' && <span>{t('pages.friends.requestSent')}</span>}
+        </div>
     )
 }
 
-export default FriendButton
+export default function FriendButton({
+    userProfile,
+    user,
+    profileName,
+}: {
+    userProfile: Pick<UserInterface, 'id'>
+    user: UserInterface
+    profileName: string
+}) {
+    const { t } = useTranslation()
+    if (userProfile.id === user.id || isProfileSlugForUser(profileName, user)) {
+        return (
+            <Button icon={<MdSettings />} uppercase={false} onClick={() => void desktopApi.system.openExternal(`${config.WEBSITE_URL}/settings`)}>
+                {t('profile.friendButton.editProfile')}
+            </Button>
+        )
+    }
+    return <ProfileRelationship key={userProfile.id} userId={userProfile.id} />
+}

@@ -43,8 +43,6 @@ const GET_USER_PROFILE_QUERY = gql`
             }
             status
             currentTrack
-            isFriend
-            isFollowing
         }
     }
 `

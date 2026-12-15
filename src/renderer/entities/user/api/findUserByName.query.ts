@@ -36,7 +36,6 @@ export default gql`
                 expireAt
             }
 
-            isFriend
 
             levelInfoV2 {
                 totalPoints

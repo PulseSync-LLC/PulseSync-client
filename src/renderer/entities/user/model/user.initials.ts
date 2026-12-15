@@ -23,8 +23,6 @@ const UserInitials: UserInterface = {
     subscription: null,
     hasSupporterBadge: false,
     active: false,
-    isFriend: false,
-    isFollowing: false,
     levelInfoV2: {
         totalPoints: 0,
     },

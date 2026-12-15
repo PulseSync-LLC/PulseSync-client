@@ -790,6 +790,11 @@
                 "giveawayWonBody": "Вы выиграли «{{prize}}» в розыгрыше «{{giveaway}}».",
                 "giveawayWonPrize": "{{name}} на {{months}} мес.",
                 "giveawayFallbackTitle": "Розыгрыш подписки",
+                "friendRequestedTitle": "Новая заявка в друзья",
+                "friendRequestedBody": "{{name}} хочет добавить вас в друзья.",
+                "friendAcceptedTitle": "Заявка принята",
+                "friendAcceptedBody": "Вы и {{name}} теперь друзья.",
+                "friendFallbackName": "Пользователь PulseSync",
                 "giveawayFallbackPrize": "подписку PulseSync",
                 "subscriptionPurchaseSucceededTitle": "Подписка оформлена",
                 "subscriptionPurchaseSucceededBody": "{{plan}} активна до {{date}}. Спасибо за поддержку.",
@@ -1172,6 +1177,48 @@
             "modName": "PulseSync Mod",
             "clientName": "PulseSync Client"
         },
+        "friends": {
+            "title": "Друзья",
+            "online": "В сети",
+            "all": "Все",
+            "incoming": "Входящие заявки",
+            "outgoing": "Исходящие заявки",
+            "addFriend": "Добавить в друзья",
+            "searchLabel": "Имя или @ник",
+            "search": "Найти",
+            "searchHint": "Введите имя или @ник, чтобы найти человека.",
+            "requests": "Заявки",
+            "requestFilter": {
+                "incoming": "Входящие",
+                "outgoing": "Исходящие"
+            },
+            "openProfile": "Открыть профиль",
+            "openTrack": "Открыть трек",
+            "level": "Уровень",
+            "accept": "Принять",
+            "decline": "Отклонить",
+            "cancel": "Отменить заявку",
+            "remove": "Удалить из друзей",
+            "requestSent": "Заявка отправлена",
+            "actionsFor": "Действия с пользователем {{name}}",
+            "status": {
+                "FRIENDS": "В друзьях",
+                "INCOMING": "Входящая заявка",
+                "OUTGOING": "Заявка отправлена"
+            },
+            "previous": "Назад",
+            "next": "Вперёд",
+            "loading": "Загрузка…",
+            "loadError": "Не удалось загрузить данные.",
+            "retry": "Повторить",
+            "empty": {
+                "friends": "Пока нет друзей. Найдите знакомых и отправьте им заявку.",
+                "online": "Сейчас никого из друзей нет в сети.",
+                "incoming": "Входящих заявок пока нет.",
+                "outgoing": "У вас нет исходящих заявок.",
+                "search": "Никого не нашли. Проверьте имя или попробуйте другой запрос."
+            }
+        },
         "joint": {
             "comingSoon": "Скоро",
             "title": "Совместное прослушивание",
@@ -1345,19 +1392,10 @@
             "userNotFound": "Пользователь не найден",
             "withMessage": "Ошибка: {{message}}"
         },
-        "friends": {
-            "placeholder": "Список друзей появится здесь."
-        },
         "friendButton": {
             "actionError": "Произошла ошибка. Повторите попытку.",
-            "addFriend": "Добавить в друзья",
-            "editProfile": "Редактировать профиль",
-            "follow": "Подписаться",
-            "following": "Подписан",
-            "friends": "Друзья",
-            "removeFriend": "Удалить из друзей",
-            "requestError": "Ошибка при запросе на добавление/удаление из друзей",
-            "unfollow": "Отписаться"
+            "addFriend": "Отправить заявку",
+            "editProfile": "Редактировать профиль"
         },
         "level": "Уровень {{level}}",
         "noNickname": "Без ника",

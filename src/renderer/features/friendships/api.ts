@@ -1,0 +1,126 @@
+import { gql } from '@apollo/client'
+
+import type { ApolloClient, TypedDocumentNode } from '@apollo/client'
+
+export type FriendshipKind = 'FRIENDS' | 'INCOMING' | 'OUTGOING'
+export type FriendshipAction = 'ACCEPT' | 'DECLINE' | 'CANCEL' | 'REMOVE'
+
+export type Friendship = { id: string; kind: FriendshipKind }
+export type FriendshipUser = {
+    id: string
+    username: string
+    nickname: string | null
+    avatarHash?: string | null
+    avatarType?: string | null
+}
+export type FriendshipEntry = Friendship & { user: FriendshipUser }
+export type FriendCandidate = FriendshipUser & { friendship: Friendship | null }
+
+export const FRIENDSHIP: TypedDocumentNode<{ friendship: Friendship | null }, { userId: string }> = gql`
+    query Friendship($userId: ID!) {
+        friendship(userId: $userId) {
+            id
+            kind
+        }
+    }
+`
+
+export const MY_FRIENDSHIPS: TypedDocumentNode<
+    { myFriendships: { items: FriendshipEntry[]; hasMore: boolean } },
+    { kind: FriendshipKind; page: number }
+> = gql`
+    query MyFriendships($kind: FriendshipKind!, $page: Int!) {
+        myFriendships(kind: $kind, page: $page) {
+            hasMore
+            items {
+                id
+                kind
+                user {
+                    id
+                    username
+                    nickname
+                    avatarHash
+                    avatarType
+                }
+            }
+        }
+    }
+`
+
+export const SEND_FRIEND_REQUEST: TypedDocumentNode<{ sendFriendRequest: Friendship }, { userId: string }> = gql`
+    mutation SendFriendRequest($userId: ID!) {
+        sendFriendRequest(userId: $userId) {
+            id
+            kind
+        }
+    }
+`
+
+export const SEARCH_FRIEND_CANDIDATES: TypedDocumentNode<{ getUsersWithPagination: { users: FriendCandidate[] } }, { search: string }> = gql`
+    query SearchFriendCandidates($search: String!) {
+        getUsersWithPagination(page: 1, pageSize: 20, sortOptions: [{ id: "username", desc: false }], search: $search) {
+            users {
+                id
+                username
+                nickname
+                avatarHash
+                avatarType
+                friendship {
+                    id
+                    kind
+                }
+            }
+        }
+    }
+`
+
+export async function getOnlineFriends(client: ApolloClient, signal: AbortSignal): Promise<FriendshipEntry[]> {
+    const onlineFriends = new Map<string, FriendshipEntry>()
+    const context = { fetchOptions: { signal }, queryDeduplication: false }
+    let page = 1
+    let hasMore = true
+
+    while (hasMore) {
+        signal.throwIfAborted()
+        const { data } = await client.query({
+            query: MY_FRIENDSHIPS,
+            variables: { kind: 'FRIENDS', page },
+            fetchPolicy: 'no-cache',
+            context,
+        })
+        if (!data) throw new Error('Missing friends list')
+        const { items } = data.myFriendships
+        if (items.length) {
+            const keys = items.map((_, index) => `friend${index}`)
+            const query = gql`
+                query FriendPresence(${keys.map(key => `$${key}: String!`).join(', ')}) {
+                    ${keys.map(key => `${key}: findUserById(id: $${key}) { status }`).join('\n')}
+                }
+            `
+            signal.throwIfAborted()
+            const statuses = await client.query<Record<string, { status: string } | null>>({
+                query,
+                variables: Object.fromEntries(items.map((entry, index) => [keys[index], entry.user.id])),
+                fetchPolicy: 'no-cache',
+                context,
+            })
+            if (!statuses.data) throw new Error('Missing friend statuses')
+            items.forEach((entry, index) => {
+                if (statuses.data?.[keys[index]]?.status === 'online') onlineFriends.set(entry.id, entry)
+            })
+        }
+        hasMore = data.myFriendships.hasMore
+        page++
+    }
+
+    return [...onlineFriends.values()]
+}
+
+export const UPDATE_FRIENDSHIP: TypedDocumentNode<{ updateFriendship: Friendship | null }, { friendshipId: string; action: FriendshipAction }> = gql`
+    mutation UpdateFriendship($friendshipId: ID!, $action: FriendshipAction!) {
+        updateFriendship(friendshipId: $friendshipId, action: $action) {
+            id
+            kind
+        }
+    }
+`
