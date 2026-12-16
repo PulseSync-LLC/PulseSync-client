@@ -1,6 +1,6 @@
 import os from 'node:os'
 
-import { app, clipboard, ipcMain, Notification, session as electronSession, session } from 'electron'
+import { app, clipboard, ipcMain, session as electronSession, session } from 'electron'
 
 import { installExtension, updateExtensions } from 'electron-chrome-web-store'
 import path from 'path'
@@ -25,6 +25,7 @@ import isAppDev from '../../shared/utils/isAppDev'
 import { cancelBrowserAuthFlow, openBrowserAuthFlow } from '../auth/browserAuth'
 import { currentAuthSessionId, deleteAuthToken, getAuthToken } from '../auth/session'
 import { registerBackgroundEvents } from '../background'
+import { showBackgroundNotification } from '../backgroundNotifications'
 import { backgroundTasks } from '../backgroundTasks'
 import { applyCloudSnapshot, readCloudLocalState, rememberCloudBaseline, setCloudPendingDelete } from '../cloudSettings'
 import { inSleepMode, mainWindow } from '../createWindow'
@@ -450,7 +451,7 @@ const registerAuthEvents = (): void => {
 
 const registerNotificationEvents = (): void => {
     ipcMain.on(MainEvents.SHOW_NOTIFICATION, (_event, data: any) => {
-        new Notification({ title: data.title, body: data.body }).show()
+        showBackgroundNotification(data.title, data.body)
     })
     ipcMain.handle(MainEvents.NEED_MODAL_UPDATE, async () => {
         if (reqModal <= 0) {

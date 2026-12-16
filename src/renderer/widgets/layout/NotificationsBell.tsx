@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 
 import { AnimatePresence, motion } from 'framer-motion'
 import { useTranslation } from 'react-i18next'
-import { MdDoneAll } from 'react-icons/md'
+import { MdDoneAll, MdNotificationsNone } from 'react-icons/md'
 import { useNavigate } from 'react-router'
 
 import config from '@common/appConfig'
@@ -74,12 +74,13 @@ const NotificationsBell: React.FC = () => {
     const rootRef = useRef<HTMLDivElement>(null)
     const notificationItems = notificationsContext.notifications
     const hasUnreadNotifications = notificationsContext.unreadCount > 0
-    const { setHistoryOpen } = notificationsContext
+    const { refresh, setHistoryOpen } = notificationsContext
 
     useLayoutEffect(() => {
         setHistoryOpen(isOpen)
+        if (isOpen) void refresh()
         return () => setHistoryOpen(false)
-    }, [isOpen, setHistoryOpen])
+    }, [isOpen, refresh, setHistoryOpen])
 
     useEffect(() => {
         if (!isOpen) return
@@ -295,7 +296,10 @@ const NotificationsBell: React.FC = () => {
                     >
                         <div className={styles.notificationsHeader}>
                             <div className={styles.notificationsHeaderCopy}>
-                                <div className={styles.notificationsTitle}>{t('header.notifications.title')}</div>
+                                <div className={styles.notificationsTitle}>
+                                    <MdNotificationsNone size={18} aria-hidden="true" />
+                                    {t('header.notifications.title')}
+                                </div>
                                 <div className={styles.notificationsSubtitle}>{unreadLabel}</div>
                             </div>
                             <button

@@ -18,6 +18,7 @@ export function checkCLIArguments(isAppDev: boolean): boolean {
             new Notification({
                 title: t('main.process.updateCompleteTitle'),
                 body: t('main.process.updateCompleteBody'),
+                silent: process.platform === 'win32',
             }).show()
             return true
         }

@@ -228,8 +228,10 @@ export function useNotificationsController(userId: string): NotificationsControl
                           nextCursor: payload.hasMore && payload.nextCursor && payload.nextCursor !== nextCursor ? payload.nextCursor : null,
                       },
             )
-        } catch {
-            if (generation === generationRef.current && historyVersion === historyVersionRef.current) setLoadMoreError(true)
+        } catch (error) {
+            if (generation !== generationRef.current || historyVersion !== historyVersionRef.current) return
+            if (error instanceof Error && error.message === 'Invalid notification cursor') await refreshNotifications()
+            else setLoadMoreError(true)
         } finally {
             if (generation === generationRef.current) {
                 nextPagePendingRef.current = false
@@ -237,7 +239,7 @@ export function useNotificationsController(userId: string): NotificationsControl
                 setLoadingMore(false)
             }
         }
-    }, [nextCursor, requestNotifications, userId])
+    }, [nextCursor, refreshNotifications, requestNotifications, userId])
 
     const markNotificationRead = useCallback(
         async (id: string) => {
