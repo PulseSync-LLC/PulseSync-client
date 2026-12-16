@@ -912,6 +912,10 @@
         "uploadAvatar": "Загрузить аватар",
         "uploadBanner": "Загрузить баннер"
     },
+    "desktopAnnouncement": {
+        "close": "Закрыть",
+        "previewTitle": "Предпросмотр · {{title}}"
+    },
     "modals": {
         "appUpdate": {
             "title": "Доступно обновление",

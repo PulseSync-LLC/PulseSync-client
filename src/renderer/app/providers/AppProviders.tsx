@@ -15,6 +15,7 @@ import { NotificationsProvider } from '@app/providers/notifications'
 import PlayerProvider from '@app/providers/PlayerProvider'
 import { useSocketContext } from '@app/providers/socket'
 import { LayoutInstallersContext, useLayoutInstallers } from '@widgets/layout/model/useLayoutInstallers'
+import DesktopAnnouncementModal from '@widgets/modalContainer/modals/DesktopAnnouncementModal'
 import ModIntegrityRepairModal from '@widgets/modalContainer/modals/ModIntegrityRepairModal'
 import Preloader from '@widgets/preloader'
 import { useCloudSettings } from '@features/settings/model/useCloudSettings'
@@ -266,6 +267,14 @@ export default function AppProviders({
                                     <PlayerProvider>
                                         <CssVarsProvider>
                                             <ModIntegrityRepairModal onReinstall={modInstallers.startUpdate} ready={localSettingsReady} />
+                                            {localSettingsReady && !loading && !isAutonomousMode && user.id !== '-1' && (
+                                                <DesktopAnnouncementModal
+                                                    key={user.id}
+                                                    userId={user.id}
+                                                    version={app.info.version}
+                                                    onNavigate={path => void router.navigate(path)}
+                                                />
+                                            )}
                                             <LayoutInstallersContext.Provider value={modInstallers}>
                                                 <FriendsProvider>
                                                     {localSettingsReady ? <RouterProvider router={router} /> : <Preloader />}

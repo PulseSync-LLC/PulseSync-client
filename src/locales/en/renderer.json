@@ -912,6 +912,10 @@
         "uploadAvatar": "Upload avatar",
         "uploadBanner": "Upload banner"
     },
+    "desktopAnnouncement": {
+        "close": "Close",
+        "previewTitle": "Preview · {{title}}"
+    },
     "modals": {
         "appUpdate": {
             "title": "Update available",
