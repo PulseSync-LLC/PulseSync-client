@@ -22,9 +22,9 @@ import { isProfileSlugForUser } from '@shared/lib/profileSlug'
 import * as styles from '@widgets/userProfileModal/userProfileModal.module.scss'
 
 import type UserInterface from '@entities/user/model/user.interface'
-import type { FriendshipAction } from '@features/friendships/api'
+import type { Friendship, FriendshipAction } from '@features/friendships/api'
 
-function ProfileRelationship({ userId }: { userId: string }) {
+function ProfileRelationship({ userId, initialFriendship }: { userId: string; initialFriendship?: Friendship | null }) {
     const { t } = useTranslation()
     const variables = { userId }
     const { data, loading, error: loadError, refetch } = useQuery(FRIENDSHIP, { variables, fetchPolicy: 'network-only' })
@@ -32,7 +32,8 @@ function ProfileRelationship({ userId }: { userId: string }) {
     const [update] = useMutation(UPDATE_FRIENDSHIP, { refetchQueries: [MY_FRIENDSHIPS, SEARCH_FRIEND_CANDIDATES] })
     const [busy, setBusy] = useState(false)
     const [actionError, setActionError] = useState<string>()
-    const friendship = data?.friendship
+    const friendship = data ? data.friendship : initialFriendship
+    const hasRelationship = Boolean(data) || initialFriendship !== undefined
     useFriendshipUpdates(refetch, userId)
 
     const apply = async (action: 'SEND' | FriendshipAction) => {
@@ -61,13 +62,13 @@ function ProfileRelationship({ userId }: { userId: string }) {
     return (
         <div className={styles.profileRelationship}>
             <div className={styles.profileRelationshipActions}>
-                {loading && !data && <span role="status">{t('pages.friends.loading')}</span>}
-                {loadError && !data && (
+                {loading && !hasRelationship && <span role="status">{t('pages.friends.loading')}</span>}
+                {loadError && !hasRelationship && (
                     <Button size="sm" variant="secondary" uppercase={false} onClick={() => void refetch().catch(() => undefined)}>
                         {t('pages.friends.retry')}
                     </Button>
                 )}
-                {data && !friendship && (
+                {hasRelationship && !friendship && (
                     <Button size="sm" icon={<MdPersonAdd />} uppercase={false} disabled={busy} onClick={() => void apply('SEND')}>
                         {t('profile.friendButton.addFriend')}
                     </Button>
@@ -91,10 +92,12 @@ export default function FriendButton({
     userProfile,
     user,
     profileName,
+    initialFriendship,
 }: {
     userProfile: Pick<UserInterface, 'id'>
     user: UserInterface
     profileName: string
+    initialFriendship?: Friendship | null
 }) {
     const { t } = useTranslation()
     const { available } = useFriends()
@@ -106,5 +109,5 @@ export default function FriendButton({
         )
     }
     if (!available) return null
-    return <ProfileRelationship key={userProfile.id} userId={userProfile.id} />
+    return <ProfileRelationship key={userProfile.id} userId={userProfile.id} initialFriendship={initialFriendship} />
 }

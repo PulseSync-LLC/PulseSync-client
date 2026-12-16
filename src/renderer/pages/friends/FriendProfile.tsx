@@ -1,6 +1,8 @@
-import { useQuery } from '@apollo/client/react'
+import { useLayoutEffect, useRef } from 'react'
+
+import { skipToken, useQuery } from '@apollo/client/react'
 import { Button, IconButton } from '@pulsesync/uikit/actions'
-import { Avatar, Badge } from '@pulsesync/uikit/data-display'
+import { Avatar } from '@pulsesync/uikit/data-display'
 import { Skeleton } from '@pulsesync/uikit/feedback'
 import { Typography } from '@pulsesync/uikit/layout'
 import { useTranslation } from 'react-i18next'
@@ -15,26 +17,31 @@ import { getAvatarMediaUrls } from '@shared/lib/mediaVariants'
 import { getProfileSlug } from '@shared/lib/profileSlug'
 import { Banner } from '@shared/ui/PSUI/Image'
 import Scrollbar from '@shared/ui/PSUI/Scrollbar'
+import TooltipButton from '@shared/ui/tooltip_button'
 
 import * as styles from './friends.module.scss'
 
 import type { ExtendedUser } from '@entities/user/model/extendUser.interface'
 import type UserInterface from '@entities/user/model/user.interface'
-import type { FriendshipUser } from '@features/friendships/api'
+import type { FriendCandidate } from '@features/friendships/api'
 
-export default function FriendProfile({ person, viewer }: { person: FriendshipUser; viewer: UserInterface }) {
+export default function FriendProfile({ person, viewer }: { person?: FriendCandidate; viewer: UserInterface }) {
     const { t, i18n } = useTranslation()
     const { Modals, openModal } = useModalContext()
-    const profileName = getProfileSlug(person)
-    const { data, loading, error, refetch } = useQuery<{ findUserByName: ExtendedUser | null }, { name: string }>(getUserProfileQuery, {
-        variables: { name: profileName },
-        fetchPolicy: 'no-cache',
-    })
-    const profile = data?.findUserByName
-    const name = profile?.nickname || person.nickname || profile?.username || person.username
-    const avatar = getAvatarMediaUrls({ hash: profile?.avatarHash || person.avatarHash, ext: profile?.avatarType || person.avatarType })
+    const scrollRef = useRef<HTMLDivElement>(null)
+    const profileName = person ? getProfileSlug(person) : ''
+    const { data, loading, error, refetch } = useQuery<{ findUserByName: ExtendedUser | null }, { name: string }>(
+        getUserProfileQuery,
+        person ? { variables: { name: profileName }, fetchPolicy: 'cache-and-network' } : skipToken,
+    )
+    const candidate = data?.findUserByName
+    const profile = person && candidate?.id === person.id ? candidate : null
+    const pending = !person || (loading && !profile)
+    const name = profile?.nickname || person?.nickname || profile?.username || person?.username || t('pages.friends.loading')
+    const avatar = getAvatarMediaUrls({ hash: profile?.avatarHash || person?.avatarHash, ext: profile?.avatarType || person?.avatarType })
     const registered = profile?.createdAt == null ? null : new Date(profile.createdAt)
     const isOnline = profile?.status === 'online'
+    const presenceLabel = profile ? t(isOnline ? 'userStatus.online' : 'userStatus.offline') : null
     const track = isOnline && profile.currentTrack?.status === 'playing' ? profile.currentTrack : null
     const albumId = track?.albums?.[0]?.id
     const trackUrl =
@@ -47,44 +54,84 @@ export default function FriendProfile({ person, viewer }: { person: FriendshipUs
         .join(', ')
     const openTrackLabel = t('pages.friends.openTrack')
 
+    useLayoutEffect(() => {
+        if (scrollRef.current) scrollRef.current.scrollTop = 0
+    }, [person?.id])
+
     return (
-        <Scrollbar className={styles.profileScroll} classNameInner={styles.scrollContent}>
-            <section className={styles.summary} aria-label={name}>
-                {profile?.bannerHash && (
-                    <Banner
-                        hash={profile.bannerHash}
-                        ext={profile.bannerType}
-                        className={styles.cover}
-                        alt=""
-                        sizes="(min-width: 1075px) calc(100vw - 420px), (min-width: 675px) calc(100vw - 375px), calc(100vw - 48px)"
-                    />
-                )}
-                <div className={styles.identityRow} data-cover={Boolean(profile?.bannerHash)}>
-                    <Avatar
-                        src={avatar?.src}
-                        srcSet={avatar?.srcSet}
-                        sizes="98px"
-                        size="xl"
-                        shape="rounded"
-                        className={styles.profileAvatar}
-                        fallback={Array.from(name)[0]}
-                    />
-                    <div className={styles.profileCopy}>
-                        <Typography as="h2" variant="heading2">
-                            {name}
-                        </Typography>
-                        <div className={styles.profileIdentity}>
-                            <Typography variant="bodySmall" tone="secondary">
-                                @{profile?.username || person.username}
-                            </Typography>
-                            {profile && (
-                                <Badge size="sm" uppercase={false} variant={isOnline ? 'success' : 'neutral'}>
-                                    {t(isOnline ? 'userStatus.online' : 'userStatus.offline')}
-                                </Badge>
-                            )}
-                        </div>
+        <Scrollbar ref={scrollRef} className={styles.profileScroll} classNameInner={styles.scrollContent}>
+            <section className={styles.summary} aria-label={name} aria-busy={pending}>
+                <div className={styles.cover}>
+                    {pending ? (
+                        <Skeleton width="100%" height="100%" borderRadius={12} className={styles.skeletonShape} />
+                    ) : (
+                        <Banner
+                            key={person?.id}
+                            hash={profile?.bannerHash}
+                            ext={profile?.bannerType}
+                            className={styles.coverImage}
+                            alt=""
+                            sizes="(min-width: 1075px) calc(100vw - 420px), (min-width: 675px) calc(100vw - 375px), calc(100vw - 48px)"
+                        />
+                    )}
+                </div>
+                <div className={styles.identityRow}>
+                    <div className={styles.profileAvatarFrame}>
+                        {pending ? (
+                            <Skeleton width="100%" height="100%" borderRadius={12} className={styles.skeletonShape} />
+                        ) : (
+                            <Avatar
+                                src={avatar?.src}
+                                srcSet={avatar?.srcSet}
+                                sizes="98px"
+                                size="xl"
+                                shape="rounded"
+                                className={styles.profileAvatar}
+                                fallback={Array.from(name)[0]}
+                            />
+                        )}
+                        {pending ? (
+                            <span className={styles.profilePresenceTarget} aria-hidden="true">
+                                <span className={styles.profilePresence}>
+                                    <Skeleton width="100%" height="100%" variant="circular" className={styles.skeletonShape} />
+                                </span>
+                            </span>
+                        ) : (
+                            presenceLabel && (
+                                <TooltipButton as="span" side="top" tooltipText={presenceLabel} className={styles.profilePresenceTarget}>
+                                    <span
+                                        className={styles.profilePresence}
+                                        data-online={isOnline}
+                                        role="img"
+                                        aria-label={presenceLabel}
+                                        tabIndex={0}
+                                    />
+                                </TooltipButton>
+                            )
+                        )}
                     </div>
-                    <div className={styles.identityActions}>
+                    <div className={styles.profileCopy} aria-hidden={pending}>
+                        {pending ? (
+                            <>
+                                <Typography as="div" variant="heading2" className={styles.profileTextSkeleton}>
+                                    <Skeleton width="min(100%, 172px)" height={19} borderRadius={5} className={styles.skeletonShape} />
+                                </Typography>
+                                <Typography as="div" variant="bodySmall" className={styles.profileTextSkeleton}>
+                                    <Skeleton width="min(100%, 88px)" height={10} borderRadius={4} className={styles.skeletonShape} />
+                                </Typography>
+                            </>
+                        ) : (
+                            <>
+                                <Typography as="h2" variant="heading2">
+                                    {name}
+                                </Typography>
+                                <Typography as="div" variant="bodySmall" tone="secondary">
+                                    @{profile?.username || person?.username}
+                                </Typography>
+                            </>
+                        )}
+                    </div>
+                    <div className={styles.identityActions} data-loading={pending} inert={pending}>
                         <Button
                             size="sm"
                             variant="secondary"
@@ -94,7 +141,13 @@ export default function FriendProfile({ person, viewer }: { person: FriendshipUs
                         >
                             {t('pages.friends.openProfile')}
                         </Button>
-                        <FriendButton userProfile={person} user={viewer} profileName={profileName} />
+                        {person ? (
+                            <FriendButton userProfile={person} user={viewer} profileName={profileName} initialFriendship={person.friendship} />
+                        ) : (
+                            <Button size="sm" variant="secondary" uppercase={false}>
+                                {t('pages.friends.remove')}
+                            </Button>
+                        )}
                     </div>
                 </div>
                 <div className={styles.profileDetails}>
@@ -117,16 +170,17 @@ export default function FriendProfile({ person, viewer }: { person: FriendshipUs
                                 )}
                             </div>
                             {trackUrl && (
-                                <IconButton
-                                    type="button"
-                                    size="sm"
-                                    variant="ghost"
-                                    aria-label={openTrackLabel}
-                                    title={openTrackLabel}
-                                    onClick={() => void desktopApi.system.openExternal(trackUrl)}
-                                >
-                                    <MdOpenInNew aria-hidden="true" />
-                                </IconButton>
+                                <TooltipButton as="span" side="top" tooltipText={openTrackLabel}>
+                                    <IconButton
+                                        type="button"
+                                        size="sm"
+                                        variant="ghost"
+                                        aria-label={openTrackLabel}
+                                        onClick={() => void desktopApi.system.openExternal(trackUrl)}
+                                    >
+                                        <MdOpenInNew aria-hidden="true" />
+                                    </IconButton>
+                                </TooltipButton>
                             )}
                         </div>
                     )}
@@ -154,7 +208,26 @@ export default function FriendProfile({ person, viewer }: { person: FriendshipUs
                             )}
                         </dl>
                     )}
-                    {loading && <Skeleton height={18} width={148} borderRadius={5} />}
+                    {pending && (
+                        <dl className={styles.metadata} aria-hidden="true">
+                            <div>
+                                <Typography as="dt" variant="bodySmall" className={styles.profileTextSkeleton}>
+                                    <Skeleton width={48} height={10} borderRadius={4} className={styles.skeletonShape} />
+                                </Typography>
+                                <Typography as="dd" variant="body" className={styles.profileTextSkeleton}>
+                                    <Skeleton width={20} height={12} borderRadius={4} className={styles.skeletonShape} />
+                                </Typography>
+                            </div>
+                            <div>
+                                <Typography as="dt" variant="bodySmall" className={styles.profileTextSkeleton}>
+                                    <Skeleton width={108} height={10} borderRadius={4} className={styles.skeletonShape} />
+                                </Typography>
+                                <Typography as="dd" variant="body" className={styles.profileTextSkeleton}>
+                                    <Skeleton width={84} height={12} borderRadius={4} className={styles.skeletonShape} />
+                                </Typography>
+                            </div>
+                        </dl>
+                    )}
                     {error && (
                         <div className={styles.notice}>
                             <Typography variant="bodySmall" tone="secondary" role="alert">

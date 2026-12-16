@@ -8,7 +8,18 @@ import { SearchBox } from '@pulsesync/uikit/inputs'
 import { Typography } from '@pulsesync/uikit/layout'
 import { DropdownMenu } from '@pulsesync/uikit/navigation'
 import { useTranslation } from 'react-i18next'
-import { MdArrowBack, MdArrowForward, MdCheck, MdClose, MdMoreHoriz, MdPersonAdd, MdPersonRemove } from 'react-icons/md'
+import {
+    MdArrowBack,
+    MdArrowForward,
+    MdCheck,
+    MdClose,
+    MdMailOutline,
+    MdMoreHoriz,
+    MdPeopleOutline,
+    MdPersonAdd,
+    MdPersonRemove,
+    MdSearch,
+} from 'react-icons/md'
 import { useSearchParams } from 'react-router'
 
 import PageLayout from '@widgets/layout/PageLayout'
@@ -25,12 +36,13 @@ import { useFriendshipUpdates } from '@features/friendships/useFriendshipUpdates
 import UserContext from '@entities/user/model/context'
 import { getAvatarMediaUrls } from '@shared/lib/mediaVariants'
 import Scrollbar from '@shared/ui/PSUI/Scrollbar'
+import TooltipButton from '@shared/ui/tooltip_button'
 
 import FriendProfile from './FriendProfile'
 
 import * as styles from './friends.module.scss'
 
-import type { Friendship, FriendshipAction, FriendshipEntry, FriendshipUser } from '@features/friendships/api'
+import type { FriendCandidate, FriendshipAction, FriendshipEntry, FriendshipUser } from '@features/friendships/api'
 import type { ReactNode } from 'react'
 
 const sections = {
@@ -42,7 +54,7 @@ const sections = {
 const requestSections = ['incoming', 'outgoing'] as const
 
 type Section = keyof typeof sections | 'online' | 'search'
-type Person = FriendshipUser & { friendship: Friendship | null }
+type Person = FriendCandidate
 type OnlineList = { state: 'loading' | 'error' } | { state: 'ready'; items: FriendshipEntry[] }
 
 function nameOf(person: FriendshipUser) {
@@ -63,7 +75,6 @@ function PersonRow({ person, active, onSelect, children }: { person: Person; act
                 uppercase={false}
                 className={styles.person}
                 onClick={onSelect}
-                title={`@${person.username}`}
             >
                 <span className={styles.personContent}>
                     <Avatar
@@ -128,6 +139,7 @@ export default function FriendsPage() {
                 : []
             : entries.map(({ user: person, id, kind }) => ({ ...person, friendship: { id, kind } }))
     const selected = people.find(person => person.id === selectedId) ?? people[0]
+    const showProfilePane = Boolean(selected) || loading
 
     useEffect(() => {
         if (!viewingOnline) return
@@ -191,44 +203,43 @@ export default function FriendsPage() {
     }
 
     const actionButton = (person: Person, action: 'SEND' | 'ACCEPT' | 'DECLINE' | 'CANCEL', label: string, icon: ReactNode) => (
-        <IconButton
-            size="compact"
-            variant="ghost"
-            aria-label={`${label} · ${nameOf(person)}`}
-            title={label}
-            disabled={busy}
-            onClick={() => void apply(person, action)}
-        >
-            {icon}
-        </IconButton>
+        <TooltipButton as="span" side="top" tooltipText={label}>
+            <IconButton
+                size="compact"
+                variant="ghost"
+                aria-label={`${label} · ${nameOf(person)}`}
+                disabled={busy}
+                onClick={() => void apply(person, action)}
+            >
+                {icon}
+            </IconButton>
+        </TooltipButton>
     )
 
     const rowActions = (person: Person) => {
         switch (person.friendship?.kind) {
-            case 'FRIENDS':
+            case 'FRIENDS': {
+                const label = t('pages.friends.actionsFor', { name: nameOf(person) })
                 return (
-                    <DropdownMenu
-                        className={styles.rowMenu}
-                        placement="bottom-end"
-                        items={[
-                            {
-                                key: 'remove',
-                                label: t('pages.friends.remove'),
-                                icon: <MdPersonRemove />,
-                                onClick: () => void apply(person, 'REMOVE'),
-                            },
-                        ]}
-                    >
-                        <IconButton
-                            size="compact"
-                            variant="ghost"
-                            aria-label={t('pages.friends.actionsFor', { name: nameOf(person) })}
-                            disabled={busy}
+                    <TooltipButton as="span" side="top" tooltipText={label}>
+                        <DropdownMenu
+                            placement="bottom-end"
+                            items={[
+                                {
+                                    key: 'remove',
+                                    label: t('pages.friends.remove'),
+                                    icon: <MdPersonRemove />,
+                                    onClick: () => void apply(person, 'REMOVE'),
+                                },
+                            ]}
                         >
-                            <MdMoreHoriz />
-                        </IconButton>
-                    </DropdownMenu>
+                            <IconButton size="compact" variant="ghost" aria-label={label} disabled={busy}>
+                                <MdMoreHoriz />
+                            </IconButton>
+                        </DropdownMenu>
+                    </TooltipButton>
                 )
+            }
             case 'INCOMING':
                 return (
                     <>
@@ -244,6 +255,7 @@ export default function FriendsPage() {
     }
 
     const sectionLabel = t(`pages.friends.${tab === 'search' ? 'addFriend' : viewingOnline ? 'online' : sections[tab].label}`)
+    const EmptyIcon = tab === 'search' ? MdSearch : viewingRequests ? MdMailOutline : MdPeopleOutline
     const tabs = [
         { id: 'online', label: t('pages.friends.online'), active: viewingOnline },
         { id: 'friends', label: t('pages.friends.all'), active: tab === 'friends' },
@@ -312,7 +324,7 @@ export default function FriendsPage() {
                     />
                 </div>
             )}
-            <div className={styles.workspace} data-has-profile={Boolean(selected)}>
+            <div className={styles.workspace} data-has-profile={showProfilePane}>
                 <aside className={styles.sidebar} aria-label={sectionLabel}>
                     <Scrollbar className={styles.sidebarScroll} classNameInner={styles.scrollContent}>
                         <div className={styles.directory}>
@@ -323,8 +335,22 @@ export default function FriendsPage() {
                             )}
                             {loading && !people.length ? (
                                 <div className={styles.skeletons} role="status" aria-label={t('pages.friends.loading')}>
-                                    {[0, 1, 2].map(row => (
-                                        <Skeleton key={row} height={44} borderRadius={8} />
+                                    {[104, 82, 116].map(width => (
+                                        <div key={width} className={styles.skeletonRow} aria-hidden="true">
+                                            <div className={styles.personContent}>
+                                                <Skeleton width={32} height={32} borderRadius={7} className={styles.skeletonShape} />
+                                                <div className={styles.skeletonIdentity}>
+                                                    <Skeleton width={width} height={11} borderRadius={4} className={styles.skeletonShape} />
+                                                    <Skeleton width={64} height={8} borderRadius={4} className={styles.skeletonShape} />
+                                                </div>
+                                            </div>
+                                            <div className={styles.skeletonActions}>
+                                                {tab === 'incoming' && (
+                                                    <Skeleton width={30} height={30} borderRadius={6} className={styles.skeletonShape} />
+                                                )}
+                                                <Skeleton width={30} height={30} borderRadius={6} className={styles.skeletonShape} />
+                                            </div>
+                                        </div>
                                     ))}
                                 </div>
                             ) : loadError && !people.length ? (
@@ -342,7 +368,7 @@ export default function FriendsPage() {
                                     </Button>
                                 </div>
                             ) : people.length ? (
-                                <ul className={styles.list}>
+                                <ul key={tab} className={styles.list}>
                                     {people.map(person => (
                                         <PersonRow
                                             key={person.id}
@@ -355,38 +381,55 @@ export default function FriendsPage() {
                                     ))}
                                 </ul>
                             ) : (
-                                <Typography className={styles.notice} variant="bodySmall" tone="secondary">
-                                    {t(tab === 'search' && !searchText ? 'pages.friends.searchHint' : `pages.friends.empty.${tab}`)}
-                                </Typography>
+                                <div key={tab} className={styles.emptyState}>
+                                    <span className={styles.emptyIcon} aria-hidden="true">
+                                        <EmptyIcon size={24} />
+                                    </span>
+                                    <Typography as="p" variant="body" tone="secondary" className={styles.emptyText}>
+                                        {t(tab === 'search' && !searchText ? 'pages.friends.searchHint' : `pages.friends.empty.${tab}`)}
+                                    </Typography>
+                                    {(viewingOnline || tab === 'friends') && (
+                                        <Button
+                                            size="compact"
+                                            variant="secondary"
+                                            uppercase={false}
+                                            onClick={() => switchSection(viewingOnline ? 'friends' : 'search')}
+                                        >
+                                            {t(viewingOnline ? 'pages.friends.showAll' : 'pages.friends.addFriend')}
+                                        </Button>
+                                    )}
+                                </div>
                             )}
                         </div>
                     </Scrollbar>
                     {tab !== 'search' && !viewingOnline && (page > 1 || list.data?.myFriendships.hasMore) && (
                         <div className={styles.pagination}>
-                            <IconButton
-                                size="compact"
-                                variant="ghost"
-                                aria-label={t('pages.friends.previous')}
-                                title={t('pages.friends.previous')}
-                                disabled={page === 1 || busy || list.loading}
-                                onClick={() => setPage(current => current - 1)}
-                            >
-                                <MdArrowBack />
-                            </IconButton>
-                            <IconButton
-                                size="compact"
-                                variant="ghost"
-                                aria-label={t('pages.friends.next')}
-                                title={t('pages.friends.next')}
-                                disabled={!list.data?.myFriendships.hasMore || busy || list.loading}
-                                onClick={() => setPage(current => current + 1)}
-                            >
-                                <MdArrowForward />
-                            </IconButton>
+                            <TooltipButton as="span" side="top" tooltipText={t('pages.friends.previous')}>
+                                <IconButton
+                                    size="compact"
+                                    variant="ghost"
+                                    aria-label={t('pages.friends.previous')}
+                                    disabled={page === 1 || busy || list.loading}
+                                    onClick={() => setPage(current => current - 1)}
+                                >
+                                    <MdArrowBack />
+                                </IconButton>
+                            </TooltipButton>
+                            <TooltipButton as="span" side="top" tooltipText={t('pages.friends.next')}>
+                                <IconButton
+                                    size="compact"
+                                    variant="ghost"
+                                    aria-label={t('pages.friends.next')}
+                                    disabled={!list.data?.myFriendships.hasMore || busy || list.loading}
+                                    onClick={() => setPage(current => current + 1)}
+                                >
+                                    <MdArrowForward />
+                                </IconButton>
+                            </TooltipButton>
                         </div>
                     )}
                 </aside>
-                {selected && <FriendProfile key={selected.id} person={selected} viewer={user} />}
+                {showProfilePane && <FriendProfile person={selected} viewer={user} />}
             </div>
         </PageLayout>
     )
