@@ -752,6 +752,8 @@
             "sound": "Windows notification sounds",
             "enableSound": "Enable Windows notification sounds",
             "disableSound": "Mute Windows notification sounds",
+            "soundEnabled": "Notification sounds enabled",
+            "soundDisabled": "Notification sounds muted",
             "loading": "Loading notifications…",
             "loadMoreError": "Could not load older notifications.",
             "retry": "Retry",

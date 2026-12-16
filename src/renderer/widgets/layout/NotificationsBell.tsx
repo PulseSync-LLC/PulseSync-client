@@ -99,7 +99,12 @@ const NotificationsBell: React.FC = () => {
         setSavingSound(true)
         try {
             await desktopApi.settings.updatePreferences({ windowsNotificationSound: next })
+            const { settings } = await desktopApi.settings.getSnapshot()
+            if (settings.windowsNotificationSound !== next) throw new Error('Notification sound preference was not saved')
             setNotificationSound(next)
+            toast.custom('success', t(next ? 'header.notifications.soundEnabled' : 'header.notifications.soundDisabled'), undefined, {
+                id: 'windows-notification-sound',
+            })
         } catch {
             toast.custom('error', t('common.errorTitle'), t('common.somethingWrongTitle'))
         } finally {
@@ -327,38 +332,36 @@ const NotificationsBell: React.FC = () => {
                     >
                         <div className={styles.notificationsHeader}>
                             <div className={styles.notificationsHeaderCopy}>
-                                <div className={styles.notificationsTitle}>
-                                    {notificationSound === null ? (
-                                        <MdNotificationsNone size={18} aria-hidden="true" />
-                                    ) : (
-                                        <button
-                                            type="button"
-                                            className={styles.notificationSoundToggle}
-                                            title={t(notificationSound ? 'header.notifications.disableSound' : 'header.notifications.enableSound')}
-                                            aria-label={t('header.notifications.sound')}
-                                            aria-pressed={notificationSound}
-                                            disabled={savingSound}
-                                            onClick={() => void toggleNotificationSound()}
-                                        >
-                                            {notificationSound ? (
-                                                <MdNotificationsNone size={18} aria-hidden="true" />
-                                            ) : (
-                                                <MdNotificationsOff size={18} aria-hidden="true" />
-                                            )}
-                                        </button>
-                                    )}
-                                    {t('header.notifications.title')}
-                                </div>
+                                <div className={styles.notificationsTitle}>{t('header.notifications.title')}</div>
                                 <div className={styles.notificationsSubtitle}>{unreadLabel}</div>
                             </div>
-                            <button
-                                type="button"
-                                className={styles.notificationsAction}
-                                onClick={() => void notificationsContext.markAllRead()}
-                                disabled={!notificationsContext.unreadCount}
-                            >
-                                {t('header.notifications.markAllRead')}
-                            </button>
+                            <div className={styles.notificationsHeaderActions}>
+                                {notificationSound !== null && (
+                                    <button
+                                        type="button"
+                                        className={styles.notificationSoundToggle}
+                                        title={t(notificationSound ? 'header.notifications.disableSound' : 'header.notifications.enableSound')}
+                                        aria-label={t('header.notifications.sound')}
+                                        aria-pressed={notificationSound}
+                                        disabled={savingSound}
+                                        onClick={() => void toggleNotificationSound()}
+                                    >
+                                        {notificationSound ? (
+                                            <MdNotificationsNone size={18} aria-hidden="true" />
+                                        ) : (
+                                            <MdNotificationsOff size={18} aria-hidden="true" />
+                                        )}
+                                    </button>
+                                )}
+                                <button
+                                    type="button"
+                                    className={styles.notificationsAction}
+                                    onClick={() => void notificationsContext.markAllRead()}
+                                    disabled={!notificationsContext.unreadCount}
+                                >
+                                    {t('header.notifications.markAllRead')}
+                                </button>
+                            </div>
                         </div>
 
                         {notificationsContext.loading ? (

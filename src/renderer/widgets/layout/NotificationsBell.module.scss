@@ -83,12 +83,6 @@
 }
 
 .notificationsTitle {
-    display: flex;
-
-    gap: 6px;
-
-    align-items: center;
-
     font-size: 16px;
     font-weight: 800;
 
@@ -101,46 +95,26 @@
     color: var(--text-muted);
 }
 
-.notificationSoundToggle {
-    display: grid;
+.notificationsHeaderActions {
+    display: flex;
 
     flex: 0 0 auto;
 
-    place-items: center;
+    gap: 4px;
 
-    width: 26px;
-    height: 26px;
-
-    padding: 0;
-
-    color: var(--text-secondary);
-
-    cursor: pointer;
-
-    background: var(--surface-secondary);
-    border: 0;
-    border-radius: 6px;
-
-    &:hover:not(:disabled),
-    &[aria-pressed='true'] {
-        color: var(--text-primary);
-    }
-
-    &:focus-visible {
-        outline: 2px solid currentcolor;
-        outline-offset: 2px;
-    }
+    align-items: center;
 }
 
+.notificationSoundToggle,
 .notificationsAction {
+    display: inline-flex;
+
     flex: 0 0 auto;
 
-    min-height: 28px;
+    align-items: center;
+    justify-content: center;
 
-    padding: 0 10px;
-
-    font-size: 12px;
-    font-weight: 700;
+    height: 28px;
 
     color: var(--text-secondary);
 
@@ -151,7 +125,6 @@
     border-radius: 8px;
 
     transition:
-        border-color 0.15s ease,
         color 0.15s ease,
         background 0.15s ease;
     -webkit-app-region: no-drag;
@@ -162,11 +135,35 @@
         background: var(--surface-secondary);
     }
 
+    &:focus-visible {
+        outline: 2px solid currentcolor;
+        outline-offset: 2px;
+    }
+
     &:disabled {
         cursor: default;
 
         opacity: 0.45;
     }
+}
+
+.notificationSoundToggle {
+    width: 28px;
+
+    padding: 0;
+
+    &[aria-pressed='true'] {
+        color: var(--text-primary);
+    }
+}
+
+.notificationsAction {
+    padding: 0 10px;
+
+    font-size: 12px;
+    font-weight: 700;
+
+    line-height: 1;
 }
 
 .notificationsList {
