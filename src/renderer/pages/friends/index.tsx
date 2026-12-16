@@ -14,6 +14,7 @@ import { useSearchParams } from 'react-router'
 import PageLayout from '@widgets/layout/PageLayout'
 import {
     FRIENDSHIP,
+    getFriendshipErrorKey,
     getOnlineFriends,
     MY_FRIENDSHIPS,
     SEARCH_FRIEND_CANDIDATES,
@@ -102,7 +103,7 @@ export default function FriendsPage() {
     const [searchText, setSearchText] = useState('')
     const [selectedId, setSelectedId] = useState<string>()
     const [busy, setBusy] = useState(false)
-    const [actionError, setActionError] = useState(false)
+    const [actionError, setActionError] = useState<string>()
     const [onlineList, setOnlineList] = useState<OnlineList>({ state: 'loading' })
     const [onlineRevision, setOnlineRevision] = useState(0)
 
@@ -157,7 +158,7 @@ export default function FriendsPage() {
 
     const switchSection = (next: Section) => {
         setSelectedId(undefined)
-        setActionError(false)
+        setActionError(undefined)
         setPage(1)
         if (next !== tab) setParams(next === 'friends' ? {} : { tab: next })
     }
@@ -173,7 +174,7 @@ export default function FriendsPage() {
 
     const apply = async (person: Person, action: 'SEND' | FriendshipAction) => {
         setBusy(true)
-        setActionError(false)
+        setActionError(undefined)
         try {
             if (action === 'SEND') await send({ variables: { userId: person.id } })
             else if (person.friendship) await update({ variables: { friendshipId: person.friendship.id, action } })
@@ -182,8 +183,8 @@ export default function FriendsPage() {
                 const { data } = await list.refetch()
                 if (page > 1 && !data?.myFriendships.items.length) setPage(page - 1)
             }
-        } catch {
-            setActionError(true)
+        } catch (error) {
+            setActionError(getFriendshipErrorKey(error))
         } finally {
             setBusy(false)
         }
@@ -323,7 +324,7 @@ export default function FriendsPage() {
                         <section className={styles.directory} aria-label={sectionLabel}>
                             {actionError && (
                                 <Typography className={styles.notice} variant="bodySmall" tone="secondary" role="alert">
-                                    {t('profile.friendButton.actionError')}
+                                    {t(actionError)}
                                 </Typography>
                             )}
                             {loading && !people.length ? (

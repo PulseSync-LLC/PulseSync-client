@@ -1,4 +1,5 @@
 import { gql } from '@apollo/client'
+import { CombinedGraphQLErrors } from '@apollo/client/errors'
 
 import type { ApolloClient, TypedDocumentNode } from '@apollo/client'
 
@@ -15,6 +16,23 @@ export type FriendshipUser = {
 }
 export type FriendshipEntry = Friendship & { user: FriendshipUser }
 export type FriendCandidate = FriendshipUser & { friendship: Friendship | null }
+
+export function getFriendshipErrorKey(error: unknown) {
+    if (CombinedGraphQLErrors.is(error)) {
+        if (error.errors.some(item => item.message === 'FRIEND_REQUEST_COOLDOWN')) return 'pages.friends.requestCooldown'
+        if (error.errors.some(item => item.message === 'FRIEND_REQUEST_LIMIT')) return 'pages.friends.requestLimit'
+        if (error.errors.some(item => item.message === 'FRIEND_REQUEST_UNAVAILABLE')) return 'pages.friends.requestUnavailable'
+        if (error.errors.some(item => item.message === 'FRIENDS_DISABLED')) return 'pages.friends.unavailable'
+    }
+
+    return 'profile.friendButton.actionError'
+}
+
+export const FRIENDS_AVAILABLE: TypedDocumentNode<{ friendsAvailable: boolean }> = gql`
+    query FriendsAvailable {
+        friendsAvailable
+    }
+`
 
 export const FRIENDSHIP: TypedDocumentNode<{ friendship: Friendship | null }, { userId: string }> = gql`
     query Friendship($userId: ID!) {

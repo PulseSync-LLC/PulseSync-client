@@ -6,6 +6,7 @@ import { MdDoneAll } from 'react-icons/md'
 import { useNavigate } from 'react-router'
 
 import config from '@common/appConfig'
+import { useFriends } from '@app/providers/FriendsProvider'
 import { useModalContext } from '@app/providers/modal'
 import { useNotifications } from '@app/providers/notifications'
 import { getNotificationPresentation } from '@app/providers/notifications/presentation'
@@ -66,6 +67,7 @@ function getInternalNotificationPath(link: string | null | undefined): string | 
 const NotificationsBell: React.FC = () => {
     const { t } = useTranslation()
     const navigate = useNavigate()
+    const { available: friendsEnabled } = useFriends()
     const notificationsContext = useNotifications()
     const { Modals, openModal } = useModalContext()
     const [isOpen, setOpen] = useState(false)
@@ -226,6 +228,7 @@ const NotificationsBell: React.FC = () => {
     const renderNotification = (item: NotificationItem) => {
         const copy = getNotificationCopy(item)
         const itemClassName = getNotificationToneClassName(copy.tone, item.read)
+        const canOpen = friendsEnabled || (item.type !== 'friend.requested' && item.type !== 'friend.accepted')
 
         return (
             <article key={item.id} className={itemClassName}>
@@ -246,9 +249,15 @@ const NotificationsBell: React.FC = () => {
                             {t('header.notifications.read')}
                         </button>
                     )}
-                    <button type="button" className={styles.notificationActionPrimary} onClick={event => void handleOpenNotification(event, item)}>
-                        {t('header.notifications.openItem')}
-                    </button>
+                    {canOpen && (
+                        <button
+                            type="button"
+                            className={styles.notificationActionPrimary}
+                            onClick={event => void handleOpenNotification(event, item)}
+                        >
+                            {t('header.notifications.openItem')}
+                        </button>
+                    )}
                 </div>
             </article>
         )

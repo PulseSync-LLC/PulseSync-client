@@ -1200,6 +1200,10 @@
             "cancel": "Cancel request",
             "remove": "Remove friend",
             "requestSent": "Request sent",
+            "requestCooldown": "You can send this person another request 24 hours after the previous one.",
+            "requestLimit": "You've sent 10 requests in the past 24 hours. Try again later.",
+            "requestUnavailable": "This user can't receive friend requests right now.",
+            "unavailable": "Friends is unavailable right now.",
             "actionsFor": "Actions for {{name}}",
             "status": {
                 "FRIENDS": "Friends",

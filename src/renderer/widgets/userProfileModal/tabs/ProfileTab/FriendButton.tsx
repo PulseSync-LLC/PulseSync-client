@@ -6,7 +6,15 @@ import { useTranslation } from 'react-i18next'
 import { MdPersonAdd, MdSettings } from 'react-icons/md'
 
 import config from '@common/appConfig'
-import { FRIENDSHIP, MY_FRIENDSHIPS, SEARCH_FRIEND_CANDIDATES, SEND_FRIEND_REQUEST, UPDATE_FRIENDSHIP } from '@features/friendships/api'
+import { useFriends } from '@app/providers/FriendsProvider'
+import {
+    FRIENDSHIP,
+    getFriendshipErrorKey,
+    MY_FRIENDSHIPS,
+    SEARCH_FRIEND_CANDIDATES,
+    SEND_FRIEND_REQUEST,
+    UPDATE_FRIENDSHIP,
+} from '@features/friendships/api'
 import { useFriendshipUpdates } from '@features/friendships/useFriendshipUpdates'
 import { desktopApi } from '@shared/desktop/desktopApi'
 import { isProfileSlugForUser } from '@shared/lib/profileSlug'
@@ -23,13 +31,13 @@ function ProfileRelationship({ userId }: { userId: string }) {
     const [send] = useMutation(SEND_FRIEND_REQUEST, { refetchQueries: [MY_FRIENDSHIPS, SEARCH_FRIEND_CANDIDATES] })
     const [update] = useMutation(UPDATE_FRIENDSHIP, { refetchQueries: [MY_FRIENDSHIPS, SEARCH_FRIEND_CANDIDATES] })
     const [busy, setBusy] = useState(false)
-    const [actionError, setActionError] = useState(false)
+    const [actionError, setActionError] = useState<string>()
     const friendship = data?.friendship
     useFriendshipUpdates(refetch, userId)
 
     const apply = async (action: 'SEND' | FriendshipAction) => {
         setBusy(true)
-        setActionError(false)
+        setActionError(undefined)
         try {
             if (action === 'SEND') {
                 await send({ variables })
@@ -37,8 +45,8 @@ function ProfileRelationship({ userId }: { userId: string }) {
                 await update({ variables: { friendshipId: friendship.id, action } })
             }
             await refetch()
-        } catch {
-            setActionError(true)
+        } catch (error) {
+            setActionError(getFriendshipErrorKey(error))
         } finally {
             setBusy(false)
         }
@@ -73,7 +81,7 @@ function ProfileRelationship({ userId }: { userId: string }) {
                 {friendship?.kind === 'OUTGOING' && action('CANCEL', t('pages.friends.cancel'))}
                 {friendship?.kind === 'FRIENDS' && action('REMOVE', t('pages.friends.remove'))}
             </div>
-            {(actionError || loadError) && <span role="alert">{t('profile.friendButton.actionError')}</span>}
+            {(actionError || loadError) && <span role="alert">{t(actionError ?? 'profile.friendButton.actionError')}</span>}
             {friendship?.kind === 'OUTGOING' && <span>{t('pages.friends.requestSent')}</span>}
         </div>
     )
@@ -89,6 +97,7 @@ export default function FriendButton({
     profileName: string
 }) {
     const { t } = useTranslation()
+    const { available } = useFriends()
     if (userProfile.id === user.id || isProfileSlugForUser(profileName, user)) {
         return (
             <Button icon={<MdSettings />} uppercase={false} onClick={() => void desktopApi.system.openExternal(`${config.WEBSITE_URL}/settings`)}>
@@ -96,5 +105,6 @@ export default function FriendButton({
             </Button>
         )
     }
+    if (!available) return null
     return <ProfileRelationship key={userProfile.id} userId={userProfile.id} />
 }

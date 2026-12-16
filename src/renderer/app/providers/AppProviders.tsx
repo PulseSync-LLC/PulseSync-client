@@ -7,6 +7,7 @@ import { RouterProvider } from 'react-router/dom'
 import { ClientUpdateChannelProvider } from '@app/providers/ClientUpdateChannelProvider'
 import { CLIENT_EXPERIMENTS, ExperimentsProvider, useExperiments } from '@app/providers/experiments'
 import LegacyAddonRestrictionsController from '@app/providers/experiments/LegacyAddonRestrictionsController'
+import FriendsProvider from '@app/providers/FriendsProvider'
 import ListeningProvider from '@app/providers/ListeningProvider'
 import { useModalContext } from '@app/providers/modal'
 import { NewsProvider } from '@app/providers/news'
@@ -266,7 +267,9 @@ export default function AppProviders({
                                         <CssVarsProvider>
                                             <ModIntegrityRepairModal onReinstall={modInstallers.startUpdate} ready={localSettingsReady} />
                                             <LayoutInstallersContext.Provider value={modInstallers}>
-                                                {localSettingsReady ? <RouterProvider router={router} /> : <Preloader />}
+                                                <FriendsProvider>
+                                                    {localSettingsReady ? <RouterProvider router={router} /> : <Preloader />}
+                                                </FriendsProvider>
                                             </LayoutInstallersContext.Provider>
                                         </CssVarsProvider>
                                     </PlayerProvider>
