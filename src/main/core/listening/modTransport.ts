@@ -1,35 +1,8 @@
 import { LISTENING_MOD } from '@common/listening/types'
-import { listeningSource, listeningUuid, record } from '@common/listening/validation'
+import { listeningSource, listeningSuggestedTrack, listeningUuid, record } from '@common/listening/validation'
 
-import type { ModListeningFrame, ModListeningRoomResult, ModListeningSource } from '@common/listening/types'
+import type { ModListeningFrame, ModListeningRoomResult, ModListeningSource, ModTrackSuggestion, SuggestedTrack } from '@common/listening/types'
 import type { Socket } from 'socket.io'
-
-interface SuggestedTrack {
-    trackId: string
-    albumId: string | null
-    title: string
-}
-
-interface ModTrackSuggestion {
-    roomId: string
-    epoch: number
-    suggestionId: string
-    track: SuggestedTrack
-    validForMs: number
-}
-
-export function listeningSuggestedTrack(value: unknown): value is SuggestedTrack {
-    const track = record(value)
-    const trackId = (id: unknown) => typeof id === 'string' && /^\d{1,32}$/u.test(id)
-    return (
-        trackId(track.trackId) &&
-        (track.albumId === null || trackId(track.albumId)) &&
-        typeof track.title === 'string' &&
-        track.title.length <= 160 &&
-        Boolean(track.title.trim()) &&
-        !/\p{Cc}/u.test(track.title)
-    )
-}
 
 export class ListeningModTransport {
     private readonly sockets = new Map<Socket, { confirmsTargets: boolean; trackSuggestions: boolean }>()
@@ -97,7 +70,7 @@ export class ListeningModTransport {
         socket.on(LISTENING_MOD.open, () => {
             if (socket === this.selected) this.onOpen()
         })
-        socket.on('LISTENING_TRACK_SUGGEST', (value: unknown, acknowledge: unknown) => {
+        socket.on(LISTENING_MOD.suggest, (value: unknown, acknowledge: unknown) => {
             if (typeof acknowledge !== 'function') return
             const request = record(value)
             if (
@@ -152,12 +125,12 @@ export class ListeningModTransport {
             select()
         })
     }
-    send(frame: ModListeningFrame, trackSuggestions: boolean): void {
-        this.selected?.emit(LISTENING_MOD.frame, { ...frame, trackSuggestions })
+    send(frame: ModListeningFrame): void {
+        this.selected?.emit(LISTENING_MOD.frame, frame)
     }
     sendSuggestion(suggestion: ModTrackSuggestion): boolean {
         if (!this.trackSuggestions || !this.selected) return false
-        this.selected.emit('LISTENING_TRACK_SUGGESTION', suggestion)
+        this.selected.emit(LISTENING_MOD.suggestion, suggestion)
         return true
     }
     disable(): void {

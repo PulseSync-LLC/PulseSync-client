@@ -1,4 +1,4 @@
-import type { ListeningAction, ListeningOperation, ListeningParticipant, ListeningRoom, ModListeningSource } from './types'
+import type { ListeningAction, ListeningOperation, ListeningParticipant, ListeningRoom, ModListeningSource, SuggestedTrack } from './types'
 
 export const listeningUuid = (value: unknown): value is string =>
     typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(value)
@@ -13,6 +13,18 @@ const oneOf = (value: unknown, values: readonly unknown[]) => values.includes(va
 const connection = (value: unknown) => oneOf(value, ['online', 'reconnecting'])
 const status = (value: unknown) => oneOf(value, ['playing', 'paused', 'buffering'])
 const reason = (value: unknown) => oneOf(value, [null, 'track_unavailable', 'playback_failed', 'device_taken_over', 'client_unavailable'])
+export function listeningSuggestedTrack(value: unknown): value is SuggestedTrack {
+    const track = record(value)
+    const trackId = (value: unknown) => typeof value === 'string' && /^\d{1,32}$/u.test(value)
+    return (
+        trackId(track.trackId) &&
+        (track.albumId === null || trackId(track.albumId)) &&
+        typeof track.title === 'string' &&
+        track.title.length <= 160 &&
+        Boolean(track.title.trim()) &&
+        !/\p{Cc}/u.test(track.title)
+    )
+}
 export function listeningParticipant(value: unknown): value is ListeningParticipant {
     const entry = record(value)
     return (

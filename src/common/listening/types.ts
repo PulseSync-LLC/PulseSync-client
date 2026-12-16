@@ -3,6 +3,18 @@ export interface ListeningItem {
     trackId: string
     albumId: string | null
 }
+export interface SuggestedTrack {
+    trackId: string
+    albumId: string | null
+    title: string
+}
+export interface ModTrackSuggestion {
+    roomId: string
+    epoch: number
+    suggestionId: string
+    track: SuggestedTrack
+    validForMs: number
+}
 export interface ListeningActual {
     itemId: string
     status: 'playing' | 'paused' | 'buffering'
@@ -95,6 +107,8 @@ export const LISTENING_MOD = {
     leave: 'LISTENING_LEAVE',
     room: 'LISTENING_ROOM',
     member: 'LISTENING_MEMBER',
+    suggest: 'LISTENING_TRACK_SUGGEST',
+    suggestion: 'LISTENING_TRACK_SUGGESTION',
 } as const
 export interface ModListeningRoom {
     roomId: string
@@ -130,6 +144,7 @@ export interface ModListeningFrame {
     enabled: boolean
     canLeave?: boolean
     roomPanel?: boolean
+    trackSuggestions?: boolean
     role: 'host' | 'listener' | null
     roomId: string | null
     epoch: number

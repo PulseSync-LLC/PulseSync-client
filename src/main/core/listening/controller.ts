@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto'
 
 import { LISTENING_IPC } from '@common/listening/types'
-import { listeningAction, listeningOperation, listeningUuid, record } from '@common/listening/validation'
+import { listeningAction, listeningOperation, listeningSuggestedTrack, listeningUuid, record } from '@common/listening/validation'
 
 import { ensureRendererLoaded } from '../rendererMemory'
 import { ListeningConnection } from './connection'
 import { HostSource } from './hostSource'
-import { ListeningModTransport, listeningSuggestedTrack } from './modTransport'
+import { ListeningModTransport } from './modTransport'
 import { participantProfiles } from './participantProfiles'
 import { hasOnlinePeer, projectListeningFrame } from './projection'
 import { performRoomOperation } from './roomOperations'
@@ -623,6 +623,7 @@ export class ListeningController {
             this.pendingCommand,
         )
         const target = frame.target
+        frame.trackSuggestions = this.suggestionsAvailable()
         if (this.mod.confirmsTargets && target && target.status !== 'buffering') {
             const key = JSON.stringify([frame.roomId, frame.epoch, target.item.itemId, target.status, target.playbackRate])
             if (this.targetConfirmation?.key !== key) this.targetConfirmation = { key, id: randomUUID() }
@@ -630,7 +631,7 @@ export class ListeningController {
         } else {
             this.targetConfirmation = undefined
         }
-        this.mod.send(frame, this.suggestionsAvailable())
+        this.mod.send(frame)
         return frame
     }
     private disconnected(reason: string): void {
