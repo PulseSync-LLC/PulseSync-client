@@ -540,7 +540,8 @@ export class ListeningController {
         const following = frame.role === 'host' ? Boolean(this.connection.clock) : Boolean(frame.target && frame.target.status !== 'buffering')
         if (!following) return { status: 'suspended', reason: null }
         const awaitingConfirmation = frame.target?.confirmationId != null && source.confirmedTargetId !== frame.target.confirmationId
-        const buffering = awaitingConfirmation || source.status === 'buffering' || source.synchronization === 'preparing'
+        const buffering =
+            awaitingConfirmation || source.status === 'buffering' || source.synchronization === 'preparing' || source.synchronization === 'timeout'
         return { status: buffering ? 'buffering' : 'following', reason: null }
     }
     private frame(): ModListeningFrame {
