@@ -41,6 +41,7 @@ export class ListeningConnection {
     playbackRecovery = false
     participantRtt = false
     moderation = false
+    trackSuggestions = false
     get diagnostics() {
         return {
             rttMs: this.serverClock.rttMs,
@@ -60,6 +61,7 @@ export class ListeningConnection {
         private readonly changed: () => void,
         private readonly lost: (reason: string) => void,
         private readonly command: (value: unknown) => void,
+        private readonly suggestedTrack: (value: unknown) => boolean,
     ) {}
 
     async connect(serverUrl: string, socketPath = '/ws'): Promise<void> {
@@ -117,6 +119,9 @@ export class ListeningConnection {
             )
         })
         socket.on('room:command', value => this.command(value))
+        socket.on('room:track:suggestion', (value: unknown, acknowledge: unknown) => {
+            if (typeof acknowledge === 'function') acknowledge(this.socket === socket && this.suggestedTrack(value))
+        })
         socket.on('room:closed', value => {
             if (record(value).roomId !== this.room?.roomId) return
             this.room = null
@@ -177,6 +182,7 @@ export class ListeningConnection {
                     this.playbackRecovery = session.playbackRecovery === true
                     this.participantRtt = session.participantRtt === true
                     this.moderation = session.capabilities.includes('rooms:moderation')
+                    this.trackSuggestions = session.trackSuggestions === true
                     this.scheduleRenew(ticket.renewAtMonotonicMs, generation)
                     resolve()
                 }
@@ -370,6 +376,7 @@ export class ListeningConnection {
         this.playbackRecovery = false
         this.participantRtt = false
         this.moderation = false
+        this.trackSuggestions = false
         this.resumableRoomId = null
         const socket = this.socket
         this.socket = undefined

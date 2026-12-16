@@ -6,7 +6,7 @@ import { listeningAction, listeningOperation, listeningUuid, record } from '@com
 import { ensureRendererLoaded } from '../rendererMemory'
 import { ListeningConnection } from './connection'
 import { HostSource } from './hostSource'
-import { ListeningModTransport } from './modTransport'
+import { ListeningModTransport, listeningSuggestedTrack } from './modTransport'
 import { participantProfiles } from './participantProfiles'
 import { hasOnlinePeer, projectListeningFrame } from './projection'
 import { performRoomOperation } from './roomOperations'
@@ -52,6 +52,7 @@ export class ListeningController {
         },
         reason => this.disconnected(reason),
         value => this.command(value),
+        value => this.receiveSuggestion(value),
     )
     private view = disabledView()
     private window?: BrowserWindow
@@ -85,6 +86,7 @@ export class ListeningController {
     private resumeSync?: { roomId: string; startedAt: number }
     private resumeAckMs: number | null = null
     private resumeSyncMs: number | null = null
+    private shownSuggestion?: { roomId: string; epoch: number; until: number }
 
     constructor(private readonly access: ListeningAccess) {
         this.mod.onChange = () => {
@@ -174,6 +176,62 @@ export class ListeningController {
                 return { ok: false, error: 'FORBIDDEN' }
             return this.run({ type: action, userId })
         }
+        this.mod.onSuggest = async (roomId, epoch, track) => {
+            const room = this.connection.room
+            if (!this.suggestionsAvailable() || !room || room.roomId !== roomId || room.epoch !== epoch || room.hostUserId === this.connection.userId)
+                return { ok: false, error: 'NOT_IN_ROOM' }
+            try {
+                await this.connection.request('room:track:suggest', { roomId, epoch, track })
+                return { ok: true }
+            } catch (error) {
+                return { ok: false, error: error instanceof Error ? error.message : 'UNAVAILABLE' }
+            }
+        }
+    }
+    private suggestionsAvailable(): boolean {
+        const room = this.connection.room
+        return (
+            this.enabled &&
+            this.connection.connected &&
+            !this.connection.roomNeedsRefresh &&
+            this.view.connection === 'connected' &&
+            this.connection.trackSuggestions &&
+            this.mod.trackSuggestions &&
+            room?.status === 'open' &&
+            room.controller?.connection === 'online'
+        )
+    }
+    private receiveSuggestion(value: unknown): boolean {
+        const suggestion = record(value)
+        const room = this.connection.room
+        const clock = this.connection.clock
+        if (
+            !this.suggestionsAvailable() ||
+            !room ||
+            room.hostUserId !== this.connection.userId ||
+            suggestion.roomId !== room.roomId ||
+            suggestion.epoch !== room.epoch ||
+            !clock ||
+            !listeningUuid(suggestion.suggestionId) ||
+            !listeningSuggestedTrack(suggestion.track) ||
+            typeof suggestion.expiresAt !== 'number' ||
+            !Number.isSafeInteger(suggestion.expiresAt) ||
+            !room.participants.some(person => person.userId === suggestion.fromUserId && person.role === 'listener' && person.connection === 'online')
+        )
+            return false
+        const validForMs = Math.floor(Math.min(30000, suggestion.expiresAt - clock.nowMs))
+        const now = performance.now()
+        const shown = this.shownSuggestion
+        if (validForMs <= 0 || (shown?.roomId === room.roomId && shown.epoch === room.epoch && shown.until > now)) return false
+        const sent = this.mod.sendSuggestion({
+            roomId: room.roomId,
+            epoch: room.epoch,
+            suggestionId: suggestion.suggestionId,
+            track: suggestion.track,
+            validForMs,
+        })
+        if (sent) this.shownSuggestion = { roomId: room.roomId, epoch: room.epoch, until: now + validForMs }
+        return sent
     }
     bindWindow(window: BrowserWindow): void {
         this.window = window
@@ -572,7 +630,7 @@ export class ListeningController {
         } else {
             this.targetConfirmation = undefined
         }
-        this.mod.send(frame)
+        this.mod.send(frame, this.suggestionsAvailable())
         return frame
     }
     private disconnected(reason: string): void {
