@@ -101,6 +101,37 @@
     color: var(--text-muted);
 }
 
+.notificationSoundToggle {
+    display: grid;
+
+    flex: 0 0 auto;
+
+    place-items: center;
+
+    width: 26px;
+    height: 26px;
+
+    padding: 0;
+
+    color: var(--text-secondary);
+
+    cursor: pointer;
+
+    background: var(--surface-secondary);
+    border: 0;
+    border-radius: 6px;
+
+    &:hover:not(:disabled),
+    &[aria-pressed='true'] {
+        color: var(--text-primary);
+    }
+
+    &:focus-visible {
+        outline: 2px solid currentcolor;
+        outline-offset: 2px;
+    }
+}
+
 .notificationsAction {
     flex: 0 0 auto;
 

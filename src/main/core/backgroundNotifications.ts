@@ -37,7 +37,9 @@ export function translateRenderer(key: string, options?: TOptions): string {
 }
 
 export function showBackgroundNotification(title: string, body: string): void {
-    if (Notification.isSupported()) new Notification({ title, body, silent: process.platform === 'win32' }).show()
+    if (!Notification.isSupported()) return
+    const silent = process.platform === 'win32' && getState().get('settings.windowsNotificationSound') === false
+    new Notification({ title, body, silent }).show()
 }
 
 const present = createNotificationPresenter(translateRenderer)

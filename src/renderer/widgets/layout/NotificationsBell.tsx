@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 
 import { AnimatePresence, motion } from 'framer-motion'
 import { useTranslation } from 'react-i18next'
-import { MdDoneAll, MdNotificationsNone } from 'react-icons/md'
+import { MdDoneAll, MdNotificationsNone, MdNotificationsOff } from 'react-icons/md'
 import { useNavigate } from 'react-router'
 
 import config from '@common/appConfig'
@@ -14,6 +14,7 @@ import VirtualNotificationsList from '@widgets/layout/VirtualNotificationsList'
 import { desktopApi } from '@shared/desktop/desktopApi'
 import { staticAsset } from '@shared/lib/staticAssets'
 import Loader from '@shared/ui/PSUI/Loader'
+import toast from '@shared/ui/toast'
 import TooltipButton from '@shared/ui/tooltip_button'
 
 import * as headerStyles from '@widgets/layout/header.module.scss'
@@ -71,10 +72,40 @@ const NotificationsBell: React.FC = () => {
     const notificationsContext = useNotifications()
     const { Modals, openModal } = useModalContext()
     const [isOpen, setOpen] = useState(false)
+    const [notificationSound, setNotificationSound] = useState<boolean | null>(null)
+    const [savingSound, setSavingSound] = useState(false)
     const rootRef = useRef<HTMLDivElement>(null)
     const notificationItems = notificationsContext.notifications
     const hasUnreadNotifications = notificationsContext.unreadCount > 0
     const { refresh, setHistoryOpen } = notificationsContext
+
+    useEffect(() => {
+        let disposed = false
+        void Promise.all([desktopApi.getRuntimeInfo(), desktopApi.settings.getSnapshot()])
+            .then(([runtime, snapshot]) => {
+                const sound = snapshot.settings.windowsNotificationSound
+                if (!disposed && runtime.platform === 'win32' && typeof sound === 'boolean') setNotificationSound(sound)
+            })
+            .catch(() => undefined)
+        return () => {
+            disposed = true
+        }
+    }, [])
+
+    const toggleNotificationSound = async () => {
+        if (notificationSound === null || savingSound) return
+
+        const next = !notificationSound
+        setSavingSound(true)
+        try {
+            await desktopApi.settings.updatePreferences({ windowsNotificationSound: next })
+            setNotificationSound(next)
+        } catch {
+            toast.custom('error', t('common.errorTitle'), t('common.somethingWrongTitle'))
+        } finally {
+            setSavingSound(false)
+        }
+    }
 
     useLayoutEffect(() => {
         setHistoryOpen(isOpen)
@@ -297,7 +328,25 @@ const NotificationsBell: React.FC = () => {
                         <div className={styles.notificationsHeader}>
                             <div className={styles.notificationsHeaderCopy}>
                                 <div className={styles.notificationsTitle}>
-                                    <MdNotificationsNone size={18} aria-hidden="true" />
+                                    {notificationSound === null ? (
+                                        <MdNotificationsNone size={18} aria-hidden="true" />
+                                    ) : (
+                                        <button
+                                            type="button"
+                                            className={styles.notificationSoundToggle}
+                                            title={t(notificationSound ? 'header.notifications.disableSound' : 'header.notifications.enableSound')}
+                                            aria-label={t('header.notifications.sound')}
+                                            aria-pressed={notificationSound}
+                                            disabled={savingSound}
+                                            onClick={() => void toggleNotificationSound()}
+                                        >
+                                            {notificationSound ? (
+                                                <MdNotificationsNone size={18} aria-hidden="true" />
+                                            ) : (
+                                                <MdNotificationsOff size={18} aria-hidden="true" />
+                                            )}
+                                        </button>
+                                    )}
                                     {t('header.notifications.title')}
                                 </div>
                                 <div className={styles.notificationsSubtitle}>{unreadLabel}</div>

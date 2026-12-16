@@ -92,6 +92,7 @@ const SETTINGS_KEYS = [
     'hardwareAcceleration',
     'deletePextAfterImport',
     'autoUpdateStoreAddons',
+    'windowsNotificationSound',
     'closeAppInTray',
     'devSocket',
     'showDevFrame',

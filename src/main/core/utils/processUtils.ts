@@ -1,8 +1,7 @@
-import { Notification } from 'electron'
-
 import process from 'process'
 
 import { t } from '../../shared/i18n'
+import { showBackgroundNotification } from '../backgroundNotifications'
 
 export function checkCLIArguments(isAppDev: boolean): boolean {
     const args = process.argv.slice(1)
@@ -15,11 +14,7 @@ export function checkCLIArguments(isAppDev: boolean): boolean {
             return false
         }
         if (args.includes('--updated')) {
-            new Notification({
-                title: t('main.process.updateCompleteTitle'),
-                body: t('main.process.updateCompleteBody'),
-                silent: process.platform === 'win32',
-            }).show()
+            showBackgroundNotification(t('main.process.updateCompleteTitle'), t('main.process.updateCompleteBody'))
             return true
         }
     }

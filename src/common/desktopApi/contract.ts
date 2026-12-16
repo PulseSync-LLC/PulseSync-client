@@ -51,6 +51,7 @@ export interface DesktopSettingsPatch {
     hardwareAcceleration?: boolean
     deletePextAfterImport?: boolean
     autoUpdateStoreAddons?: boolean
+    windowsNotificationSound?: boolean
     closeAppInTray?: boolean
     devSocket?: boolean
     showDevFrame?: boolean
