@@ -8,7 +8,7 @@ import { SearchBox } from '@pulsesync/uikit/inputs'
 import { Typography } from '@pulsesync/uikit/layout'
 import { DropdownMenu } from '@pulsesync/uikit/navigation'
 import { useTranslation } from 'react-i18next'
-import { MdArrowBack, MdArrowForward, MdCheck, MdClose, MdMoreHoriz, MdPeople, MdPersonAdd, MdPersonRemove } from 'react-icons/md'
+import { MdArrowBack, MdArrowForward, MdCheck, MdClose, MdMoreHoriz, MdPersonAdd, MdPersonRemove } from 'react-icons/md'
 import { useSearchParams } from 'react-router'
 
 import PageLayout from '@widgets/layout/PageLayout'
@@ -252,39 +252,33 @@ export default function FriendsPage() {
 
     return (
         <PageLayout title={t('pages.friends.title')} titleDetail={selected ? { label: nameOf(selected) } : undefined} className={styles.page}>
-            <header className={styles.header}>
-                <Typography as="h1" variant="body" className={styles.heading}>
-                    <MdPeople aria-hidden="true" />
-                    {t('pages.friends.title')}
-                </Typography>
-                <nav className={styles.tabs} aria-label={t('pages.friends.title')}>
-                    {tabs.map(({ id, label, active }) => (
-                        <Button
-                            key={id}
-                            type="button"
-                            size="compact"
-                            variant="ghost"
-                            className={styles.tab}
-                            uppercase={false}
-                            aria-current={active ? 'page' : undefined}
-                            onClick={() => !active && switchSection(id)}
-                        >
-                            {label}
-                        </Button>
-                    ))}
+            <nav className={styles.tabs} aria-label={t('pages.friends.title')}>
+                {tabs.map(({ id, label, active }) => (
                     <Button
+                        key={id}
                         type="button"
                         size="compact"
-                        variant="primary"
-                        className={styles.addFriend}
+                        variant="ghost"
+                        className={styles.tab}
                         uppercase={false}
-                        aria-current={tab === 'search' ? 'page' : undefined}
-                        onClick={() => switchSection('search')}
+                        aria-current={active ? 'page' : undefined}
+                        onClick={() => !active && switchSection(id)}
                     >
-                        {t('pages.friends.addFriend')}
+                        {label}
                     </Button>
-                </nav>
-            </header>
+                ))}
+                <Button
+                    type="button"
+                    size="compact"
+                    variant="primary"
+                    className={styles.addFriend}
+                    uppercase={false}
+                    aria-current={tab === 'search' ? 'page' : undefined}
+                    onClick={() => switchSection('search')}
+                >
+                    {t('pages.friends.addFriend')}
+                </Button>
+            </nav>
             {viewingRequests && (
                 <nav className={styles.requestFilters} aria-label={t('pages.friends.requests')}>
                     {requestSections.map(section => (
@@ -321,7 +315,7 @@ export default function FriendsPage() {
             <div className={styles.workspace} data-has-profile={Boolean(selected)}>
                 <aside className={styles.sidebar} aria-label={sectionLabel}>
                     <Scrollbar className={styles.sidebarScroll} classNameInner={styles.scrollContent}>
-                        <section className={styles.directory} aria-label={sectionLabel}>
+                        <div className={styles.directory}>
                             {actionError && (
                                 <Typography className={styles.notice} variant="bodySmall" tone="secondary" role="alert">
                                     {t(actionError)}
@@ -365,7 +359,7 @@ export default function FriendsPage() {
                                     {t(tab === 'search' && !searchText ? 'pages.friends.searchHint' : `pages.friends.empty.${tab}`)}
                                 </Typography>
                             )}
-                        </section>
+                        </div>
                     </Scrollbar>
                     {tab !== 'search' && !viewingOnline && (page > 1 || list.data?.myFriendships.hasMore) && (
                         <div className={styles.pagination}>

@@ -1,5 +1,5 @@
 import { useQuery } from '@apollo/client/react'
-import { Button } from '@pulsesync/uikit/actions'
+import { Button, IconButton } from '@pulsesync/uikit/actions'
 import { Avatar, Badge } from '@pulsesync/uikit/data-display'
 import { Skeleton } from '@pulsesync/uikit/feedback'
 import { Typography } from '@pulsesync/uikit/layout'
@@ -33,7 +33,7 @@ export default function FriendProfile({ person, viewer }: { person: FriendshipUs
     const profile = data?.findUserByName
     const name = profile?.nickname || person.nickname || profile?.username || person.username
     const avatar = getAvatarMediaUrls({ hash: profile?.avatarHash || person.avatarHash, ext: profile?.avatarType || person.avatarType })
-    const registered = profile ? new Date(profile.createdAt) : null
+    const registered = profile?.createdAt == null ? null : new Date(profile.createdAt)
     const isOnline = profile?.status === 'online'
     const track = isOnline && profile.currentTrack?.status === 'playing' ? profile.currentTrack : null
     const albumId = track?.albums?.[0]?.id
@@ -41,7 +41,11 @@ export default function FriendProfile({ person, viewer }: { person: FriendshipUs
         track?.realId && albumId && track.trackSource !== 'UGC'
             ? `yandexmusic://album/${encodeURIComponent(albumId)}/track/${encodeURIComponent(track.realId)}`
             : null
-    const artists = track?.artists?.map(artist => artist.name).join(', ')
+    const artists = track?.artists
+        ?.map(artist => artist.name)
+        .filter(Boolean)
+        .join(', ')
+    const openTrackLabel = t('pages.friends.openTrack')
 
     return (
         <Scrollbar className={styles.profileScroll} classNameInner={styles.scrollContent}>
@@ -96,40 +100,55 @@ export default function FriendProfile({ person, viewer }: { person: FriendshipUs
                 <div className={styles.profileDetails}>
                     {track && (
                         <div className={styles.track}>
-                            <MdHeadphones aria-hidden="true" />
-                            <Typography variant="bodySmall" tone="secondary">
-                                {t('profile.status.listeningWithTrack', { track: [track.title, artists].filter(Boolean).join(' · ') })}
-                            </Typography>
+                            <span className={styles.trackIcon} aria-hidden="true">
+                                <MdHeadphones size={18} />
+                            </span>
+                            <div className={styles.trackCopy}>
+                                <Typography as="span" variant="caption" tone="secondary">
+                                    {t('userStatus.listening')}
+                                </Typography>
+                                <Typography as="span" variant="body" className={styles.trackTitle}>
+                                    {track.title}
+                                </Typography>
+                                {artists && (
+                                    <Typography as="span" variant="bodySmall" tone="secondary">
+                                        {artists}
+                                    </Typography>
+                                )}
+                            </div>
                             {trackUrl && (
-                                <Button
-                                    size="compact"
+                                <IconButton
+                                    type="button"
+                                    size="sm"
                                     variant="ghost"
-                                    icon={<MdOpenInNew />}
-                                    uppercase={false}
+                                    aria-label={openTrackLabel}
+                                    title={openTrackLabel}
                                     onClick={() => void desktopApi.system.openExternal(trackUrl)}
                                 >
-                                    {t('pages.friends.openTrack')}
-                                </Button>
+                                    <MdOpenInNew aria-hidden="true" />
+                                </IconButton>
                             )}
                         </div>
                     )}
                     {profile && (
                         <dl className={styles.metadata}>
                             <div>
-                                <Typography as="dt" variant="caption" tone="secondary">
+                                <Typography as="dt" variant="bodySmall" tone="secondary">
                                     {t('pages.friends.level')}
                                 </Typography>
-                                <Typography as="dd" variant="bodySmall">
+                                <Typography as="dd" variant="body">
                                     {getEffectiveLevelInfo(profile).currentLevel}
                                 </Typography>
                             </div>
                             {registered && !Number.isNaN(registered.getTime()) && (
                                 <div>
-                                    <Typography as="dt" variant="caption" tone="secondary">
+                                    <Typography as="dt" variant="bodySmall" tone="secondary">
                                         {t('profile.registrationDate')}
                                     </Typography>
-                                    <Typography as="dd" variant="bodySmall">
-                                        {registered.toLocaleDateString(i18n.language, { day: 'numeric', month: 'short', year: 'numeric' })}
+                                    <Typography as="dd" variant="body">
+                                        <time dateTime={registered.toISOString()}>
+                                            {registered.toLocaleDateString(i18n.language, { day: 'numeric', month: 'short', year: 'numeric' })}
+                                        </time>
                                     </Typography>
                                 </div>
                             )}

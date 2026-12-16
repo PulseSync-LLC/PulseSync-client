@@ -2,16 +2,10 @@
     container: friends-page / inline-size;
 }
 
-.header {
+.tabs {
     box-sizing: border-box;
-    display: flex;
 
     flex: none;
-    flex-wrap: wrap;
-
-    gap: 8px 12px;
-
-    align-items: center;
 
     width: 100%;
     min-height: 52px;
@@ -20,28 +14,6 @@
 
     background: var(--surface-secondary);
     border-block-end: 1px solid var(--border);
-}
-
-.header .heading {
-    display: flex;
-
-    gap: 8px;
-
-    align-items: center;
-
-    padding-inline-end: 12px;
-    margin: 0;
-
-    font-weight: 700;
-
-    border-inline-end: 1px solid var(--border);
-
-    svg {
-        width: 18px;
-        height: 18px;
-
-        color: var(--text-secondary);
-    }
 }
 
 .tabs,
@@ -388,14 +360,17 @@
 }
 
 .profileDetails {
-    margin-block-start: 10px;
+    display: grid;
+
+    gap: 16px;
+
+    margin-block-start: 14px;
     margin-inline: calc(12px + var(--profile-avatar-size) + var(--profile-identity-gap)) 12px;
 
     overflow-wrap: anywhere;
 }
 
-.profileIdentity,
-.track {
+.profileIdentity {
     display: flex;
 
     flex-wrap: wrap;
@@ -406,9 +381,47 @@
 }
 
 .track {
-    margin-block-end: 10px;
+    display: grid;
+
+    grid-template-columns: 36px minmax(0, 1fr) auto;
+
+    gap: 10px;
+
+    align-items: center;
+
+    min-width: 0;
+
+    padding: 10px;
+
+    background: var(--surface-secondary);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+}
+
+.trackIcon {
+    display: grid;
+
+    place-items: center;
+
+    width: 36px;
+    height: 36px;
 
     color: var(--text-secondary);
+
+    background: var(--surface-elevated);
+    border-radius: 6px;
+}
+
+.trackCopy {
+    display: grid;
+
+    gap: 2px;
+
+    min-width: 0;
+}
+
+.trackCopy .trackTitle {
+    font-weight: 700;
 }
 
 .metadata {
@@ -416,12 +429,14 @@
 
     flex-wrap: wrap;
 
-    gap: 12px 24px;
+    gap: 12px 28px;
 
     margin: 0;
 
     dd {
-        margin: 3px 0 0;
+        margin: 2px 0 0;
+
+        font-weight: 700;
     }
 }
 
@@ -441,7 +456,7 @@
     }
 }
 
-@container friends-page (width < 620px) {
+@container friends-page (width < 760px) {
     .workspace {
         grid-template-rows: minmax(0, 42%) minmax(0, 1fr);
         grid-template-columns: minmax(0, 1fr);
