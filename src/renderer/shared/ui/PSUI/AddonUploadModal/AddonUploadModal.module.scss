@@ -70,6 +70,8 @@
 }
 
 .progress {
+    --progress-fill: var(--warning);
+
     width: 100%;
     height: 8px;
 
@@ -78,15 +80,6 @@
     background: var(--surface-elevated);
     border-radius: 9999px;
     box-shadow: inset 0 0 0 1px var(--hover);
-}
-
-.progressFill {
-    width: 0%;
-    height: 100%;
-
-    background: var(--warning);
-
-    transition: width 0.15s linear;
 }
 
 .note {
@@ -106,8 +99,16 @@
     color: var(--success);
 }
 
-.st_done .progressFill {
-    background: var(--success);
+.st_done .progress {
+    --progress-fill: var(--success);
+}
+
+.st_error .progress {
+    --progress-fill: var(--danger);
+}
+
+.st_cancelled .progress {
+    --progress-fill: var(--text-secondary);
 }
 
 .st_error .rowIcon {

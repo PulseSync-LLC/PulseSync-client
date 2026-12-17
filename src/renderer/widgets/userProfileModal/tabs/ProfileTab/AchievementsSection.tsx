@@ -98,6 +98,7 @@ const AchievementsSection: React.FC<AchievementsSectionProps> = ({ userProfile, 
             )}
             <div className={styles.achievementsSection}>
                 <LevelProgress
+                    key={profileName}
                     totalPoints={levelInfo.totalPoints}
                     currentLevel={levelInfo.currentLevel}
                     progressInCurrentLevel={levelInfo.progressInCurrentLevel}

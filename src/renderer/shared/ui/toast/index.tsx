@@ -1,9 +1,11 @@
-import React, { useCallback, useEffect, useId, useState, useSyncExternalStore } from 'react'
+import React, { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 
 import cn from 'clsx'
 import { AnimatePresence, motion, useIsPresent } from 'framer-motion'
 import { useTranslation } from 'react-i18next'
 import { MdCheck, MdClose, MdDownload, MdErrorOutline, MdImportExport, MdInfoOutline, MdLoop, MdWarningAmber } from 'react-icons/md'
+
+import ProgressBar from '@shared/ui/ProgressBar'
 
 import * as styles from '@shared/ui/toast/toast.module.scss'
 
@@ -31,6 +33,7 @@ interface ToastData {
 const STICKY_KINDS: Kind[] = ['loading', 'download', 'export', 'import']
 const STICKY_SET = new Set<Kind>(STICKY_KINDS)
 const MAX_VISIBLE_TOASTS = 3
+const COMPLETED_PROGRESS_HOLD_MS = 3000
 const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)'
 
 let queue: ToastData[] = []
@@ -61,6 +64,7 @@ function subscribeToMotionPreference(notify: () => void) {
 }
 
 const prefersReducedMotion = () => window.matchMedia(REDUCED_MOTION_QUERY).matches
+const isProgressValue = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100
 
 export const iToast = {
     custom(kind: Kind, title: string, msg?: Renderable, options?: ToastOptions, value?: number, duration = 5000) {
@@ -74,7 +78,7 @@ export const iToast = {
             kind,
             title,
             msg,
-            value,
+            value: isProgressValue(value) ? value : undefined,
             sticky,
             duration,
         }
@@ -86,9 +90,12 @@ export const iToast = {
         const t = queue.find(x => x.id === id)
         if (!t) return
         const nextPatch = { ...patch }
+        if (patch.value !== undefined && !isProgressValue(patch.value)) delete nextPatch.value
         if (typeof patch.kind !== 'undefined' && typeof patch.sticky === 'undefined') {
             nextPatch.sticky = STICKY_SET.has(patch.kind)
         }
+        // Downloads can emit the same rounded percentage for many consecutive chunks.
+        if (t.sticky && patch.value !== undefined && Object.entries(nextPatch).every(([key, value]) => t[key as keyof ToastData] === value)) return
         setQueue(queue.map(toast => (toast.id === id ? { ...toast, ...nextPatch } : toast)))
     },
 
@@ -163,8 +170,8 @@ const Card = React.forwardRef<HTMLDivElement, CardProps>(({ data, reducedMotion 
     const { id, action, kind, title, msg, value, sticky, duration } = data
     const [hasFocus, setHasFocus] = useState(false)
     const isPresent = useIsPresent()
-    const titleId = useId()
-    const progress = sticky && typeof value === 'number' && Number.isFinite(value) ? Math.min(100, Math.max(0, value)) : null
+    const progress = sticky ? (value ?? null) : null
+    const progressComplete = kind === 'success' && progress === 100
 
     const hideToast = useCallback(() => dismissToasts(id), [id])
 
@@ -173,6 +180,14 @@ const Card = React.forwardRef<HTMLDivElement, CardProps>(({ data, reducedMotion 
         const timer = setTimeout(hideToast, duration)
         return () => clearTimeout(timer)
     }, [data, sticky, duration, hasFocus, hideToast, isPresent])
+
+    useEffect(() => {
+        if (!isPresent || !progressComplete) return
+        const timer = setTimeout(() => {
+            if (queue.includes(data)) iToast.update(data.id, { value: undefined })
+        }, COMPLETED_PROGRESS_HOLD_MS)
+        return () => clearTimeout(timer)
+    }, [data, isPresent, progressComplete])
 
     return (
         <motion.div
@@ -187,37 +202,54 @@ const Card = React.forwardRef<HTMLDivElement, CardProps>(({ data, reducedMotion 
             }}
             onClick={hideToast}
         >
-            <div className={cn(styles.icon, kind === 'loading' && progress === null && styles.spinning)} aria-hidden="true">
-                {icons[kind]}
-            </div>
-            <div className={styles.text}>
-                <div className={styles.copy} role="status">
-                    <div className={styles.title} id={titleId}>
-                        {title}
+            <div className={styles.body}>
+                <div className={styles.content}>
+                    <div className={cn(styles.icon, kind === 'loading' && progress === null && styles.spinning)} aria-hidden="true">
+                        {icons[kind]}
                     </div>
-                    {msg != null && msg !== '' && <div className={styles.msg}>{msg}</div>}
+                    <div className={styles.text}>
+                        <div className={styles.copy} role="status">
+                            <div className={styles.title}>{title}</div>
+                            {msg != null && msg !== '' && <div className={styles.msg}>{msg}</div>}
+                        </div>
+                        <AnimatePresence initial={false}>
+                            {progress !== null && (
+                                <motion.div
+                                    key="progress"
+                                    className={styles.progressRow}
+                                    initial={false}
+                                    animate={{ height: 'auto', marginTop: 6, y: 0, transition: { duration: 0 } }}
+                                    exit={
+                                        progressComplete && !reducedMotion
+                                            ? { height: 0, marginTop: 0, y: 28, transition: { duration: 0.3, ease: 'easeInOut' } }
+                                            : undefined
+                                    }
+                                >
+                                    <ProgressBar
+                                        className={styles.progress}
+                                        percentClassName={styles.progressText}
+                                        label={title}
+                                        value={progress}
+                                        status={progressComplete ? 'complete' : 'running'}
+                                    />
+                                </motion.div>
+                            )}
+                        </AnimatePresence>
+                    </div>
                 </div>
-                {progress !== null && (
-                    <div className={styles.progressRow}>
-                        <progress className={styles.progress} value={progress} max={100} aria-labelledby={titleId} />
-                        <span className={styles.progressText} aria-hidden="true">
-                            {Math.round(progress)}%
-                        </span>
-                    </div>
+                {action && (
+                    <button
+                        type="button"
+                        className={styles.action}
+                        onClick={event => {
+                            event.stopPropagation()
+                            action.onClick()
+                        }}
+                    >
+                        {action.label}
+                    </button>
                 )}
             </div>
-            {action && (
-                <button
-                    type="button"
-                    className={styles.action}
-                    onClick={event => {
-                        event.stopPropagation()
-                        action.onClick()
-                    }}
-                >
-                    {action.label}
-                </button>
-            )}
             <button
                 type="button"
                 className={styles.hide}

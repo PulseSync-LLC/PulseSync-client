@@ -181,10 +181,11 @@ export function useAppDesktopBindings({
         }
 
         const onDownloadProgress = (value: unknown) => {
-            manualUpdateCheckPendingRef.current = false
             const phase = value !== null && typeof value === 'object' && 'phase' in value ? (value as { phase?: unknown }).phase : undefined
             const preparing = phase === 'preparing'
             const installing = phase === 'installing'
+            if (!preparing && !installing && typeof value !== 'number') return
+            manualUpdateCheckPendingRef.current = false
             const title = installing ? t('updates.installingTitle') : preparing ? t('updates.preparingTitle') : t('updates.downloadingTitle')
             const message = installing ? t('common.pleaseWait') : preparing ? t('updates.preparingLabel') : t('updates.downloadingLabel')
             if (!toastReference.current) {
@@ -197,7 +198,7 @@ export function useAppDesktopBindings({
                 kind: 'loading',
                 title,
                 msg: message,
-                value: preparing || installing ? undefined : Number(value) || 0,
+                value: typeof value === 'number' ? value : undefined,
             })
         }
 

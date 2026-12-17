@@ -2,6 +2,8 @@ import React from 'react'
 
 import { useTranslation } from 'react-i18next'
 
+import ProgressBar from '@shared/ui/ProgressBar'
+
 import * as style from '@entities/user/ui/LevelProgress/levelProgress.module.scss'
 
 interface LevelProgressProps {
@@ -12,17 +14,23 @@ interface LevelProgressProps {
 }
 
 const LevelProgress: React.FC<LevelProgressProps> = ({ totalPoints, currentLevel, progressInCurrentLevel, currentLevelThreshold }) => {
-    const progressPercentage = (progressInCurrentLevel / currentLevelThreshold) * 100
     const { t } = useTranslation()
+    const levelLabel = t('levelProgress.level', { level: currentLevel })
 
     return (
         <div className={style.level_progress}>
             <div className={style.level_header}>
-                <span>{t('levelProgress.level', { level: currentLevel })}</span>
+                <span>{levelLabel}</span>
                 <span>{t('levelProgress.totalPoints', { totalPoints })}</span>
             </div>
             <div className={style.progress_bar}>
-                <div className={style.progress_fill} style={{ width: `${progressPercentage}%` }}></div>
+                <ProgressBar
+                    key={currentLevel}
+                    className={style.progress_fill}
+                    label={levelLabel}
+                    value={progressInCurrentLevel}
+                    max={currentLevelThreshold}
+                />
                 <div className={style.progress_content}>
                     <div className={style.level_box}>{currentLevel}</div>
                     <div className={style.points}>

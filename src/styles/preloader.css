@@ -84,6 +84,8 @@ body {
 .status__percent {
     flex-shrink: 0;
 
+    min-inline-size: 5ch;
+
     font-size: 12px;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
@@ -91,6 +93,8 @@ body {
     line-height: 16px;
 
     color: #d2e5f1;
+
+    text-align: end;
 }
 
 .progress {
@@ -109,6 +113,15 @@ body {
 }
 
 .progress progress {
+    position: absolute;
+
+    width: 1px;
+    height: 1px;
+
+    clip-path: inset(50%);
+}
+
+.progress__track {
     display: none;
 
     width: 100%;
@@ -116,27 +129,28 @@ body {
 
     overflow: hidden;
 
-    appearance: none;
-
     background: rgb(210 229 241 / 18%);
-    border: 0;
     border-radius: 3px;
 }
 
-.bootstrap[data-progress='bytes'] .progress progress {
+.bootstrap[data-progress='bytes'] .progress__track {
     display: block;
 }
 
-.progress progress::-webkit-progress-bar {
-    background: rgb(210 229 241 / 18%);
-    border-radius: 3px;
-}
+#bootstrap-progress-fill {
+    display: block;
 
-.progress progress::-webkit-progress-value {
+    height: 100%;
+
     background: #d2e5f1;
-    border-radius: 3px;
+    border-radius: inherit;
 
-    transition: width 160ms ease-out;
+    transform: scaleX(var(--progress, 0));
+    transform-origin: left center;
+
+    &:dir(rtl) {
+        transform-origin: right center;
+    }
 }
 
 .progress__text {

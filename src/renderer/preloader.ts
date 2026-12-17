@@ -1,3 +1,5 @@
+import { bindProgress } from '@shared/lib/bindProgress'
+
 import type { BootstrapStatusKey, BootstrapUiStateV1 } from '@common/types/bootstrapEvents'
 
 const DOWNLOAD_TEXT = 'Загрузка обновления'
@@ -26,6 +28,8 @@ const progressText = document.querySelector<HTMLElement>('#bootstrap-progress-te
 const progressPercent = document.querySelector<HTMLElement>('#bootstrap-progress-percent')
 const progressDetails = document.querySelector<HTMLElement>('#bootstrap-progress-details')
 const progressSpeed = document.querySelector<HTMLElement>('#bootstrap-progress-speed')
+const fill = document.querySelector<HTMLElement>('#bootstrap-progress-fill')
+const progressMotion = fill && bindProgress(fill, progressPercent)
 
 let speedTimeout: number | undefined
 function formatDiagnostic(state: BootstrapUiStateV1): string {
@@ -57,11 +61,12 @@ function renderState(state: BootstrapUiStateV1): void {
         if (state.progress.kind === 'bytes') {
             progress.max = state.progress.total
             progress.value = state.progress.read
-            const percent = Math.min(100, Math.floor((state.progress.read / state.progress.total) * 100))
+            const { read, total } = state.progress
+            progressMotion?.update(read / total, read === total ? 'complete' : 'running', `${state.phase}:${total}`)
             progressText.hidden = false
-            progressPercent.textContent = `${percent}%`
-            progressDetails.textContent = formatDownloadBytes(state.progress.read, state.progress.total)
+            progressDetails.textContent = formatDownloadBytes(read, total)
         } else {
+            progressMotion?.update(null)
             progress.removeAttribute('value')
             progress.max = 1
             const details = state.phase === 'error' || state.phase === 'blocked' ? formatDiagnostic(state) : 'Подождите немного'
@@ -96,7 +101,16 @@ function formatDownloadBytes(read: number, total: number): string {
 
 const api = window.pulsesyncBootstrap
 if (api) {
-    api.onState(renderState)
+    const unsubscribe = api.onState(renderState)
+    window.addEventListener(
+        'pagehide',
+        () => {
+            unsubscribe()
+            progressMotion?.dispose()
+            window.clearTimeout(speedTimeout)
+        },
+        { once: true },
+    )
     api.ready()
 } else {
     renderState({

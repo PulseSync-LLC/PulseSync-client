@@ -1,0 +1,40 @@
+.fill,
+.radial,
+.waiting {
+    display: block;
+
+    inline-size: 100%;
+    block-size: 100%;
+
+    background: var(--progress-fill);
+    border-radius: inherit;
+}
+
+.fill {
+    transform: scaleX(var(--progress, 0));
+    transform-origin: left center;
+
+    &:dir(rtl) {
+        transform-origin: right center;
+    }
+}
+
+.radial {
+    background: conic-gradient(var(--progress-fill) calc(var(--progress, 0) * 100%), transparent 0);
+}
+
+.waiting {
+    opacity: 0.35;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .waiting {
+        animation: progress-waiting 1s ease-in-out infinite alternate;
+    }
+}
+
+@keyframes progress-waiting {
+    to {
+        opacity: 0.65;
+    }
+}

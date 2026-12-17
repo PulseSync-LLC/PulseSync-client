@@ -4,6 +4,7 @@ import cn from 'clsx'
 import { useTranslation } from 'react-i18next'
 
 import ButtonV2 from '@shared/ui/buttonV2'
+import ProgressBar from '@shared/ui/ProgressBar'
 import CustomModalPS from '@shared/ui/PSUI/CustomModalPS'
 
 import * as st from '@shared/ui/PSUI/AddonUploadModal/AddonUploadModal.module.scss'
@@ -19,7 +20,7 @@ export type UploadStep = {
     run: (api: StepApi) => Promise<void>
 }
 
-type StepStatus = 'idle' | 'running' | 'done' | 'error'
+type StepStatus = 'idle' | 'running' | 'done' | 'error' | 'cancelled'
 
 export interface AddonUploadModalProps {
     isOpen: boolean
@@ -29,7 +30,6 @@ export interface AddonUploadModalProps {
     rulesHref?: string
 }
 
-const clamp = (n: number) => Math.max(0, Math.min(100, Math.round(n)))
 const icon = (s: StepStatus) => (s === 'done' ? '✔' : s === 'error' ? '✖' : '🕘')
 
 const AddonUploadModal: React.FC<AddonUploadModalProps> = ({ isOpen, onClose, addonName, steps, rulesHref }) => {
@@ -42,50 +42,30 @@ const AddonUploadModal: React.FC<AddonUploadModalProps> = ({ isOpen, onClose, ad
     const abortRef = useRef<AbortController | null>(null)
     const runIdRef = useRef(0)
 
-    const buildInitialState = useCallback(() => {
-        const s: Record<string, StepStatus> = {}
-        const p: Record<string, number> = {}
-        steps.forEach(x => {
-            s[x.key] = 'idle'
-            p[x.key] = 0
-        })
-        return { s, p }
-    }, [steps])
-
     const reset = useCallback(() => {
-        const { s, p } = buildInitialState()
-        setStatuses(s)
-        setProgress(p)
+        setStatuses({})
+        setProgress({})
         setNotes({})
         setErrText(null)
-    }, [buildInitialState])
+    }, [])
 
     const stepKeysSignature = useMemo(() => steps.map(s => s.key).join('|'), [steps])
 
     useEffect(() => {
-        if (!isOpen) {
+        if (isOpen) reset()
+        setRunning(false)
+        return () => {
+            runIdRef.current++
             abortRef.current?.abort()
-            setRunning(false)
-            return
         }
-
-        reset()
     }, [isOpen, stepKeysSignature, reset])
-
-    useEffect(() => {
-        return () => abortRef.current?.abort()
-    }, [])
 
     const allDone = useMemo(() => steps.length > 0 && steps.every(s => statuses[s.key] === 'done'), [steps, statuses])
     const hasError = useMemo(() => Object.values(statuses).some(s => s === 'error'), [statuses])
 
     const start = async () => {
         if (running) return
-        const { s, p } = buildInitialState()
-        setStatuses(s)
-        setProgress(p)
-        setNotes({})
-        setErrText(null)
+        reset()
         setRunning(true)
         const controller = new AbortController()
         abortRef.current = controller
@@ -99,17 +79,17 @@ const AddonUploadModal: React.FC<AddonUploadModalProps> = ({ isOpen, onClose, ad
 
                 if (runIdRef.current !== runId) return
                 setStatuses(prev => ({ ...prev, [step.key]: 'running' }))
-                setProgress(prev => ({ ...prev, [step.key]: 0 }))
-                setNotes(prev => ({ ...prev, [step.key]: undefined }))
-
                 const report = (pct: number, note?: string) => {
-                    if (runIdRef.current !== runId) return
-                    setProgress(prev => ({ ...prev, [step.key]: clamp(pct) }))
+                    if (controller.signal.aborted || runIdRef.current !== runId || activeStepKey !== step.key) return
+                    if (Number.isFinite(pct) && pct >= 0 && pct <= 100) {
+                        setProgress(prev => (pct > (prev[step.key] ?? 0) ? { ...prev, [step.key]: pct } : prev))
+                    }
                     if (note !== undefined) setNotes(prev => ({ ...prev, [step.key]: note }))
                 }
 
                 await step.run({ report, signal: controller.signal })
                 if (runIdRef.current !== runId) return
+                controller.signal.throwIfAborted()
                 setStatuses(prev => ({ ...prev, [step.key]: 'done' }))
                 setProgress(prev => ({ ...prev, [step.key]: 100 }))
                 activeStepKey = null
@@ -118,21 +98,12 @@ const AddonUploadModal: React.FC<AddonUploadModalProps> = ({ isOpen, onClose, ad
             if (runIdRef.current !== runId) return
 
             const isCancelled = controller.signal.aborted
-            if (isCancelled) {
-                if (activeStepKey) {
-                    const key = activeStepKey
-                    setStatuses(prev => ({ ...prev, [key]: 'idle' }))
-                    setProgress(prev => ({ ...prev, [key]: 0 }))
-                    setNotes(prev => ({ ...prev, [key]: undefined }))
-                }
-                setErrText(t('common.operationCancelled'))
-            } else {
-                if (activeStepKey) {
-                    const key = activeStepKey
-                    setStatuses(prev => ({ ...prev, [key]: 'error' }))
-                }
-                setErrText(e?.message || t('common.errorTitle'))
+            const key = activeStepKey
+            activeStepKey = null
+            if (key) {
+                setStatuses(prev => ({ ...prev, [key]: isCancelled ? 'cancelled' : 'error' }))
             }
+            setErrText(isCancelled ? t('common.operationCancelled') : e?.message || t('common.errorTitle'))
         } finally {
             if (runIdRef.current === runId) setRunning(false)
         }
@@ -195,10 +166,13 @@ const AddonUploadModal: React.FC<AddonUploadModalProps> = ({ isOpen, onClose, ad
                             <div className={st.rowTextWrap}>
                                 <div className={st.rowLabel}>{step.label}</div>
 
-                                {(state === 'running' || state === 'done') && (
-                                    <div className={st.progress}>
-                                        <div className={st.progressFill} style={{ width: `${pct}%` }} />
-                                    </div>
+                                {state !== 'idle' && (
+                                    <ProgressBar
+                                        className={st.progress}
+                                        label={step.label}
+                                        value={pct}
+                                        status={state === 'done' ? 'complete' : state === 'running' ? 'running' : 'stopped'}
+                                    />
                                 )}
 
                                 {note && <div className={st.note}>{note}</div>}
@@ -209,7 +183,7 @@ const AddonUploadModal: React.FC<AddonUploadModalProps> = ({ isOpen, onClose, ad
             </ul>
 
             {errText && (
-                <div className={st.errorInline}>
+                <div className={st.errorInline} role="status">
                     {errText}
                     <ButtonV2 className={st.resetBtn} onClick={reset}>
                         {t('common.reset')}
