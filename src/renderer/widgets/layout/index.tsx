@@ -32,9 +32,10 @@ interface LayoutProps {
     }
     children: React.ReactNode
     goBack?: boolean
+    onNavigate?: () => void
 }
 
-const Layout: React.FC<LayoutProps> = ({ title, titleDetail, children, goBack }) => {
+const Layout: React.FC<LayoutProps> = ({ title, titleDetail, children, goBack, onNavigate }) => {
     const { app, updateAvailable, modInfo, musicInstalled, isAutonomousMode, loading } = useContext(userContext)
     const { t } = useTranslation()
     const { Modals, openModal } = useModalContext()
@@ -63,10 +64,12 @@ const Layout: React.FC<LayoutProps> = ({ title, titleDetail, children, goBack })
     const openSettings = useCallback(
         (event: React.MouseEvent<HTMLAnchorElement>) => {
             event.preventDefault()
+            onNavigate?.()
             openModal(Modals.SETTINGS)
         },
-        [Modals.SETTINGS, openModal],
+        [Modals.SETTINGS, onNavigate, openModal],
     )
+    const onPageClick = showAuthRequired ? openAuthRequiredModal : onNavigate
 
     const showDevFrame = app.info.devmark && app.settings.showDevFrame
 
@@ -99,7 +102,7 @@ const Layout: React.FC<LayoutProps> = ({ title, titleDetail, children, goBack })
                 <div className={pageStyles.main_window} style={showDevFrame ? { bottom: '20px', borderRadius: '0 0 7px 7px' } : {}}>
                     <div className={pageStyles.navigation_bar}>
                         <nav className={pageStyles.navigation_buttons}>
-                            <NavButtonPulse to="/home" text={t('layout.nav.home')}>
+                            <NavButtonPulse to="/home" text={t('layout.nav.home')} onClick={onNavigate}>
                                 <img src={staticAsset('assets/icons/ui/home.svg')} alt="" aria-hidden="true" />
                             </NavButtonPulse>
                             <span className={pageStyles.navigationDivider} aria-hidden="true" />
@@ -107,7 +110,7 @@ const Layout: React.FC<LayoutProps> = ({ title, titleDetail, children, goBack })
                                 to="/extensions"
                                 text={t('layout.nav.addonsBeta').concat(showAuthRequired ? `\n${t('layout.nav.unavailableInAutonomous')}` : '')}
                                 disabled={loading || !musicInstalled}
-                                onClick={showAuthRequired ? openAuthRequiredModal : undefined}
+                                onClick={onPageClick}
                             >
                                 <img src={staticAsset('assets/icons/ui/extensions.svg')} alt="" aria-hidden="true" />
                             </NavButtonPulse>
@@ -115,7 +118,7 @@ const Layout: React.FC<LayoutProps> = ({ title, titleDetail, children, goBack })
                                 to="/store"
                                 text={t('layout.nav.extensionsStore').concat(showAuthRequired ? `\n${t('layout.nav.unavailableInAutonomous')}` : '')}
                                 disabled={loading || !musicInstalled || (!isAutonomousMode && !storePageEnabled)}
-                                onClick={showAuthRequired ? openAuthRequiredModal : undefined}
+                                onClick={onPageClick}
                             >
                                 <img src={staticAsset('assets/icons/ui/store.svg')} alt="" aria-hidden="true" />
                             </NavButtonPulse>
@@ -124,12 +127,12 @@ const Layout: React.FC<LayoutProps> = ({ title, titleDetail, children, goBack })
                                 to="/users"
                                 text={t('layout.nav.users').concat(showAuthRequired ? `\n${t('layout.nav.unavailableInAutonomous')}` : '')}
                                 disabled={loading || !musicInstalled || (!isAutonomousMode && !usersPageEnabled)}
-                                onClick={showAuthRequired ? openAuthRequiredModal : undefined}
+                                onClick={onPageClick}
                             >
                                 <img src={staticAsset('assets/icons/ui/users.svg')} alt="" aria-hidden="true" />
                             </NavButtonPulse>
                             {listening.available && !listening.loading && (
-                                <NavButtonPulse to="/joint" text={t('pages.joint.title')}>
+                                <NavButtonPulse to="/joint" text={t('pages.joint.title')} onClick={onNavigate}>
                                     <FaHeadphones className={pageStyles.listening_icon} aria-hidden="true" />
                                 </NavButtonPulse>
                             )}

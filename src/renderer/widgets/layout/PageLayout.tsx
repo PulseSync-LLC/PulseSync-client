@@ -15,11 +15,12 @@ type PageLayoutProps = {
     children: React.ReactNode
     containerRef?: React.Ref<HTMLDivElement>
     className?: string
+    onNavigate?: () => void
 }
 
-const PageLayout: React.FC<PageLayoutProps> = ({ title, titleDetail, children, containerRef, className }) => {
+const PageLayout: React.FC<PageLayoutProps> = ({ title, titleDetail, children, containerRef, className, onNavigate }) => {
     return (
-        <Layout title={title} titleDetail={titleDetail}>
+        <Layout title={title} titleDetail={titleDetail} onNavigate={onNavigate}>
             <div className={pageStyles.page}>
                 <div className={pageStyles.container}>
                     <div ref={containerRef} className={clsx(pageStyles.main_container, className)}>

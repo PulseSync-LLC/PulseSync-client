@@ -104,8 +104,8 @@ const CustomModalPS: React.FC<CustomModalPSProps> = ({
     useLayoutEffect(() => {
         if (!isOpen || !dialogRef.current) return
         lastOpenTimeRef.current = Date.now()
-        return activateDialog(dialogRef.current, closeOnEscape)
-    }, [isOpen])
+        return activateDialog(dialogRef.current, closeOnEscape, inline)
+    }, [isOpen, inline])
 
     const renderButtons = () => {
         if (!buttons.length) return null
@@ -159,7 +159,7 @@ const CustomModalPS: React.FC<CustomModalPSProps> = ({
                         ref={dialogRef}
                         tabIndex={-1}
                         role="dialog"
-                        aria-modal="true"
+                        aria-modal={!inline}
                         aria-labelledby={title ? titleId : labelledBy}
                         aria-describedby={text || subText ? descId : describedBy}
                     >

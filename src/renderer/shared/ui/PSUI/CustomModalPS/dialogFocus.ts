@@ -1,12 +1,12 @@
-type DialogEntry = { dialog: HTMLElement; opener: HTMLElement | null }
+type DialogEntry = { dialog: HTMLElement; opener: HTMLElement | null; inline: boolean }
 const stack: DialogEntry[] = []
 const background = new Set<HTMLElement>()
 
 function syncBackground() {
     for (const element of background) element.inert = false
     background.clear()
-    // Inline modals can be several levels below the app root.
-    let layer = stack.at(-1)?.dialog.parentElement
+    const active = stack.at(-1)
+    let layer = active?.dialog.parentElement
     while (layer?.parentElement) {
         for (const sibling of layer.parentElement.children) {
             if (sibling !== layer && sibling instanceof HTMLElement && !sibling.inert) {
@@ -14,7 +14,8 @@ function syncBackground() {
                 background.add(sibling)
             }
         }
-        if (layer.parentElement === document.body) break
+        // Inline details cover only the content in their parent, leaving app navigation available.
+        if (active?.inline || layer.parentElement === document.body) break
         layer = layer.parentElement
     }
 }
@@ -30,9 +31,9 @@ function tabbableElements(dialog: HTMLElement) {
     )
 }
 
-export function activateDialog(dialog: HTMLElement, onEscape: () => void) {
+export function activateDialog(dialog: HTMLElement, onEscape: () => void, inline = false) {
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    const entry = { dialog, opener }
+    const entry = { dialog, opener, inline }
     stack.push(entry)
     const backdrop = dialog.parentElement!
     backdrop.inert = false
@@ -47,7 +48,7 @@ export function activateDialog(dialog: HTMLElement, onEscape: () => void) {
             onEscape()
             return
         }
-        if (event.key !== 'Tab') return
+        if (inline || event.key !== 'Tab') return
         const items = tabbableElements(dialog)
         const active = document.activeElement
         if (!items.length || !items.includes(active as HTMLElement) || active === (event.shiftKey ? items[0] : items.at(-1))) {
@@ -68,7 +69,7 @@ export function activateDialog(dialog: HTMLElement, onEscape: () => void) {
         // AnimatePresence keeps the closing modal mounted for its exit animation.
         backdrop.inert = true
         background.delete(backdrop)
-        if (!above) {
+        if (!above && (!inline || document.activeElement === document.body || dialog.contains(document.activeElement))) {
             const target = entry.opener?.isConnected && !entry.opener.closest('[inert]') ? entry.opener : stack.at(-1)?.dialog
             target?.focus({ preventScroll: true })
         }

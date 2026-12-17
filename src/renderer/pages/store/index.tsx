@@ -1060,6 +1060,7 @@ export default function StorePage() {
     return (
         <PageLayout
             title={selectedAddon ? t('extensions.pageTitle') : t('pages.store.title')}
+            onNavigate={() => setSelectedAddon(null)}
             titleDetail={
                 selectedAddon
                     ? {
