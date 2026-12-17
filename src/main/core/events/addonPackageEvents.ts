@@ -307,6 +307,7 @@ export async function installStoreAddon(
             installSource: 'store',
             storeAddonId: addonId,
             releaseChannel,
+            updateOnly: payload.updateOnly,
             preserveLocalAddons: !!payload.cloudSession || preserveLocalAddons,
             validateLegacyStoreUpdate: reviewReleaseId
                 ? undefined

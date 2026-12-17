@@ -30,6 +30,7 @@ import {
     setAddonFavorite,
 } from '@pages/extension/model/addonOrganization'
 import { resetMetadataPreference } from '@pages/extension/model/addonProjectPreferences'
+import { getStoreUpdates, updateStoreAddons, useAddonUpdateProgress } from '@pages/extension/model/storeUpdates'
 import { clearAddonFilesCache } from '@pages/extension/route/extBox/hooks'
 import ExtensionView from '@pages/extension/route/extensionview'
 import AddonProjectEditor from '@pages/extension/ui/AddonProjectEditor'
@@ -60,7 +61,6 @@ import apolloClient from '@shared/api/apolloClient'
 import OutgoingGatewayEvents from '@shared/api/socket/enums/outgoingGatewayEvents'
 import { desktopApi } from '@shared/desktop/desktopApi'
 import { staticAsset } from '@shared/lib/staticAssets'
-import { compareVersions } from '@shared/lib/utils'
 import CustomModalPS from '@shared/ui/PSUI/CustomModalPS'
 import Loader from '@shared/ui/PSUI/Loader'
 import toast from '@shared/ui/toast'
@@ -78,6 +78,7 @@ type StoreAddonsQuery = {
 }
 
 const REPUBLISH_COOLDOWN_MS = 3 * 24 * 60 * 60 * 1000
+const ADDON_UPDATES_TOAST_ID = 'addon-updates'
 const getUntrustedAddonWarningKey = (addon: Addon) => `untrusted-addon-warning:${encodeURIComponent(addon.directoryName)}`
 
 function normalizeChangelogInput(value: string): string {
@@ -297,6 +298,8 @@ export default function ExtensionPage() {
     const [publicationChangelogText, setPublicationChangelogText] = useState('')
     const [publicationGithubUrlText, setPublicationGithubUrlText] = useState('')
     const [storeUpdateBusy, setStoreUpdateBusy] = useState(false)
+    const updateProgress = useAddonUpdateProgress()
+    const updatesDisabled = storeUpdateBusy || dependencyInstallBusy || projectSaving || projectDirty
     const publicationSubmitBusyRef = useRef(false)
 
     const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc')
@@ -386,8 +389,11 @@ export default function ExtensionPage() {
     const requestInstalledStoreUpdates = useEffectEvent((force: boolean) => fetchInstalledStoreAddonUpdates(addons, { force }))
 
     useEffect(() => {
-        let active = true
         setInstalledStoreUpdates([])
+    }, [user?.id])
+
+    useEffect(() => {
+        let active = true
         if (!user?.id || user.id === '-1') return
 
         const force = installedStoreRefreshRef.current !== storeRefreshVersion
@@ -975,7 +981,7 @@ export default function ExtensionPage() {
         .filter((item): item is StoreAddon => item?.currentRelease?.status === 'accepted' && Boolean(item.currentRelease.downloadUrl))
 
     const handleInstallDependencies = async (dependencyId?: string) => {
-        if (dependencyInstallBusyRef.current || relationsLoading) return
+        if (dependencyInstallBusyRef.current || updateProgress || relationsLoading) return
         const targets = Array.from(
             new Map(
                 installableDependencies
@@ -1103,18 +1109,12 @@ export default function ExtensionPage() {
         return findMatchingStoreAddon(selectedAddon, installedStoreUpdates) ?? findMatchingStoreAddon(selectedAddon, storeCatalog)
     }, [selectedAddon, storeCatalog, installedStoreUpdates])
 
-    const selectedStoreUpdate = useMemo(() => {
-        if (!selectedAddon || selectedAddon.installSource !== 'store' || !selectedAddon.storeAddonId) {
-            return null
-        }
-
-        const publishedAddon = installedStoreUpdates.find(item => item.id === selectedAddon.storeAddonId)
-        if (!publishedAddon?.currentRelease) {
-            return null
-        }
-
-        return compareVersions(publishedAddon.currentRelease.version, selectedAddon.version) > 0 ? publishedAddon : null
-    }, [selectedAddon, installedStoreUpdates])
+    const { updates, available } = useMemo(
+        () => getStoreUpdates(addons, installedStoreUpdates, legacyAddonRestrictionsEnabled),
+        [addons, installedStoreUpdates, legacyAddonRestrictionsEnabled],
+    )
+    const selectedStoreUpdate = selectedAddon ? updates.get(selectedAddon) : null
+    const visibleUpdates = useMemo(() => mergedAddons.filter(addon => available.has(addon)), [available, mergedAddons])
 
     const selectedPublishedAddon = useMemo(() => {
         return selectedPublication ?? selectedCatalogPublication
@@ -1386,9 +1386,35 @@ export default function ExtensionPage() {
         setModalState,
     ])
 
+    const handleUpdateAll = async () => {
+        if (updatesDisabled || updateProgress) return
+        toast.dismiss(ADDON_UPDATES_TOAST_ID)
+        const toastOptions = { id: ADDON_UPDATES_TOAST_ID }
+        try {
+            const result = await updateStoreAddons(visibleUpdates, localOverrides[CLIENT_EXPERIMENTS.ClientLegacyAddonRestrictions]?.group, () => {
+                clearAddonFilesCache()
+                return loadAddons(true)
+            })
+            if (!result) return
+            const { done, total, failed } = result
+            const summary = t('extensions.updates.progress', { done, total })
+            if (failed.length) {
+                const message = failed.length === 1 ? t('extensions.storeUpdateFailed', { name: failed[0] }) : t('extensions.updates.retry')
+                toast.custom(done ? 'warning' : 'error', summary, message, toastOptions)
+            } else {
+                const message = total === 1 ? t('extensions.storeUpdateComplete', { name: visibleUpdates[0].name }) : summary
+                toast.custom('success', t('common.doneTitle'), message, toastOptions)
+            }
+        } catch (error) {
+            console.error('[ExtensionPage] failed to reload updated addons', error)
+            toast.custom('error', t('common.errorTitle'), t('extensions.reloadFailed'), toastOptions)
+        }
+    }
+
     const handleStoreAddonUpdate = useCallback(
         async (channel?: 'stable' | 'dev') => {
-            if (!selectedAddon || storeUpdateBusy || (channel && channel === (selectedAddon.storeReleaseChannel ?? 'stable'))) return
+            if (!selectedAddon || storeUpdateBusy || updateProgress || (channel && channel === (selectedAddon.storeReleaseChannel ?? 'stable')))
+                return
             const targetAddon = channel ? storeChannelReleases[channel] : selectedStoreUpdate
             if (!targetAddon?.currentRelease) {
                 if (channel) toast.custom('error', t('common.errorTitle'), t('extensions.publication.channelUnavailable'))
@@ -1447,6 +1473,7 @@ export default function ExtensionPage() {
             setAddons,
             storeChannelReleases,
             storeUpdateBusy,
+            updateProgress,
             t,
         ],
     )
@@ -1603,6 +1630,13 @@ export default function ExtensionPage() {
                 <ExtensionSidebar
                     addonRecovery={addonRecovery}
                     addons={mergedAddons}
+                    updates={{
+                        addons: visibleUpdates,
+                        filtered: visibleUpdates.length < available.size,
+                        progress: updateProgress,
+                        disabled: updatesDisabled,
+                        onUpdateAll: handleUpdateAll,
+                    }}
                     addonOrganization={addonOrganization}
                     addonImagesReady={isLoaded}
                     currentTheme={currentTheme}
@@ -1674,12 +1708,12 @@ export default function ExtensionPage() {
                                     relationStoreAddons={relationStoreAddons}
                                     relationsLoading={relationsLoading}
                                     relationsLoadFailed={relationsLoadFailed}
-                                    dependencyInstallBusy={dependencyInstallBusy}
+                                    dependencyInstallBusy={dependencyInstallBusy || !!updateProgress}
                                     onInstallDependency={id => void handleInstallDependencies(id)}
                                     onInstallDependencies={installableDependencies.length ? () => void handleInstallDependencies() : undefined}
                                     onRetryRelations={() => setRelationsRefreshVersion(value => value + 1)}
                                     hasStoreUpdate={!!selectedStoreUpdate}
-                                    storeUpdateBusy={storeUpdateBusy}
+                                    storeUpdateBusy={storeUpdateBusy || !!updateProgress}
                                     storeChannelLoading={storeChannelLoading}
                                     availableStoreChannels={(['stable', 'dev'] as const).filter(channel => Boolean(storeChannelReleases[channel]))}
                                     onStoreChannelChange={channel => void handleStoreAddonUpdate(channel)}

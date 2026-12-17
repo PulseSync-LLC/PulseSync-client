@@ -307,6 +307,7 @@ function App() {
                         try {
                             const result = (await desktopApi.addons.installStore({
                                 id: publishedAddon.id,
+                                updateOnly: true,
                                 downloadUrl: release.downloadUrl,
                                 releaseChannel: installedAddon.storeReleaseChannel ?? 'stable',
                                 title: publishedAddon.name,

@@ -469,6 +469,12 @@
         "groups": {
             "favorites": "Избранное"
         },
+        "updates": {
+            "title": "Обновления",
+            "updateAll": "Обновить все",
+            "progress": "Обновлено {{done}} из {{total}}",
+            "retry": "Не все обновления установлены. Попробуйте ещё раз."
+        },
         "organization": {
             "addFavorite": "Добавить в избранное",
             "addedToFavorites": "«{{name}}» добавлен в избранное",

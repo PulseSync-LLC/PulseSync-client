@@ -226,6 +226,7 @@ class BackgroundTasks {
             if (!musicRunning && autoUpdate) {
                 const result = await this.install({
                     id: addon.id,
+                    updateOnly: true,
                     releaseChannel: local.storeReleaseChannel,
                     title: addon.name,
                     legacyAddonRestrictionsOverrideGroup: preferences.legacyAddonRestrictionsOverrideGroup,

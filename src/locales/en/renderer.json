@@ -469,6 +469,12 @@
         "groups": {
             "favorites": "Favorites"
         },
+        "updates": {
+            "title": "Updates",
+            "updateAll": "Update all",
+            "progress": "Updated {{done}} of {{total}}",
+            "retry": "Some updates failed. Please try again."
+        },
         "organization": {
             "addFavorite": "Add to favorites",
             "addedToFavorites": "“{{name}}” added to favorites",

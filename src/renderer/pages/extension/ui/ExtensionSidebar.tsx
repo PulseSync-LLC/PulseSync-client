@@ -5,6 +5,7 @@ import cn from 'clsx'
 import { MdChevronRight, MdFolder, MdMoreHoriz } from 'react-icons/md'
 
 import AddonCard from '@pages/extension/ui/AddonCard'
+import AddonUpdatesGroup, { type AddonUpdates } from '@pages/extension/ui/AddonUpdatesGroup'
 import { staticAsset } from '@shared/lib/staticAssets'
 import AddonFilters from '@shared/ui/PSUI/AddonFilters'
 import CustomFormikModalPS from '@shared/ui/PSUI/CustomFormikModalPS'
@@ -28,6 +29,7 @@ type Props = {
     addonOrganization: DesktopAddonOrganization
     addonImagesReady: boolean
     addons: Addon[]
+    updates: AddonUpdates
     currentTheme: string
     enabledAddonsFirst: boolean
     enabledScripts: string[]
@@ -68,6 +70,7 @@ export default function ExtensionSidebar({
     addonOrganization,
     addonImagesReady,
     addons,
+    updates,
     currentTheme,
     enabledAddonsFirst,
     enabledScripts,
@@ -363,6 +366,7 @@ export default function ExtensionSidebar({
                         setSelectedCreators={setSelectedCreators}
                     />
                 </div>
+                <AddonUpdatesGroup updates={updates} renderAddonCard={renderAddonCard} t={t} />
                 <div className={extensionStylesV2.addonList}>
                     <Accordion
                         items={groupItems}

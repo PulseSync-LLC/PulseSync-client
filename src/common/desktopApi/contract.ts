@@ -108,6 +108,7 @@ export interface DesktopInstallModRequest {
 export interface DesktopInstallStoreAddonRequest {
     cloudSession?: CloudSettingsSession
     openAfterInstall?: boolean
+    updateOnly?: boolean
     legacyAddonRestrictionsOverrideGroup?: string
     releaseChannel?: 'stable' | 'dev'
     reviewReleaseId?: string

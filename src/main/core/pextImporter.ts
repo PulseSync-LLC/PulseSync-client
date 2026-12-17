@@ -6,6 +6,8 @@ import * as fsp from 'fs/promises'
 import fs from 'original-fs'
 import path from 'path'
 
+import { compareVersions } from '@common/compareVersions'
+
 import { HandleErrorsElectron } from '../shared/handlers/handleErrorsElectron'
 import logger from '../shared/logger'
 import { AddonWorkerError, extractAddonArchiveInWorker } from './addons/addonWorkerClient'
@@ -31,6 +33,7 @@ type ImportAddonArchiveOptions = {
     releaseChannel?: 'stable' | 'dev'
     installSource?: 'store' | 'local'
     storeAddonId?: string | null
+    updateOnly?: boolean
     preserveLocalAddons?: boolean
     validateLegacyStoreUpdate?: () => Promise<void>
 }
@@ -176,6 +179,14 @@ export const importAddonArchive = async (rawPath: string, options: ImportAddonAr
             metadata.installSource === 'store'
                 ? findStoreInstallTarget(metadata.storeAddonId, resolveAddonPublicationFingerprint(metadata))
                 : undefined
+        if (options.updateOnly) {
+            // The target may have changed while a batch or background update was downloading.
+            if (installed?.installSource !== 'store' || installed.storeReleaseChannel !== metadata.storeReleaseChannel) return null
+            if (!installed.version || typeof metadata.version !== 'string' || !metadata.version.trim()) return null
+            const comparison = compareVersions(metadata.version, installed.version)
+            if (comparison < 0) return null
+            if (comparison === 0) return installed.directoryName
+        }
         if (installed?.installSource === 'local') {
             if (options.preserveLocalAddons) throw new LocalAddonConflictError()
             logger.main.info(
