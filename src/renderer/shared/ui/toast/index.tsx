@@ -30,13 +30,14 @@ interface ToastData {
     duration: number
 }
 
-const STICKY_KINDS: Kind[] = ['loading', 'download', 'export', 'import']
-const STICKY_SET = new Set<Kind>(STICKY_KINDS)
+type ToastEntry = ToastData & { result?: 'success' | 'error' }
+
+const TASK_KINDS = new Set<Kind>(['loading', 'download', 'export', 'import'])
 const MAX_VISIBLE_TOASTS = 3
 const COMPLETED_PROGRESS_HOLD_MS = 3000
 const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)'
 
-let queue: ToastData[] = []
+let queue: ToastEntry[] = []
 const subscribers = new Set<() => void>()
 const getSnapshot = () => queue
 
@@ -47,9 +48,20 @@ function subscribe(notify: () => void) {
     }
 }
 
-function setQueue(next: ToastData[]) {
+function setQueue(next: ToastEntry[]) {
     queue = next
     subscribers.forEach(notify => notify())
+}
+
+function publishToast(next: ToastData, previous = queue.find(toast => toast.id === next.id)) {
+    // Both a replacement with the same id and a partial update can finish a task.
+    const wasTask = previous && (TASK_KINDS.has(previous.kind) || previous.result !== undefined)
+    const entry: ToastEntry = { ...next, result: undefined }
+    if ((wasTask || next.value !== undefined) && (next.kind === 'success' || next.kind === 'error')) {
+        entry.result = next.kind
+        entry.value ??= previous?.value
+    }
+    setQueue(previous ? queue.map(toast => (toast === previous ? entry : toast)) : [...queue, entry])
 }
 
 function dismissToasts(id?: string) {
@@ -68,21 +80,17 @@ const isProgressValue = (value: unknown): value is number => typeof value === 'n
 
 export const iToast = {
     custom(kind: Kind, title: string, msg?: Renderable, options?: ToastOptions, value?: number, duration = 5000) {
-        const sticky = STICKY_SET.has(kind)
-        const optionId = options?.id || undefined
-        const ongoing = sticky && !optionId ? queue.find(toast => toast.kind === kind && toast.sticky && (toast.value ?? 0) < 100) : undefined
-        const id = optionId ?? ongoing?.id ?? `t-${Date.now()}-${Math.random()}`
+        const id = options?.id || `t-${Date.now()}-${Math.random()}`
         const next: ToastData = {
             id,
-            action: ongoing?.action,
             kind,
             title,
             msg,
             value: isProgressValue(value) ? value : undefined,
-            sticky,
+            sticky: TASK_KINDS.has(kind),
             duration,
         }
-        setQueue(queue.some(toast => toast.id === id) ? queue.map(toast => (toast.id === id ? next : toast)) : [...queue, next])
+        publishToast(next)
         return id
     },
 
@@ -92,11 +100,11 @@ export const iToast = {
         const nextPatch = { ...patch }
         if (patch.value !== undefined && !isProgressValue(patch.value)) delete nextPatch.value
         if (typeof patch.kind !== 'undefined' && typeof patch.sticky === 'undefined') {
-            nextPatch.sticky = STICKY_SET.has(patch.kind)
+            nextPatch.sticky = TASK_KINDS.has(patch.kind)
         }
         // Downloads can emit the same rounded percentage for many consecutive chunks.
         if (t.sticky && patch.value !== undefined && Object.entries(nextPatch).every(([key, value]) => t[key as keyof ToastData] === value)) return
-        setQueue(queue.map(toast => (toast.id === id ? { ...toast, ...nextPatch } : toast)))
+        publishToast({ ...t, ...nextPatch }, t)
     },
 
     dismiss(id: string) {
@@ -120,7 +128,7 @@ export function ToastStack() {
         return () => window.removeEventListener('keydown', onKey)
     }, [])
 
-    const renderList = toasts.toSorted((a, b) => Number(STICKY_SET.has(a.kind)) - Number(STICKY_SET.has(b.kind))).slice(0, MAX_VISIBLE_TOASTS)
+    const renderList = toasts.toSorted((a, b) => Number(TASK_KINDS.has(a.kind)) - Number(TASK_KINDS.has(b.kind))).slice(0, MAX_VISIBLE_TOASTS)
 
     return (
         <motion.div
@@ -152,7 +160,7 @@ export function ToastStack() {
 }
 
 interface CardProps {
-    data: ToastData
+    data: ToastEntry
     reducedMotion: boolean
 }
 
@@ -167,11 +175,13 @@ const reducedCardMotion = { initial: false, animate: { opacity: 1 }, exit: { opa
 
 const Card = React.forwardRef<HTMLDivElement, CardProps>(({ data, reducedMotion }, ref) => {
     const { t } = useTranslation()
-    const { id, action, kind, title, msg, value, sticky, duration } = data
+    const { id, action, kind, title, msg, value, sticky, duration, result } = data
     const [hasFocus, setHasFocus] = useState(false)
+    const [hiddenProgressFor, setHiddenProgressFor] = useState<ToastEntry>()
     const isPresent = useIsPresent()
-    const progress = sticky ? (value ?? null) : null
-    const progressComplete = kind === 'success' && progress === 100
+    // Keep the last measurement intact if a later error supersedes success.
+    const progress = result === 'success' && value !== undefined ? 100 : value
+    const showProgress = progress !== undefined && (TASK_KINDS.has(kind) || result !== undefined) && hiddenProgressFor !== data
 
     const hideToast = useCallback(() => dismissToasts(id), [id])
 
@@ -182,12 +192,10 @@ const Card = React.forwardRef<HTMLDivElement, CardProps>(({ data, reducedMotion 
     }, [data, sticky, duration, hasFocus, hideToast, isPresent])
 
     useEffect(() => {
-        if (!isPresent || !progressComplete) return
-        const timer = setTimeout(() => {
-            if (queue.includes(data)) iToast.update(data.id, { value: undefined })
-        }, COMPLETED_PROGRESS_HOLD_MS)
+        if (!isPresent || !showProgress || !result) return
+        const timer = setTimeout(() => setHiddenProgressFor(data), COMPLETED_PROGRESS_HOLD_MS)
         return () => clearTimeout(timer)
-    }, [data, isPresent, progressComplete])
+    }, [data, isPresent, showProgress, result])
 
     return (
         <motion.div
@@ -204,33 +212,28 @@ const Card = React.forwardRef<HTMLDivElement, CardProps>(({ data, reducedMotion 
         >
             <div className={styles.body}>
                 <div className={styles.content}>
-                    <div className={cn(styles.icon, kind === 'loading' && progress === null && styles.spinning)} aria-hidden="true">
-                        {icons[kind]}
-                    </div>
+                    <ToastIcon kind={kind} result={result} spinning={kind === 'loading' && value === undefined} reducedMotion={reducedMotion} />
                     <div className={styles.text}>
                         <div className={styles.copy} role="status">
                             <div className={styles.title}>{title}</div>
                             {msg != null && msg !== '' && <div className={styles.msg}>{msg}</div>}
                         </div>
-                        <AnimatePresence initial={false}>
-                            {progress !== null && (
+                        <AnimatePresence>
+                            {showProgress && (
                                 <motion.div
                                     key="progress"
                                     className={styles.progressRow}
-                                    initial={false}
-                                    animate={{ height: 'auto', marginTop: 6, y: 0, transition: { duration: 0 } }}
-                                    exit={
-                                        progressComplete && !reducedMotion
-                                            ? { height: 0, marginTop: 0, y: 28, transition: { duration: 0.3, ease: 'easeInOut' } }
-                                            : undefined
-                                    }
+                                    initial={reducedMotion ? false : { height: 0, marginTop: 0, opacity: 0, y: 12 }}
+                                    animate={{ height: 'auto', marginTop: 6, opacity: 1, y: 0 }}
+                                    exit={{ height: 0, marginTop: 0, opacity: 0, y: reducedMotion ? 0 : 28 }}
+                                    transition={{ duration: reducedMotion ? 0 : 0.26, ease: 'easeInOut' }}
                                 >
                                     <ProgressBar
                                         className={styles.progress}
                                         percentClassName={styles.progressText}
                                         label={title}
                                         value={progress}
-                                        status={progressComplete ? 'complete' : 'running'}
+                                        status={result === 'error' ? 'stopped' : progress === 100 ? 'complete' : 'running'}
                                     />
                                 </motion.div>
                             )}
@@ -264,6 +267,53 @@ const Card = React.forwardRef<HTMLDivElement, CardProps>(({ data, reducedMotion 
         </motion.div>
     )
 })
+
+const resultStrokes = {
+    success: ['M4 12.5 9.5 18 20 6.5'],
+    error: ['M6 6 18 18', 'M18 6 6 18'],
+}
+
+function ToastIcon({ kind, result, spinning, reducedMotion }: Pick<ToastEntry, 'kind' | 'result'> & { spinning: boolean; reducedMotion: boolean }) {
+    return (
+        <div className={styles.icon} aria-hidden="true">
+            <AnimatePresence initial={false}>
+                <motion.span
+                    key={kind}
+                    className={cn(styles.glyph, spinning && styles.spinning)}
+                    initial={reducedMotion ? false : { opacity: 0, scale: 0.65 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: reducedMotion ? 1 : 0.6 }}
+                    transition={{ duration: reducedMotion ? 0 : 0.16, ease: 'easeOut' }}
+                >
+                    {result ? (
+                        <svg
+                            width="20"
+                            height="20"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2.6"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                        >
+                            {resultStrokes[result].map((d, index) => (
+                                <motion.path
+                                    key={d}
+                                    d={d}
+                                    initial={reducedMotion ? false : { pathLength: 0 }}
+                                    animate={{ pathLength: 1 }}
+                                    transition={reducedMotion ? { duration: 0 } : { duration: 0.22, delay: 0.1 + index * 0.09, ease: 'easeOut' }}
+                                />
+                            ))}
+                        </svg>
+                    ) : (
+                        icons[kind]
+                    )}
+                </motion.span>
+            </AnimatePresence>
+        </div>
+    )
+}
 
 const icons: Record<Kind, JSX.Element> = {
     success: <MdCheck />,

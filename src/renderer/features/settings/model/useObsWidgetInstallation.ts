@@ -13,14 +13,9 @@ export function useObsWidgetInstallation() {
     return () => {
         if (widgetStatus !== 'missing' && widgetStatus !== 'incomplete') return
         setWidgetStatus('installing')
-        const id = toast.custom('loading', t('obsWidget.downloading'), t('layout.downloadProgressLabel'), { duration: Infinity }, 0)
+        const id = toast.custom('loading', t('obsWidget.downloading'), t('common.pleaseWait'), { duration: Infinity }, 0)
         const unsubscribeProgress = desktopApi.widgets.onDownloadProgress(payload => {
-            toast.update(id, {
-                kind: 'loading',
-                title: t('obsWidget.downloading'),
-                msg: t('layout.downloadProgressLabel'),
-                value: (payload as { progress: number }).progress,
-            })
+            toast.update(id, { value: (payload as { progress: number }).progress })
         })
         const unsubscribeSuccess = desktopApi.widgets.onDownloadSuccess(() => {
             cleanup()

@@ -94,6 +94,12 @@
     border-radius: var(--ps-radius-sm);
 }
 
+.glyph {
+    display: grid;
+
+    grid-area: 1 / 1;
+}
+
 .text {
     display: grid;
 
@@ -241,6 +247,16 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
+    .icon {
+        transition:
+            color 0.2s ease,
+            background-color 0.2s ease;
+    }
+
+    .progress > span {
+        transition: background-color 0.2s ease;
+    }
+
     .spinning svg {
         animation: toast-loading-spin 1s linear infinite;
     }
