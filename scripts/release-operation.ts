@@ -251,8 +251,10 @@ async function activate(): Promise<void> {
     const desktopOptions = { requireBaseline: true, legacyUpdateBridge: !op.component && ['dev', 'beta'].includes(op.channel) }
     await preflight(op)
     if (op.renderer) stagePages(op.renderer)
+    const s3StageStartedAt = performance.now()
     if (op.version) await publishToS3(op.channel, desktop, op.version, { ...desktopOptions, phase: 'stage' })
     if (op.renderer) await publishDirectoryToS3(renderer, { prefix: `app/${op.renderer.channel}`, phase: 'stage' })
+    console.log(`S3 artifact staging completed in ${((performance.now() - s3StageStartedAt) / 1000).toFixed(1)} s`)
     let finishGithub
     if (op.github) {
         const files = new Map(listing(github).map(file => [path.basename(file), { file, hash: op.hashes[file] }]))
