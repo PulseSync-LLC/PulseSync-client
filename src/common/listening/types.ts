@@ -59,7 +59,8 @@ export type ListeningAction =
     | { type: 'next' | 'previous' }
     | { type: 'setRate'; playbackRate: number }
 export type ListeningOperation =
-    | { type: 'create' | 'leave' | 'close' | 'invite' | 'accept' | 'decline' }
+    | { type: 'create' | 'close' | 'invite' | 'accept' | 'decline' }
+    | { type: 'leave'; successorUserId?: string }
     | { type: 'join'; invitation: string }
     | { type: 'offer'; userId: string }
     | { type: 'transfer' | 'kick'; userId: string }
@@ -84,6 +85,7 @@ export interface ListeningView {
     error: string | null
     moderationAvailable?: boolean
     friendRoomsAvailable?: boolean
+    ownerSuccessionAvailable?: boolean
     diagnostics?: {
         rttMs: number | null
         clockUncertaintyMs: number | null

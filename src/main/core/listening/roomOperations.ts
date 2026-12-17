@@ -34,7 +34,7 @@ export async function performRoomOperation(
     }
     if (operation.type === 'create' || operation.type === 'join') {
         if (room) throw new Error('ALREADY_IN_ROOM')
-        let payload: unknown = { commandId }
+        let payload: unknown = { commandId, ...(connection.ownerSuccession ? { ownerSuccession: true } : {}) }
         if (operation.type === 'join') {
             const code = operation.invitation.trim().toUpperCase().replace(/[\s-]/gu, '')
             if (/^[2-9A-HJ-NP-Z]{12}$/u.test(code)) {
@@ -76,9 +76,15 @@ export async function performRoomOperation(
             return { ok: true, invitation: invite.code.match(/.{4}/gu)!.join('-') }
         }
         if (operation.type === 'leave' || operation.type === 'close') {
+            if (operation.type === 'leave' && operation.successorUserId && !connection.ownerSuccession) throw new Error('CAPABILITY_UNAVAILABLE')
             await connection.request(
                 operation.type === 'leave' ? 'room:leave' : 'room:close',
-                { roomId: room.roomId, commandId, ...(operation.type === 'close' ? { expectedRevision: room.revision } : {}) },
+                {
+                    roomId: room.roomId,
+                    commandId,
+                    ...(operation.type === 'close' ? { expectedRevision: room.revision } : {}),
+                    ...(operation.type === 'leave' && operation.successorUserId ? { successorUserId: operation.successorUserId } : {}),
+                },
                 true,
             )
             leave()

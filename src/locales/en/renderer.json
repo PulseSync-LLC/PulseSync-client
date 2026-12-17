@@ -1270,6 +1270,7 @@
             "copyInvite": "Copy code",
             "codeCreated": "Code: {{code}} · valid for 10 minutes",
             "leave": "Leave room",
+            "leaveAndTransfer": "Leave and transfer the room",
             "close": "Close room",
             "play": "Resume",
             "pause": "Pause",

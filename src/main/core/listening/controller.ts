@@ -248,6 +248,7 @@ export class ListeningController {
             modReady: this.mod.ready,
             moderationAvailable: this.connection.moderation,
             friendRoomsAvailable: this.connection.friendRooms,
+            ownerSuccessionAvailable: this.connection.ownerSuccession,
             diagnostics: {
                 ...this.connection.diagnostics,
                 sourceAgeMs: this.mod.source ? Math.round(performance.now() - this.mod.source.capturedAtMs) : null,
@@ -375,6 +376,7 @@ export class ListeningController {
                                 roomId,
                                 commandId: randomUUID(),
                                 lastSeenRevision: room?.revision ?? 0,
+                                ...(this.connection.ownerSuccession ? { ownerSuccession: true } : {}),
                             },
                             true,
                         ),
@@ -764,6 +766,7 @@ export class ListeningController {
             previous.error === snapshot.error &&
             previous.moderationAvailable === snapshot.moderationAvailable &&
             previous.friendRoomsAvailable === snapshot.friendRoomsAvailable &&
+            previous.ownerSuccessionAvailable === snapshot.ownerSuccessionAvailable &&
             diagnosticFields.every(key => previous.diagnostics?.[key] === snapshot.diagnostics?.[key])
         )
             return

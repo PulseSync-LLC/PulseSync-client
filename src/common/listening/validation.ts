@@ -134,7 +134,8 @@ export function listeningAction(value: unknown): value is ListeningAction {
 export function listeningOperation(value: unknown): ListeningOperation {
     const operation = record(value)
     if (
-        oneOf(operation.type, ['create', 'leave', 'close', 'invite', 'accept', 'decline']) ||
+        oneOf(operation.type, ['create', 'close', 'invite', 'accept', 'decline']) ||
+        (operation.type === 'leave' && (operation.successorUserId === undefined || id(operation.successorUserId))) ||
         (operation.type === 'join' && typeof operation.invitation === 'string' && operation.invitation.length < 512) ||
         (oneOf(operation.type, ['offer', 'transfer', 'kick', 'friendRoomStatus']) && id(operation.userId)) ||
         (oneOf(operation.type, ['inviteFriendToRoom', 'requestFriendRoom']) && id(operation.userId) && listeningUuid(operation.roomId)) ||

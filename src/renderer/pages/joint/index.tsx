@@ -43,6 +43,10 @@ export default function JointPage() {
     const diagnostics = state.diagnostics
     const connected = state.connection === 'connected'
     const owner = room?.ownerUserId === state.userId
+    const successor =
+        owner && state.ownerSuccessionAvailable && room?.participants.length === 2
+            ? room.participants.find(participant => participant.userId !== state.userId && participant.connection === 'online')
+            : undefined
     const canInviteFriends = friendsEnabled && state.friendRoomsAvailable
     const offered = room?.hostOffer?.targetUserId === state.userId
     useEffect(() => setError(''), [state.connection, room?.roomId])
@@ -326,6 +330,19 @@ export default function JointPage() {
                                         </>
                                     )}
                                     <div className={styles.roomFooter}>
+                                        {successor && (
+                                            <Button
+                                                variant="ghost"
+                                                fullWidth
+                                                size="sm"
+                                                uppercase={false}
+                                                icon={<MdLogout />}
+                                                disabled={busy || !connected}
+                                                onClick={() => void run({ type: 'leave', successorUserId: successor.userId })}
+                                            >
+                                                {t('pages.joint.leaveAndTransfer')}
+                                            </Button>
+                                        )}
                                         <Button
                                             variant="ghost"
                                             fullWidth

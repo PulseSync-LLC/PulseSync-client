@@ -372,6 +372,10 @@
 }
 
 .roomFooter {
+    display: grid;
+
+    gap: 4px;
+
     padding: 8px 12px;
     margin: 0 -20px -20px;
 
