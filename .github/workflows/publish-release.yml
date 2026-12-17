@@ -221,9 +221,25 @@ jobs:
           cache: yarn
           cache-dependency-path: '**/yarn.lock'
 
-      - name: Check GitHub CLI
+      - name: Prepare GitHub CLI on PS-main
         if: runner.environment == 'self-hosted'
-        run: gh --version
+        shell: bash
+        run: |
+          if command -v gh >/dev/null; then
+            gh --version
+            exit 0
+          fi
+
+          cli_dir="$(mktemp -d "$RUNNER_TEMP/pulsesync-gh.XXXXXX")"
+          printf 'PS_CLIENT_GH_DIR=%s\n' "$cli_dir" >> "$GITHUB_ENV"
+          archive=gh_2.108.0_linux_amd64
+          curl --fail --silent --show-error --location --retry 3 \
+            --output "$cli_dir/gh.tar.gz" "https://github.com/cli/cli/releases/download/v2.108.0/$archive.tar.gz"
+          printf '%s  %s\n' '09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e' "$cli_dir/gh.tar.gz" | sha256sum --check --status
+          tar -xOzf "$cli_dir/gh.tar.gz" "$archive/bin/gh" > "$cli_dir/gh"
+          chmod 700 "$cli_dir/gh"
+          "$cli_dir/gh" --version
+          printf '%s\n' "$cli_dir" >> "$GITHUB_PATH"
 
       - name: Install deps
         run: yarn install --immutable
@@ -264,4 +280,8 @@ jobs:
       - name: Remove release files from the server workspace
         if: ${{ always() && runner.environment == 'self-hosted' }}
         shell: bash
-        run: rm -rf -- "${GITHUB_WORKSPACE:?}/prepared"
+        run: |
+          rm -rf -- "${GITHUB_WORKSPACE:?}/prepared"
+          if [ -n "${PS_CLIENT_GH_DIR:-}" ]; then
+            rm -rf -- "$PS_CLIENT_GH_DIR"
+          fi
