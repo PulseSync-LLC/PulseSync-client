@@ -186,6 +186,8 @@
 - Before committing or pushing any change that can alter the packaged host bytes, verify the host/component boundary. If `out/<platform>/host` can change, bump the root `package.json` version in the same change before CI; a bootstrapper or desktop-core version/revision bump does not replace the host-version bump.
 - Treat `Host content changed without a host version bump` as evidence of a missing host-version bump. Do not weaken or bypass the immutable-host check.
 - If the change affects build, preload, or cross-process contracts, verify every touched side.
+- Before committing, run `node scripts/verify-desktop-api-version.mjs --worktree`. Changes to guarded Desktop API contracts, IPC events, preload bridges or the renderer API wrapper require a higher `DESKTOP_API_VERSION` in `src/common/desktopApi/version.ts` in the same commit. Rerun the check after the bump. Host and component versions are independent.
+- Before pushing multiple commits, check the full range with `node scripts/verify-desktop-api-version.mjs`. For that invocation, set `BASE_SHA` to the target branch's current remote commit and `HEAD_SHA` to the commit being pushed. Without these variables the script only checks the last commit.
 
 ## Validation
 - Choose checks from the current `package.json` for the changed layer; the repository includes targeted verification scripts as well as static checks.
