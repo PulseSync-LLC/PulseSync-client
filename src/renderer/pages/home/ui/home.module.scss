@@ -529,6 +529,61 @@
     }
 }
 
+.secondaryTitle {
+    display: flex;
+
+    gap: 4px;
+
+    align-items: center;
+
+    max-width: 100%;
+}
+
+.componentHelpButton {
+    display: grid;
+
+    flex: none;
+
+    place-items: center;
+
+    width: 24px;
+    height: 24px;
+
+    padding: 0;
+
+    color: var(--text-secondary);
+
+    cursor: pointer;
+
+    background: transparent;
+    border: 0;
+    border-radius: 50%;
+
+    transition: color 0.16s ease;
+
+    &:hover,
+    &:focus-visible {
+        color: var(--text-primary);
+    }
+
+    &:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 1px;
+    }
+}
+
+.componentHelpModal {
+    max-width: 420px;
+}
+
+.componentHelpTitle {
+    display: flex;
+
+    gap: 10px;
+
+    align-items: center;
+}
+
 .secondaryActionStatusLabel {
     display: flex;
 

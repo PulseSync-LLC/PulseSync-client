@@ -1,3 +1,5 @@
+import { useState } from 'react'
+
 import cn from 'clsx'
 import { useTranslation } from 'react-i18next'
 import { HiQuestionMarkCircle } from 'react-icons/hi'
@@ -5,6 +7,7 @@ import { MdFolderOpen, MdVisibility } from 'react-icons/md'
 
 import { staticAsset } from '@shared/lib/staticAssets'
 import ButtonV2 from '@shared/ui/buttonV2'
+import CustomModalPS from '@shared/ui/PSUI/CustomModalPS'
 import TooltipButton from '@shared/ui/tooltip_button'
 
 import * as styles from './home.module.scss'
@@ -32,6 +35,8 @@ export default function HomeSecondaryComponentsSection({
     onOpenObsWidgetPreview,
 }: Props) {
     const { t } = useTranslation()
+    const [helpItem, setHelpItem] = useState<HomeSecondaryComponent | null>(null)
+    const closeHelp = () => setHelpItem(null)
 
     return (
         <section className={styles.panelHollow}>
@@ -44,7 +49,18 @@ export default function HomeSecondaryComponentsSection({
                                 <img className={styles.componentLogo} src={staticAsset(`assets/${item.iconAsset}`)} alt="" aria-hidden="true" />
 
                                 <div className={styles.componentMeta}>
-                                    <div className={styles.componentTitle}>{item.title}</div>
+                                    <div className={styles.secondaryTitle}>
+                                        <span className={styles.componentTitle}>{item.title}</span>
+                                        <button
+                                            type="button"
+                                            className={styles.componentHelpButton}
+                                            aria-label={t('pages.home.componentHelpLabel', { name: item.title })}
+                                            aria-haspopup="dialog"
+                                            onClick={() => setHelpItem(item)}
+                                        >
+                                            <HiQuestionMarkCircle size={20} aria-hidden="true" />
+                                        </button>
+                                    </div>
                                     {item.version && (
                                         <div className={cn(styles.componentVersion, styles.animatedComponentVersion)}>{item.version}</div>
                                     )}
@@ -108,6 +124,21 @@ export default function HomeSecondaryComponentsSection({
                     )
                 })}
             </div>
+            <CustomModalPS
+                isOpen={helpItem !== null}
+                onClose={closeHelp}
+                className={styles.componentHelpModal}
+                title={
+                    helpItem && (
+                        <span className={styles.componentHelpTitle}>
+                            <img src={staticAsset(`assets/${helpItem.iconAsset}`)} width={32} height={32} alt="" />
+                            {helpItem.title}
+                        </span>
+                    )
+                }
+                text={helpItem && t(`pages.home.componentHelp.${helpItem.id}`)}
+                buttons={[{ text: t('common.ok'), onClick: closeHelp }]}
+            />
         </section>
     )
 }

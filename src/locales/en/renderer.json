@@ -1173,6 +1173,12 @@
             "title": "Home",
             "mainComponents": "Primary components",
             "auxiliaryComponents": "Secondary components",
+            "componentHelpLabel": "About {{name}}",
+            "componentHelp": {
+                "ffmpeg": "Adds cover art, the track title and the artist’s name to downloaded files. When you import music from a link, it converts the audio to MP3.",
+                "ytdlp": "Lets you import a single track or an entire playlist into Yandex Music by downloading audio from a YouTube link or another supported site.",
+                "obs-widget": "Shows what’s playing in Yandex Music on your OBS stream. Viewers can see the track title and artist even when the player is hidden."
+            },
             "news": "News",
             "newsOpenAll": "Open all",
             "newsEmpty": "No news yet",
