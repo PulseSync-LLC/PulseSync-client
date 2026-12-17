@@ -116,7 +116,7 @@ jobs:
         if: inputs.build_os != '' && inputs.component == ''
         uses: actions/download-artifact@v8
         with:
-          pattern: release-*
+          pattern: ${{ inputs.build_os == 'windows+linux' && 'release-@(ubuntu-latest|windows-2025)' || 'release-*' }}
           path: prepared/s3
           merge-multiple: true
 

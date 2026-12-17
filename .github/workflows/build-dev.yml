@@ -140,15 +140,23 @@ jobs:
     if: ${{ needs.changes.outputs.desktop == 'true' }}
     runs-on: ${{ matrix.os }}
     environment: BUILD_PRODUCTION
+    env:
+      BUILD_RUNNER: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-2025, macos-26]
+        os: [ubuntu-latest, windows-2025]
 
-    steps:
+    steps: &desktop_build_steps
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
+
+      - name: Check macOS runner queue time
+        if: runner.os == 'macOS'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/scripts/dev-macos-queue.mjs check
 
       - name: Set up Node.js for Corepack
         uses: actions/setup-node@v7
@@ -225,9 +233,40 @@ jobs:
       - name: Stage release output
         uses: actions/upload-artifact@v7
         with:
-          name: release-${{ matrix.os }}
+          name: release-${{ env.BUILD_RUNNER }}
           path: release/**/*
           if-no-files-found: error
+
+  build_macos:
+    name: Build optional dev macOS
+    needs: [changes, version, tests]
+    if: ${{ needs.changes.outputs.desktop == 'true' }}
+    runs-on: macos-26
+    environment: BUILD_PRODUCTION
+    env:
+      BUILD_RUNNER: macos-26
+    continue-on-error: true
+    steps: *desktop_build_steps
+
+  dev_platforms:
+    name: Select dev release platforms
+    needs: [changes, version, tests]
+    if: ${{ needs.changes.outputs.desktop == 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      build_os: ${{ steps.select.outputs.build_os }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+      - name: Wait for optional macOS build
+        id: select
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/scripts/dev-macos-queue.mjs select
 
   publish_desktop_core:
     name: Publish Desktop Core Component
@@ -268,14 +307,14 @@ jobs:
 
   github_prerelease:
     name: Publish Desktop prerelease
-    needs: [changes, version, build]
+    needs: [changes, version, build, dev_platforms]
     if: ${{ needs.changes.outputs.desktop == 'true' }}
     uses: ./.github/workflows/publish-release.yml
     with:
       source: ${{ github.sha }}
       channel: dev
       renderer_channel: ${{ needs.changes.outputs.renderer == 'true' && 'dev' || '' }}
-      build_os: all
+      build_os: ${{ needs.dev_platforms.outputs.build_os }}
       build_version: ${{ needs.version.outputs.build_version }}
       tag: ${{ needs.version.outputs.build_version }}
       automatic: true
