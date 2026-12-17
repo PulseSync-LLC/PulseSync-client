@@ -1,3 +1,17 @@
+.modal {
+    max-width: 560px;
+}
+
+.heading {
+    display: flex;
+
+    flex-wrap: wrap;
+
+    gap: 8px;
+
+    align-items: center;
+}
+
 .content {
     display: grid;
 
@@ -11,6 +25,22 @@
     overflow-wrap: anywhere;
 }
 
+.content .markdown {
+    padding: 0;
+
+    font-family: inherit;
+
+    color: var(--text-primary);
+
+    > :first-child {
+        margin-block-start: 0;
+    }
+
+    > :last-child {
+        margin-block-end: 0;
+    }
+}
+
 .image {
     display: block;
 
@@ -18,16 +48,6 @@
     max-height: 320px;
 
     object-fit: contain;
-}
 
-.actions {
-    display: flex;
-
-    flex-wrap: wrap;
-
-    gap: 8px;
-
-    justify-content: flex-end;
-
-    margin-top: 16px;
+    border-radius: 12px;
 }

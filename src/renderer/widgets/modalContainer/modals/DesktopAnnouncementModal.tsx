@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 
-import { Button } from '@pulsesync/uikit/actions'
+import { Badge } from '@pulsesync/uikit/data-display'
 import { useTranslation } from 'react-i18next'
 
 import { useModalContext } from '@app/providers/modal'
@@ -14,6 +14,7 @@ import MarkdownContent from '@shared/ui/PSUI/MarkdownContent'
 import * as styles from './DesktopAnnouncementModal.module.scss'
 
 import type { AnnouncementAction, AnnouncementDelivery } from '@entities/desktop-announcement/model/types'
+import type { ModalButton } from '@shared/ui/PSUI/CustomModalPS'
 import type { Components } from 'react-markdown'
 
 const dialogSelector = '[role="dialog"], [role="alertdialog"], [aria-modal="true"]'
@@ -165,43 +166,52 @@ export default function DesktopAnnouncementModal({ userId, version, onNavigate }
         if (action?.kind === 'route' && announcementRoutes.some(path => path === action.target)) onNavigate(action.target)
     }
 
+    const actions = delivery?.content.actions ?? []
+    const primaryAction = actions.find(action => action.kind !== 'close') ?? actions[0]
+    const buttons: ModalButton[] = actions.map(action => ({
+        text: action.label,
+        onClick: () => dismiss(action),
+        variant: action === primaryAction ? 'primary' : 'secondary',
+    }))
+    if (delivery && !actions.some(action => action.kind === 'close')) {
+        buttons.unshift({
+            text: t('desktopAnnouncement.close'),
+            onClick: () => dismiss(),
+            variant: actions.length ? 'secondary' : 'primary',
+        })
+    }
+
     return (
         <CustomModalPS
+            className={styles.modal}
             isOpen={isOpen}
             onClose={() => dismiss()}
-            title={delivery?.preview ? t('desktopAnnouncement.previewTitle', { title: delivery.content.title }) : delivery?.content.title}
+            title={
+                delivery && (
+                    <div className={styles.heading}>
+                        <span>{delivery.content.title}</span>
+                        {delivery.preview && (
+                            <Badge variant="neutral" size="sm" uppercase={false}>
+                                {t('desktopAnnouncement.preview')}
+                            </Badge>
+                        )}
+                    </div>
+                )
+            }
+            buttons={buttons}
         >
             {delivery && (
-                <>
-                    <div className={styles.content}>
-                        {delivery.content.blocks.map((block, index) =>
-                            block.kind === 'text' ? (
-                                <MarkdownContent key={index} allowHtml={false} components={markdownComponents}>
-                                    {block.text}
-                                </MarkdownContent>
-                            ) : isHttps(block.url) ? (
-                                <img key={index} className={styles.image} src={block.url} alt={block.alt} referrerPolicy="no-referrer" />
-                            ) : null,
-                        )}
-                    </div>
-                    <div className={styles.actions}>
-                        {!delivery.content.actions.some(action => action.kind === 'close') && (
-                            <Button variant="secondary" type="button" onClick={() => dismiss()}>
-                                {t('desktopAnnouncement.close')}
-                            </Button>
-                        )}
-                        {delivery.content.actions.map((action, index) => (
-                            <Button
-                                key={action.id}
-                                variant={index === 0 && action.kind !== 'close' ? 'primary' : 'secondary'}
-                                type="button"
-                                onClick={() => dismiss(action)}
-                            >
-                                {action.label}
-                            </Button>
-                        ))}
-                    </div>
-                </>
+                <div className={styles.content}>
+                    {delivery.content.blocks.map((block, index) =>
+                        block.kind === 'text' ? (
+                            <MarkdownContent key={index} className={styles.markdown} allowHtml={false} components={markdownComponents}>
+                                {block.text}
+                            </MarkdownContent>
+                        ) : isHttps(block.url) ? (
+                            <img key={index} className={styles.image} src={block.url} alt={block.alt} referrerPolicy="no-referrer" />
+                        ) : null,
+                    )}
+                </div>
             )}
         </CustomModalPS>
     )
