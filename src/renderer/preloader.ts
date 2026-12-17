@@ -62,7 +62,8 @@ function renderState(state: BootstrapUiStateV1): void {
             progress.max = state.progress.total
             progress.value = state.progress.read
             const { read, total } = state.progress
-            progressMotion?.update(read / total, read === total ? 'complete' : 'running', `${state.phase}:${total}`)
+            // The bootstrapper aggregates the host and modules into one byte total.
+            progressMotion?.update(read / total, read === total ? 'complete' : 'running', total)
             progressText.hidden = false
             progressDetails.textContent = formatDownloadBytes(read, total)
         } else {
@@ -101,7 +102,13 @@ function formatDownloadBytes(read: number, total: number): string {
 
 const api = window.pulsesyncBootstrap
 if (api) {
-    const unsubscribe = api.onState(renderState)
+    const unsubscribe = api.onState(state => {
+        if (state.phase === 'preparing' && progressMotion) {
+            progressMotion.afterCompletion(() => renderState(state))
+        } else {
+            renderState(state)
+        }
+    })
     window.addEventListener(
         'pagehide',
         () => {
