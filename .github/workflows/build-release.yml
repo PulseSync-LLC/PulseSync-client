@@ -15,7 +15,9 @@ concurrency:
 
 jobs:
   tag:
-    runs-on: ubuntu-latest
+    runs-on:
+      group: pulsesync
+      labels: Linux
     environment: BUILD_PRODUCTION
     outputs:
       bootstrapper_proofs: ${{ steps.verify.outputs.bootstrapper_proofs }}
@@ -47,14 +49,15 @@ jobs:
           RELEASE_TAG: ${{ github.ref_name }}
         run: yarn tsx scripts/release-tag.ts "$RELEASE_TAG"
 
+      - uses: $/.github/actions/setup-release-runner
+        with:
+          env-file: ${{ secrets.ENV_FILE }}
+
       - name: Compare host and bootstrapper with released channel inputs
         id: verify
         env:
-          ENV_FILE: ${{ secrets.ENV_FILE }}
           CHANNEL: ${{ steps.tag.outputs.channel }}
-        run: |
-          printf '%s' "$ENV_FILE" > .env
-          yarn tsx scripts/release-routing.mjs verify
+        run: yarn tsx scripts/release-routing.mjs verify
 
   tests:
     name: Test Desktop

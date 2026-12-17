@@ -65,7 +65,7 @@ permissions:
 
 jobs:
   resolve:
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.upload_to_s3 && fromJSON('{"group":"pulsesync","labels":"Linux"}') || 'ubuntu-latest' }}
     environment: BUILD_PRODUCTION
     outputs:
       sha: ${{ steps.source.outputs.sha }}
@@ -96,17 +96,13 @@ jobs:
           cache: yarn
           cache-dependency-path: '**/yarn.lock'
 
-      - name: Create .env
-        shell: bash
-        env:
-          ENV_FILE: ${{ secrets.ENV_FILE }}
-        run: |
-          if [ -n "$ENV_FILE" ]; then
-            printf '%s' "$ENV_FILE" > .env
-          fi
-
       - name: Install deps
         run: yarn install --immutable --mode=skip-build
+
+      - uses: $/.github/actions/setup-release-runner
+        if: inputs.upload_to_s3
+        with:
+          env-file: ${{ secrets.ENV_FILE }}
 
       - name: Verify published host and bootstrapper inputs
         id: verify

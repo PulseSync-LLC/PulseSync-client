@@ -49,11 +49,10 @@ env:
   TAG: ${{ inputs.tag }}
 
 jobs:
-  prepare:
+  renderer:
+    if: inputs.renderer_channel != ''
     runs-on: ubuntu-latest
     environment: BUILD_PRODUCTION
-    outputs:
-      digest: ${{ steps.seal.outputs.digest }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -90,18 +89,16 @@ jobs:
         run: yarn install --immutable
 
       - name: Check renderer
-        if: inputs.renderer_channel != ''
         run: |
           node scripts/verify-desktop-api-version.mjs
           yarn typecheck
           yarn lint
 
       - name: Check Sentry CLI
-        if: inputs.renderer_channel != '' && inputs.upload_to_glitchtip
+        if: inputs.upload_to_glitchtip
         run: yarn exec sentry-cli --version
 
       - name: Build remote renderer without switching either source
-        if: inputs.renderer_channel != ''
         run: node --import tsx/esm scripts/renderer/remote-renderer.ts stage --channel "$RENDERER_CHANNEL" --out-dir prepared/renderer
         env:
           PULSESYNC_REMOTE_RENDERER_BUILD_NUMBER: ${{ env.BUILD_NUMBER }}
@@ -111,6 +108,61 @@ jobs:
           SENTRY_AUTH_TOKEN: ${{ secrets.GLITCHTIP_AUTH_TOKEN }}
           SENTRY_ORG: ${{ vars.GLITCHTIP_ORG }}
           SENTRY_PROJECT: ${{ vars.GLITCHTIP_PROJECT }}
+
+      - name: Save staged renderer
+        uses: actions/upload-artifact@v7
+        with:
+          name: staged-renderer-${{ github.run_id }}
+          path: prepared/renderer/
+          if-no-files-found: error
+          compression-level: 0
+          include-hidden-files: true
+
+  prepare:
+    needs: renderer
+    if: ${{ !cancelled() && (needs.renderer.result == 'success' || (inputs.renderer_channel == '' && needs.renderer.result == 'skipped')) }}
+    runs-on: &storage_runner
+      group: pulsesync
+      labels: Linux
+    environment: BUILD_PRODUCTION
+    outputs:
+      digest: ${{ steps.seal.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.source }}
+          fetch-depth: 0
+
+      - name: Set up Node.js for Corepack
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          check-latest: true
+
+      - name: Prepare Yarn with retries
+        shell: bash
+        run: bash .github/scripts/prepare-corepack.sh
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: yarn
+          cache-dependency-path: '**/yarn.lock'
+
+      - name: Install deps
+        run: yarn install --immutable
+
+      - uses: $/.github/actions/setup-release-runner
+        with:
+          env-file: ${{ secrets.ENV_FILE }}
+          github-cli: ${{ inputs.release_mode == 'reuse-latest' }}
+
+      - name: Download staged renderer
+        if: inputs.renderer_channel != ''
+        uses: actions/download-artifact@v8
+        with:
+          name: staged-renderer-${{ github.run_id }}
+          path: prepared/renderer
 
       - name: Download full Desktop builds
         if: inputs.build_os != '' && inputs.component == ''
@@ -183,18 +235,18 @@ jobs:
           compression-level: 0
           include-hidden-files: true
 
+      - name: Remove staged files from the server workspace
+        if: always()
+        shell: bash
+        run: |
+          cd "${GITHUB_WORKSPACE:?}"
+          rm -rf -- prepared component-release-assets component-s3-assets component-s3-publish current-release-manifests
+
   activate:
     needs: prepare
+    if: ${{ !cancelled() && needs.prepare.result == 'success' }}
     environment: BUILD_PRODUCTION
-    runs-on: >-
-      ${{
-        github.event_name == 'push' &&
-        (
-          (inputs.automatic && inputs.channel == 'dev' && github.ref == 'refs/heads/dev') ||
-          (inputs.release_mode == 'tag' && inputs.build_os != '' && startsWith(github.ref, 'refs/tags/'))
-        ) &&
-        fromJSON('{"group":"pulsesync","labels":"Linux"}') || 'ubuntu-latest'
-      }}
+    runs-on: *storage_runner
     # Both channels share one Pages repository. Never cancel a writer halfway through.
     concurrency:
       group: client-release-activation
@@ -221,28 +273,13 @@ jobs:
           cache: yarn
           cache-dependency-path: '**/yarn.lock'
 
-      - name: Prepare GitHub CLI on PS-main
-        if: runner.environment == 'self-hosted'
-        shell: bash
-        run: |
-          if command -v gh >/dev/null; then
-            gh --version
-            exit 0
-          fi
-
-          cli_dir="$(mktemp -d "$RUNNER_TEMP/pulsesync-gh.XXXXXX")"
-          printf 'PS_CLIENT_GH_DIR=%s\n' "$cli_dir" >> "$GITHUB_ENV"
-          archive=gh_2.108.0_linux_amd64
-          curl --fail --silent --show-error --location --retry 3 \
-            --output "$cli_dir/gh.tar.gz" "https://github.com/cli/cli/releases/download/v2.108.0/$archive.tar.gz"
-          printf '%s  %s\n' '09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e' "$cli_dir/gh.tar.gz" | sha256sum --check --status
-          tar -xOzf "$cli_dir/gh.tar.gz" "$archive/bin/gh" > "$cli_dir/gh"
-          chmod 700 "$cli_dir/gh"
-          "$cli_dir/gh" --version
-          printf '%s\n' "$cli_dir" >> "$GITHUB_PATH"
-
       - name: Install deps
         run: yarn install --immutable
+
+      - uses: $/.github/actions/setup-release-runner
+        with:
+          env-file: ${{ secrets.ENV_FILE }}
+          github-cli: ${{ inputs.automatic || inputs.tag != '' }}
 
       - name: Restore the sealed operation
         uses: actions/download-artifact@v8
@@ -260,28 +297,17 @@ jobs:
           path: out/github-pages-repository
 
       - name: Recheck all baselines, stage immutable files and activate compatible releases
-        shell: bash
         env:
-          ENV_FILE: ${{ secrets.ENV_FILE }}
           GH_TOKEN: ${{ github.token }}
           OPERATION_DIGEST: ${{ needs.prepare.outputs.digest }}
           AUTOMATIC: ${{ inputs.automatic }}
-        run: |
-          env_file="$(mktemp "$RUNNER_TEMP/pulsesync-release-env.XXXXXX")"
-          trap 'rm -f -- "$env_file"' EXIT
-          printf '%s' "$ENV_FILE" > "$env_file"
-          unset ENV_FILE
-          DOTENV_CONFIG_PATH="$env_file" yarn tsx scripts/release-operation.ts activate
+        run: yarn tsx scripts/release-operation.ts activate
 
       - name: Report retry instructions
         if: failure()
         run: echo "Re-run failed jobs to resume this exact operation. Conflicting source, asset, release or manifest changes require investigation." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Remove release files from the server workspace
-        if: ${{ always() && runner.environment == 'self-hosted' }}
+        if: always()
         shell: bash
-        run: |
-          rm -rf -- "${GITHUB_WORKSPACE:?}/prepared"
-          if [ -n "${PS_CLIENT_GH_DIR:-}" ]; then
-            rm -rf -- "$PS_CLIENT_GH_DIR"
-          fi
+        run: rm -rf -- "${GITHUB_WORKSPACE:?}/prepared"

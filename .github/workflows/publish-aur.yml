@@ -21,26 +21,31 @@ permissions:
   contents: read
 
 jobs:
-  publish:
-    runs-on: blacksmith-4vcpu-ubuntu-2204
-    environment: BUILD_PRODUCTION
-
+  checksum:
+    runs-on:
+      group: pulsesync
+      labels: Linux
+    outputs:
+      checkout_ref: ${{ steps.tag.outputs.checkout_ref }}
+      should_publish: ${{ steps.tag.outputs.should_publish }}
+      asset_version: ${{ steps.tag.outputs.asset_version }}
+      branch: ${{ steps.tag.outputs.branch }}
+      asset_name: ${{ steps.asset.outputs.asset_name }}
+      sha256: ${{ steps.asset.outputs.sha256 }}
     steps:
       - name: Normalize tag name
         id: tag
         shell: bash
+        env:
+          RAW_TAG: ${{ inputs.tag_name }}
         run: |
-          set -euo pipefail
+          tag_name="${RAW_TAG#refs/tags/}"
 
-          raw_tag='${{ inputs.tag_name }}'
-          tag_name="${raw_tag#refs/tags/}"
-
-          if [ -z "$tag_name" ]; then
-            echo "tag_name input is required"
+          if [[ ! "$tag_name" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)*$ ]]; then
+            echo "tag_name must be a release version"
             exit 1
           fi
 
-          echo "tag_name=$tag_name" >> "$GITHUB_OUTPUT"
           echo "checkout_ref=refs/tags/$tag_name" >> "$GITHUB_OUTPUT"
 
           asset_version="${tag_name#v}"
@@ -55,15 +60,35 @@ jobs:
             exit 0
           fi
 
+          echo "asset_version=$asset_version" >> "$GITHUB_OUTPUT"
+          echo "branch=$channel" >> "$GITHUB_OUTPUT"
           echo "should_publish=true" >> "$GITHUB_OUTPUT"
 
+      - name: Hash the Linux installer from S3
+        id: asset
+        if: steps.tag.outputs.should_publish == 'true'
+        shell: bash
+        env:
+          ASSET_VERSION: ${{ steps.tag.outputs.asset_version }}
+          BRANCH: ${{ steps.tag.outputs.branch }}
+        run: |
+          asset_name="pulsesync-app-${ASSET_VERSION}-linux-x64.tar.gz"
+          asset_url="https://s3.pulsesync.dev/builds/app/${BRANCH}/${asset_name}"
+          sha256="$(curl -fsSL "$asset_url" | sha256sum | awk '{print $1}')"
+          echo "asset_name=$asset_name" >> "$GITHUB_OUTPUT"
+          echo "sha256=$sha256" >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: checksum
+    if: needs.checksum.outputs.should_publish == 'true'
+    runs-on: blacksmith-4vcpu-ubuntu-2204
+    environment: BUILD_PRODUCTION
+    steps:
       - uses: actions/checkout@v7
-        if: ${{ steps.tag.outputs.should_publish == 'true' }}
         with:
-          ref: ${{ steps.tag.outputs.checkout_ref }}
+          ref: ${{ needs.checksum.outputs.checkout_ref }}
 
       - name: Prepare AUR SSH key
-        if: ${{ steps.tag.outputs.should_publish == 'true' }}
         shell: bash
         env:
           AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
@@ -79,30 +104,14 @@ jobs:
           ssh-keyscan aur.archlinux.org >> "$HOME/.ssh/known_hosts"
 
       - name: Update AUR packaging files
-        if: ${{ steps.tag.outputs.should_publish == 'true' }}
         shell: bash
         env:
-          TAG_NAME: ${{ steps.tag.outputs.tag_name }}
+          ASSET_VERSION: ${{ needs.checksum.outputs.asset_version }}
+          BRANCH: ${{ needs.checksum.outputs.branch }}
+          ASSET_NAME: ${{ needs.checksum.outputs.asset_name }}
+          SHA256: ${{ needs.checksum.outputs.sha256 }}
         run: |
-          set -euo pipefail
-
-          asset_version="${TAG_NAME#v}"
-          pkgver="${asset_version%%-*}"
-          prerelease="${asset_version#"$pkgver"}"
-          prerelease="${prerelease#-}"
-          branch="${prerelease%%.*}"
-
-          if [ -z "$branch" ] || [ "$branch" = "$asset_version" ]; then branch=beta; fi
-
-          asset_name="pulsesync-app-${asset_version}-linux-x64.tar.gz"
-          asset_url="https://s3.pulsesync.dev/builds/app/${branch}/${asset_name}"
-          sha256="$(curl -fsSL "$asset_url" | sha256sum | awk '{print $1}')"
-
-          export PKGVER="$pkgver"
-          export BRANCH="$branch"
-          export ASSET_NAME="$asset_name"
-          export ASSET_VERSION="$asset_version"
-          export SHA256="$sha256"
+          export PKGVER="${ASSET_VERSION%%-*}"
 
           python3 - <<'PY'
           import os
@@ -142,14 +151,12 @@ jobs:
           PY
 
       - name: Clone AUR repository
-        if: ${{ steps.tag.outputs.should_publish == 'true' }}
         shell: bash
         run: |
           export GIT_SSH_COMMAND="ssh -o BatchMode=yes -o IdentitiesOnly=yes -i \"$HOME/.ssh/aur_archlinux\""
           git clone ssh://aur@aur.archlinux.org/pulsesync-bin.git aur-repo
 
       - name: Generate .SRCINFO
-        if: ${{ steps.tag.outputs.should_publish == 'true' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -172,7 +179,6 @@ jobs:
             " > aur-repo/.SRCINFO
 
       - name: Commit and push AUR update
-        if: ${{ steps.tag.outputs.should_publish == 'true' }}
         shell: bash
         run: |
           set -euo pipefail

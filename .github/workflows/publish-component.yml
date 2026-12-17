@@ -89,7 +89,9 @@ concurrency:
 jobs:
   prepare:
     name: Prepare component release
-    runs-on: ubuntu-latest
+    runs-on:
+      group: pulsesync
+      labels: Linux
     environment: BUILD_PRODUCTION
     outputs:
       sha: ${{ steps.source.outputs.sha }}
@@ -97,6 +99,7 @@ jobs:
       prerelease: ${{ steps.release.outputs.prerelease }}
       tag: ${{ steps.release.outputs.tag }}
       build_version: ${{ steps.release.outputs.build_version }}
+      targets: ${{ steps.release.outputs.targets }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -121,6 +124,62 @@ jobs:
           node-version: 24
           cache: yarn
 
+      - name: Install dependencies
+        run: yarn install --immutable
+
+      - uses: $/.github/actions/setup-release-runner
+        with:
+          env-file: ${{ secrets.ENV_FILE }}
+          github-cli: 'true'
+
+      - name: Verify published bootstrapper version and inputs
+        if: inputs.component == 'bootstrapper'
+        env:
+          CHANNEL: ${{ inputs.channel }}
+          BUILD_OS: ${{ inputs.build_os }}
+          COMPONENT: ${{ inputs.component }}
+        run: yarn tsx scripts/release-routing.mjs verify
+
+      - id: release
+        name: Resolve release matrix and tag
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_VERSION: ${{ inputs.build_version }}
+          CHANNEL: ${{ inputs.channel }}
+          BUILD_OS: ${{ inputs.build_os }}
+          RELEASE_MODE: ${{ inputs.release_mode }}
+          COMPONENT: ${{ inputs.component }}
+        run: yarn tsx scripts/component-release.ts resolve
+
+  build_linux:
+    name: Validate or build ${{ inputs.component }} on Linux
+    needs: prepare
+    if: inputs.component == 'bootstrapper' || inputs.component == 'desktopCore'
+    runs-on: ubuntu-latest
+    environment: BUILD_PRODUCTION
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          fetch-depth: 0
+
+      - name: Set up Node.js for Corepack
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          check-latest: true
+
+      - name: Prepare Yarn with retries
+        shell: bash
+        run: bash .github/scripts/prepare-corepack.sh
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: yarn
+          cache-dependency-path: '**/yarn.lock'
+
       - name: Create environment
         shell: bash
         env:
@@ -132,14 +191,6 @@ jobs:
 
       - name: Install dependencies
         run: yarn install --immutable
-
-      - name: Verify published bootstrapper version and inputs
-        if: inputs.component == 'bootstrapper'
-        env:
-          CHANNEL: ${{ inputs.channel }}
-          BUILD_OS: ${{ inputs.build_os }}
-          COMPONENT: ${{ inputs.component }}
-        run: yarn tsx scripts/release-routing.mjs verify
 
       - name: Set up Rust for bootstrapper validation
         if: ${{ inputs.component == 'bootstrapper' }}
@@ -154,18 +205,6 @@ jobs:
           cargo fmt --manifest-path packages/bootstrapper/Cargo.toml --check
           cargo check --manifest-path packages/bootstrapper/Cargo.toml
           cargo test --manifest-path packages/bootstrapper/Cargo.toml
-
-      - id: release
-        name: Resolve release matrix and tag
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BUILD_VERSION: ${{ inputs.build_version }}
-          CHANNEL: ${{ inputs.channel }}
-          BUILD_OS: ${{ inputs.build_os }}
-          RELEASE_MODE: ${{ inputs.release_mode }}
-          COMPONENT: ${{ inputs.component }}
-        run: yarn tsx scripts/component-release.ts resolve
 
       - name: Validate Desktop Core
         if: ${{ inputs.component == 'desktopCore' }}
@@ -187,10 +226,10 @@ jobs:
         if: ${{ inputs.component == 'desktopCore' }}
         shell: bash
         env:
-          TARGETS: ${{ steps.release.outputs.targets }}
-          BUILD_VERSION: ${{ steps.release.outputs.build_version }}
+          TARGETS: ${{ needs.prepare.outputs.targets }}
+          BUILD_VERSION: ${{ needs.prepare.outputs.build_version }}
           CHANNEL: ${{ inputs.channel }}
-          TAG: ${{ steps.release.outputs.tag }}
+          TAG: ${{ needs.prepare.outputs.tag }}
           DESKTOP_METADATA_VERSION: ${{ github.run_id }}
           GITHUB_TOKEN: ${{ github.token }}
           GLITCHTIP_SOURCEMAPS: "0"
@@ -222,8 +261,12 @@ jobs:
 
   build:
     name: Build ${{ inputs.component }} (${{ matrix.os }})
-    needs: prepare
-    if: ${{ inputs.component != 'desktopCore' }}
+    needs: [prepare, build_linux]
+    if: >-
+      ${{
+        !cancelled() && needs.prepare.result == 'success' && inputs.component != 'desktopCore' &&
+        (inputs.component != 'bootstrapper' || needs.build_linux.result == 'success')
+      }}
     runs-on: ${{ matrix.os }}
     environment: BUILD_PRODUCTION
     strategy:
@@ -312,11 +355,11 @@ jobs:
 
   release:
     name: Publish prepared component
-    needs: [prepare, build]
+    needs: [prepare, build_linux, build]
     if: >-
       ${{
         !cancelled() && needs.prepare.result == 'success' &&
-        (inputs.component == 'desktopCore' || needs.build.result == 'success')
+        (inputs.component == 'desktopCore' && needs.build_linux.result == 'success' || needs.build.result == 'success')
       }}
     uses: ./.github/workflows/publish-release.yml
     with:

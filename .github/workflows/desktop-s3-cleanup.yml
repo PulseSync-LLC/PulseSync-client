@@ -21,7 +21,9 @@ permissions:
 
 jobs:
   cleanup:
-    runs-on: ubuntu-latest
+    runs-on:
+      group: pulsesync
+      labels: Linux
     environment: BUILD_PRODUCTION
 
     steps:
@@ -46,17 +48,13 @@ jobs:
           cache: yarn
           cache-dependency-path: "**/yarn.lock"
 
-      - name: Create .env
-        shell: bash
-        env:
-          ENV_FILE: ${{ secrets.ENV_FILE }}
-        run: |
-          if [ -n "$ENV_FILE" ]; then
-            printf '%s' "$ENV_FILE" > .env
-          fi
-
       - name: Install deps
         run: yarn install --immutable
+
+      - uses: $/.github/actions/setup-release-runner
+        with:
+          env-file: ${{ secrets.ENV_FILE }}
+          github-cli: 'true'
 
       - name: Resolve active release IDs
         id: active_releases
