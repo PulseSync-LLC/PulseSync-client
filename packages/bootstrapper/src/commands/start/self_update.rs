@@ -54,9 +54,29 @@ pub(super) fn prepared_bootstrapper_path(transaction_file: &Path) -> Result<Opti
     Ok(None)
 }
 
+pub(super) enum SelfUpdateHelper<'a> {
+    Prepared(&'a Path),
+    #[cfg(windows)]
+    Rollback,
+}
+
+#[cfg(windows)]
+pub(super) fn must_unload_bootstrapper(transaction_file: &Path) -> Result<bool> {
+    let current = env::current_exe()?.canonicalize()?;
+    let transaction = read_transaction_file(transaction_file)?;
+    Ok(transaction_artifacts(&transaction)?.iter().any(|artifact| {
+        artifact.key == "bootstrapper"
+            && artifact.backup_path.is_file()
+            && artifact
+                .target_path
+                .canonicalize()
+                .is_ok_and(|path| path == current)
+    }))
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn launch_self_update_handoff(
-    prepared_bootstrapper: &Path,
+    helper: SelfUpdateHelper<'_>,
     transaction_file: &Path,
     install_root: &Path,
     host_bundle: Option<&Path>,
@@ -98,6 +118,22 @@ pub(super) fn launch_self_update_handoff(
     let transaction_dir = transaction_file
         .parent()
         .ok_or("self-update transaction file has no parent")?;
+    let reservation_id = Uuid::new_v4().to_string();
+    let prepared_bootstrapper = match helper {
+        SelfUpdateHelper::Prepared(path) => path.to_path_buf(),
+        #[cfg(windows)]
+        SelfUpdateHelper::Rollback => {
+            // Run our own recovery code, even when the interrupted update left
+            // an older or incomplete prepared executable in the transaction.
+            let path =
+                crate::core::self_update::rollback_helper_path(transaction_file, &reservation_id);
+            let mut source = fs::File::open(env::current_exe()?)?;
+            let mut target = fs::File::create_new(&path)?;
+            std::io::copy(&mut source, &mut target)?;
+            path
+        }
+    };
+    let prepared_bootstrapper = prepared_bootstrapper.as_path();
     assert_inside(
         transaction_dir,
         prepared_bootstrapper,
@@ -106,7 +142,6 @@ pub(super) fn launch_self_update_handoff(
     if !prepared_bootstrapper.is_file() {
         return Err("prepared bootstrapper is missing".into());
     }
-    let reservation_id = Uuid::new_v4().to_string();
     let parent = parent_override
         .cloned()
         .unwrap_or(current_process_identity()?);

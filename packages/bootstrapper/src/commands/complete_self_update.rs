@@ -1,6 +1,9 @@
 use crate::{
     cli::args::{Args, arg_value, required_arg, required_state_root},
-    commands::start::{HandoffContext, launch_handoff_successor, launch_with_active_lease},
+    commands::start::{
+        HandoffContext, launch_handoff_successor, launch_with_active_lease,
+        recover_failed_apply_and_launch,
+    },
     core::{
         active_app::{
             HandoffTransferState, current_process_identity, mark_handoff_launch_failed,
@@ -11,7 +14,8 @@ use crate::{
         layout::{assert_inside, canonical_install_root, resolve_layout, resolve_macos_layout},
         operation_lock::UpdateLock,
         self_update::{
-            read_self_update_reservation, remove_self_update_reservation, write_self_update_result,
+            read_self_update_reservation, remove_self_update_reservation, rollback_helper_path,
+            write_self_update_result,
         },
         session_lock::SessionLock,
     },
@@ -139,6 +143,12 @@ fn complete_self_update_inner(args: &Args) -> Result<Value> {
         &transaction_file,
         "self-update transaction file",
     )?;
+    let rollback = cfg!(windows)
+        && !is_macos_bundle
+        && paths_match(
+            &current_process.executable,
+            &rollback_helper_path(&transaction_file, &reservation.id),
+        );
     if is_macos_bundle {
         if !macos_bundle::transaction_helper_matches(
             &transaction_file,
@@ -152,10 +162,12 @@ fn complete_self_update_inner(args: &Args) -> Result<Value> {
         if !macos_bundle::app_handoff_bound(&transaction_file)? {
             return Err("macOS bundle exchange requires a transaction-bound app handoff".into());
         }
-    } else if !transaction_contains_current_bootstrapper(
-        &transaction_file,
-        &current_process.executable,
-    )? {
+    } else if !rollback
+        && !transaction_contains_current_bootstrapper(
+            &transaction_file,
+            &current_process.executable,
+        )?
+    {
         return Err(
             "self-update transaction does not contain the running prepared bootstrapper".into(),
         );
@@ -180,6 +192,18 @@ fn complete_self_update_inner(args: &Args) -> Result<Value> {
         &install_root,
         Duration::from_secs(10),
     )?);
+    let transaction_state = transaction_value["state"].as_str().unwrap_or_default();
+    if !is_macos_bundle {
+        let current: Value = serde_json::from_slice(&fs::read(&transaction_file)?)?;
+        let expected_state = if rollback {
+            matches!(transaction_state, "applying" | "failed")
+        } else {
+            transaction_state == "prepared"
+        };
+        if !expected_state || current != transaction_value {
+            return Err("self-update transaction changed during handoff".into());
+        }
+    }
     let mut handoff_context = match (
         reservation.app_handoff_id.as_deref(),
         reservation.active_lease_id.as_deref(),
@@ -211,20 +235,72 @@ fn complete_self_update_inner(args: &Args) -> Result<Value> {
         _ => return Err("self-update reservation has a partial app handoff binding".into()),
     };
     let consumed = write_self_update_result(&install_root, "consumed", &reservation)?;
-    remove_self_update_reservation(&install_root)?;
+    if is_macos_bundle {
+        remove_self_update_reservation(&install_root)?;
+    }
     drop(session_lock.take());
 
-    let applied = if is_macos_bundle {
+    let passthrough_args = args
+        .passthrough
+        .iter()
+        .map(OsString::from)
+        .collect::<Vec<_>>();
+    let applied = if !is_macos_bundle {
+        // Keep the reservation live while replacing the installed launcher.
+        // A second start must not wait on the update lock with that EXE mapped.
+        let result = if rollback {
+            Err("interrupted bootstrapper self-update".to_string())
+        } else {
+            match apply_transaction_file(&transaction_file) {
+                Ok(value) if value["state"] == "applied" => Ok(value),
+                Ok(value) => Err(value["error"]
+                    .as_str()
+                    .unwrap_or("self-update apply failed")
+                    .to_string()),
+                Err(error) => Err(error.to_string()),
+            }
+        };
+        match result {
+            Ok(applied) => {
+                let _lock = SessionLock::acquire(&install_root, Duration::from_secs(10))?;
+                remove_self_update_reservation(&install_root)?;
+                applied
+            }
+            Err(failure) => {
+                // Handoff launches take the session lock themselves.
+                if handoff_context.is_none() {
+                    session_lock = Some(SessionLock::acquire(
+                        &install_root,
+                        Duration::from_secs(10),
+                    )?);
+                }
+                let recovered = recover_failed_apply_and_launch(
+                    Some(&install_root),
+                    host_bundle.as_ref(),
+                    arg_value(args, "--app-executable-name"),
+                    &explicit_app_executable,
+                    &passthrough_args,
+                    &mut handoff_context,
+                    &layout.transaction_root,
+                    &transaction_file,
+                    transaction_state,
+                    &failure,
+                );
+                if session_lock.is_none() {
+                    session_lock = Some(SessionLock::acquire(
+                        &install_root,
+                        Duration::from_secs(10),
+                    )?);
+                }
+                remove_self_update_reservation(&install_root)?;
+                drop(session_lock);
+                return recovered;
+            }
+        }
+    } else {
         macos_bundle::exchange_transaction(&transaction_file)?
-    } else {
-        apply_transaction_file(&transaction_file)?
     };
-    let expected_applied_state = if is_macos_bundle {
-        "verified"
-    } else {
-        "applied"
-    };
-    if applied.get("state").and_then(Value::as_str) != Some(expected_applied_state) {
+    if is_macos_bundle && applied["state"] != "verified" {
         if let Some(context) = handoff_context.as_mut() {
             let _session_lock = SessionLock::acquire(&install_root, Duration::from_secs(10))?;
             context.transfer = mark_handoff_launch_failed(&install_root, &context.transfer)?;
@@ -257,11 +333,6 @@ fn complete_self_update_inner(args: &Args) -> Result<Value> {
     if !launch_executable.is_file() {
         return Err("self-update target app executable is missing".into());
     }
-    let passthrough_args = args
-        .passthrough
-        .iter()
-        .map(OsString::from)
-        .collect::<Vec<_>>();
     let launch_result = if let Some(context) = handoff_context.as_mut() {
         launch_handoff_successor(
             &install_root,

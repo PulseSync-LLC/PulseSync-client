@@ -8,7 +8,7 @@ use crate::{
         install_state::{
             ActivationState, RuntimeActivationV3, RuntimeComponentV3, RuntimeLocation,
             RuntimeSnapshotV3, read_install_state, read_install_state_with_host,
-            synchronize_mutable_bootstrapper, write_install_state,
+            synchronize_mutable_bootstrapper, validate_lifecycle, write_install_state,
         },
         layout::assert_inside,
         path_segment::sanitize_path_segment,
@@ -244,15 +244,43 @@ fn find_extracted_directory(temp_dir: &Path, target_path: &Path) -> Result<PathB
     Ok(temp_dir.to_path_buf())
 }
 
+fn replace_bootstrapper(
+    artifact: &TransactionArtifact,
+    target_existed: bool,
+) -> Result<&'static str> {
+    // Both temporary files live in the transaction workspace. Publish only
+    // complete copies, so even an interrupted self-update leaves a launcher.
+    let staging = artifact
+        .prepared_path
+        .with_file_name(format!("swap-{}", uuid::Uuid::new_v4()));
+    if target_existed {
+        ensure_backup_path_available(artifact)?;
+        if let Some(parent) = artifact.backup_path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::copy(&artifact.target_path, &staging)?;
+        fs::rename(&staging, &artifact.backup_path)?;
+    }
+    fs::copy(&artifact.prepared_path, &staging)?;
+    ensure_executable(&staging)?;
+    if !sha256_file(&staging)?.eq_ignore_ascii_case(&artifact.sha256) {
+        return Err("staged bootstrapper sha256 mismatch".into());
+    }
+    fs::rename(&staging, &artifact.target_path)?;
+    Ok(if target_existed { "created" } else { "missing" })
+}
+
 fn apply_file_artifact(artifact: &TransactionArtifact, target_existed: bool) -> Result<Value> {
-    let backup_status = backup_target(artifact)?;
     if let Some(parent) = artifact.target_path.parent() {
         fs::create_dir_all(parent)?;
     }
-    fs::copy(&artifact.prepared_path, &artifact.target_path)?;
-    if artifact.key == "bootstrapper" {
-        ensure_executable(&artifact.target_path)?;
-    }
+    let backup_status = if artifact.key == "bootstrapper" {
+        replace_bootstrapper(artifact, target_existed)?
+    } else {
+        let status = backup_target(artifact)?;
+        fs::copy(&artifact.prepared_path, &artifact.target_path)?;
+        status
+    };
     artifact_journal_entry(
         artifact,
         target_existed,
@@ -446,6 +474,40 @@ pub fn apply_transaction_file(transaction_file: &Path) -> Result<Value> {
         read_install_state(&install_dir)?
     };
     transaction["installStateBefore"] = serde_json::to_value(&install_state)?;
+    let next_snapshot = next_runtime_snapshot(
+        &transaction,
+        &artifacts,
+        &install_dir,
+        install_state.latest.clone(),
+    )?;
+    // A channel rollback can leave the shared launcher on another version
+    // while the requested runtime is already installed and confirmed.
+    let same_runtime = matches!(artifacts.as_slice(), [artifact] if artifact.key == "bootstrapper")
+        && transaction["omittedComponents"]
+            .as_array()
+            .is_some_and(Vec::is_empty)
+        && next_snapshot.release_channel() == install_state.latest.release_channel()
+        && next_snapshot.metadata_version == install_state.latest.metadata_version;
+    install_state.latest = next_snapshot;
+    install_state.generation = install_state
+        .generation
+        .checked_add(1)
+        .ok_or("install-state generation overflow")?;
+    if same_runtime {
+        if install_state.activation.launch_owner.is_some() {
+            return Err("cannot replace bootstrapper during runtime activation".into());
+        }
+        install_state.activation.generation = install_state.generation;
+    } else {
+        install_state.running = install_state.known_good.clone();
+        install_state.activation = RuntimeActivationV3 {
+            state: ActivationState::Pending,
+            generation: install_state.generation,
+            launch_owner: None,
+        };
+    }
+    // Reject invalid metadata before moving any installed files to backup.
+    validate_lifecycle(&install_state)?;
     write_transaction(transaction_file, &transaction)?;
     let mut applied = Vec::new();
 
@@ -495,7 +557,32 @@ pub fn apply_transaction_file(transaction_file: &Path) -> Result<Value> {
     transaction["state"] = json!("applied");
     transaction["applied"] = json!(true);
     transaction["artifacts"] = Value::Array(applied);
-    let mut next_snapshot = install_state.latest.clone();
+    for snapshot in [
+        &mut install_state.running,
+        &mut install_state.last_successful,
+        &mut install_state.known_good,
+    ] {
+        preserve_snapshot_backups(snapshot, &artifacts, &install_dir)?;
+    }
+    if let Some(pinned) = install_state.pinned.as_mut() {
+        preserve_snapshot_backups(pinned, &artifacts, &install_dir)?;
+    }
+    if let Some(bootstrapper) = install_state.latest.components.get("bootstrapper").cloned() {
+        synchronize_mutable_bootstrapper(&mut install_state, &bootstrapper);
+    }
+    let install_state_file = write_install_state(&install_dir, &install_state)?;
+    transaction["installStateFile"] = json!(install_state_file);
+    transaction["runtimeGeneration"] = json!(install_state.generation);
+    write_transaction(transaction_file, &transaction)?;
+    Ok(transaction)
+}
+
+fn next_runtime_snapshot(
+    transaction: &Value,
+    artifacts: &[TransactionArtifact],
+    install_dir: &Path,
+    mut next_snapshot: RuntimeSnapshotV3,
+) -> Result<RuntimeSnapshotV3> {
     next_snapshot.channel = transaction
         .get("channel")
         .and_then(Value::as_str)
@@ -536,10 +623,10 @@ pub fn apply_transaction_file(transaction_file: &Path) -> Result<Value> {
                 .ok_or("omittedComponents must contain strings")?,
         );
     }
-    for artifact in &artifacts {
+    for artifact in artifacts {
         let relative_path = artifact
             .target_path
-            .strip_prefix(&install_dir)?
+            .strip_prefix(install_dir)?
             .to_path_buf();
         if artifact.key == "host" {
             next_snapshot.host.version = transaction
@@ -574,7 +661,7 @@ pub fn apply_transaction_file(transaction_file: &Path) -> Result<Value> {
                     revision: None,
                     disk_name: None,
                     path: relative_path,
-                    sha256: sha256_file(&artifact.target_path)?,
+                    sha256: artifact.sha256.to_ascii_lowercase(),
                     required: artifact.required,
                     artifact_sha256: transaction
                         .get("bootstrapperArtifactSha256")
@@ -637,34 +724,5 @@ pub fn apply_transaction_file(transaction_file: &Path) -> Result<Value> {
     if next_snapshot.bundle_version != next_snapshot.metadata_version.to_string() {
         return Err("bundleVersion must equal metadataVersion".into());
     }
-    let bootstrapper = next_snapshot.components.get("bootstrapper").cloned();
-    install_state.latest = next_snapshot;
-    for snapshot in [
-        &mut install_state.running,
-        &mut install_state.last_successful,
-        &mut install_state.known_good,
-    ] {
-        preserve_snapshot_backups(snapshot, &artifacts, &install_dir)?;
-    }
-    if let Some(pinned) = install_state.pinned.as_mut() {
-        preserve_snapshot_backups(pinned, &artifacts, &install_dir)?;
-    }
-    if let Some(bootstrapper) = bootstrapper.as_ref() {
-        synchronize_mutable_bootstrapper(&mut install_state, bootstrapper);
-    }
-    install_state.running = install_state.known_good.clone();
-    install_state.generation = install_state
-        .generation
-        .checked_add(1)
-        .ok_or("install-state generation overflow")?;
-    install_state.activation = RuntimeActivationV3 {
-        state: ActivationState::Pending,
-        generation: install_state.generation,
-        launch_owner: None,
-    };
-    let install_state_file = write_install_state(&install_dir, &install_state)?;
-    transaction["installStateFile"] = json!(install_state_file);
-    transaction["runtimeGeneration"] = json!(install_state.generation);
-    write_transaction(transaction_file, &transaction)?;
-    Ok(transaction)
+    Ok(next_snapshot)
 }

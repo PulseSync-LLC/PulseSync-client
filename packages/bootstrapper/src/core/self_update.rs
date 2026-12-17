@@ -14,6 +14,10 @@ use uuid::Uuid;
 const RESERVATION_FILE: &str = "updates/self-update-handoff.json";
 const RESULT_FILE: &str = "updates/self-update-handoff-result.json";
 
+pub fn rollback_helper_path(transaction_file: &Path, reservation_id: &str) -> PathBuf {
+    transaction_file.with_file_name(format!("rollback-{reservation_id}.exe"))
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SelfUpdateHandoffReservation {
