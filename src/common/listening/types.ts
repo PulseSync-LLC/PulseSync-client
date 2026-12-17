@@ -63,7 +63,11 @@ export type ListeningOperation =
     | { type: 'join'; invitation: string }
     | { type: 'offer'; userId: string }
     | { type: 'transfer' | 'kick'; userId: string }
+    | { type: 'friendRoomStatus'; userId: string }
+    | { type: 'inviteFriendToRoom' | 'requestFriendRoom'; userId: string; roomId: string }
     | { type: 'control'; action: ListeningAction }
+
+export type ListeningOperationResult = { ok: boolean; error?: string; invitation?: string; friendRoomId?: string | null }
 export interface ListeningRequestFailures {
     unsentRequests: number
     ackTimeouts: number
@@ -79,6 +83,7 @@ export interface ListeningView {
     modReady: boolean
     error: string | null
     moderationAvailable?: boolean
+    friendRoomsAvailable?: boolean
     diagnostics?: {
         rttMs: number | null
         clockUncertaintyMs: number | null

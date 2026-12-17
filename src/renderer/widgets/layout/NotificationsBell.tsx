@@ -6,7 +6,9 @@ import { MdDoneAll, MdNotificationsNone, MdNotificationsOff } from 'react-icons/
 import { useNavigate } from 'react-router'
 
 import config from '@common/appConfig'
+import { listeningUuid } from '@common/listening/validation'
 import { useFriends } from '@app/providers/FriendsProvider'
+import { useListening } from '@app/providers/ListeningProvider'
 import { useModalContext } from '@app/providers/modal'
 import { useNotifications } from '@app/providers/notifications'
 import { getNotificationPresentation } from '@app/providers/notifications/presentation'
@@ -22,6 +24,7 @@ import * as styles from '@widgets/layout/NotificationsBell.module.scss'
 
 import type { NotificationTone } from '@app/providers/notifications/presentation'
 import type { NotificationItem } from '@app/providers/notifications/types'
+import type { ListeningOperation } from '@common/listening/types'
 import type { MouseEvent } from 'react'
 
 const WEBSITE_ORIGIN = (() => {
@@ -65,15 +68,32 @@ function getInternalNotificationPath(link: string | null | undefined): string | 
     }
 }
 
+function getRoomNotificationOperation(item: NotificationItem): ListeningOperation | null {
+    const expiresAt = item.payload?.expiresAt
+    if (typeof expiresAt !== 'number' || !Number.isSafeInteger(expiresAt) || expiresAt <= Date.now()) return null
+    if (item.type === 'listening.friend.invite') {
+        const code = item.payload?.code
+        return typeof code === 'string' && /^[2-9A-HJ-NP-Z]{12}$/u.test(code) ? { type: 'join', invitation: code } : null
+    }
+
+    const { userId, roomId } = item.payload ?? {}
+    return item.type === 'listening.friend.request' && typeof userId === 'string' && listeningUuid(roomId)
+        ? { type: 'inviteFriendToRoom', userId, roomId }
+        : null
+}
+
 const NotificationsBell: React.FC = () => {
     const { t } = useTranslation()
     const navigate = useNavigate()
     const { available: friendsEnabled } = useFriends()
+    const listening = useListening()
     const notificationsContext = useNotifications()
     const { Modals, openModal } = useModalContext()
     const [isOpen, setOpen] = useState(false)
     const [notificationSound, setNotificationSound] = useState<boolean | null>(null)
     const [savingSound, setSavingSound] = useState(false)
+    const [roomActionPending, setRoomActionPending] = useState(false)
+    const [handledRoomNotifications, setHandledRoomNotifications] = useState<string[]>([])
     const rootRef = useRef<HTMLDivElement>(null)
     const notificationItems = notificationsContext.notifications
     const hasUnreadNotifications = notificationsContext.unreadCount > 0
@@ -216,6 +236,37 @@ const NotificationsBell: React.FC = () => {
 
     const handleNotificationClick = useCallback(
         async (notification: NotificationItem) => {
+            if (notification.type === 'listening.friend.invite' || notification.type === 'listening.friend.request') {
+                if (roomActionPending || handledRoomNotifications.includes(notification.id)) return
+                const operation = getRoomNotificationOperation(notification)
+                if (!operation) {
+                    toast.custom('error', t('common.errorTitle'), t('header.notifications.roomActionExpired'))
+                    return
+                }
+                setRoomActionPending(true)
+                try {
+                    const result = await desktopApi.listening.run(operation)
+                    if (!result.ok) throw new Error(result.error ?? 'UNAVAILABLE')
+                    setHandledRoomNotifications(current => [...current, notification.id])
+                    if (operation.type === 'join') {
+                        setOpen(false)
+                        void navigate('/joint')
+                    } else {
+                        toast.custom('success', t('pages.friends.rooms.inviteSent'))
+                    }
+                    if (!notification.read) void notificationsContext.markRead(notification.id).catch(() => undefined)
+                } catch (error) {
+                    const code = error instanceof Error ? error.message : 'UNAVAILABLE'
+                    const message =
+                        operation.type === 'inviteFriendToRoom' && code === 'ALREADY_IN_ROOM'
+                            ? t('pages.friends.rooms.friendAlreadyInRoom')
+                            : t(`pages.joint.errors.${code}`, { defaultValue: t('pages.joint.errors.UNAVAILABLE') })
+                    toast.custom('error', t('common.errorTitle'), message)
+                } finally {
+                    setRoomActionPending(false)
+                }
+                return
+            }
             setOpen(false)
 
             if (!notification.read) {
@@ -224,7 +275,7 @@ const NotificationsBell: React.FC = () => {
 
             openNotificationTarget(notification)
         },
-        [notificationsContext, openNotificationTarget],
+        [handledRoomNotifications, navigate, notificationsContext, openNotificationTarget, roomActionPending, t],
     )
 
     const handleMarkRead = useCallback(
@@ -265,7 +316,26 @@ const NotificationsBell: React.FC = () => {
     const renderNotification = (item: NotificationItem) => {
         const copy = getNotificationCopy(item)
         const itemClassName = getNotificationToneClassName(copy.tone, item.read)
-        const canOpen = friendsEnabled || (item.type !== 'friend.requested' && item.type !== 'friend.accepted')
+        const roomNotification = item.type === 'listening.friend.invite' || item.type === 'listening.friend.request'
+        const roomOperation = roomNotification ? getRoomNotificationOperation(item) : null
+        const actionLabel =
+            roomOperation?.type === 'join'
+                ? 'header.notifications.joinRoom'
+                : roomOperation?.type === 'inviteFriendToRoom'
+                  ? 'header.notifications.approveRoomRequest'
+                  : 'header.notifications.openItem'
+        const canOpen = roomNotification
+            ? friendsEnabled &&
+              listening.available &&
+              !handledRoomNotifications.includes(item.id) &&
+              ((roomOperation?.type === 'join' && !listening.room) ||
+                  (roomOperation?.type === 'inviteFriendToRoom' &&
+                      listening.friendRoomsAvailable &&
+                      listening.connection === 'connected' &&
+                      listening.room?.status === 'open' &&
+                      listening.room.roomId === roomOperation.roomId &&
+                      listening.room.ownerUserId === listening.userId))
+            : friendsEnabled || (item.type !== 'friend.requested' && item.type !== 'friend.accepted')
 
         return (
             <article key={item.id} className={itemClassName}>
@@ -290,9 +360,10 @@ const NotificationsBell: React.FC = () => {
                         <button
                             type="button"
                             className={styles.notificationActionPrimary}
+                            disabled={roomNotification && roomActionPending}
                             onClick={event => void handleOpenNotification(event, item)}
                         >
-                            {t('header.notifications.openItem')}
+                            {t(actionLabel)}
                         </button>
                     )}
                 </div>

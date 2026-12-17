@@ -12,7 +12,7 @@ import { hasOnlinePeer, projectListeningFrame } from './projection'
 import { performRoomOperation } from './roomOperations'
 
 import type { ListeningAccess } from './access'
-import type { ListeningView, ModListeningFrame } from '@common/listening/types'
+import type { ListeningOperationResult, ListeningView, ModListeningFrame } from '@common/listening/types'
 import type { BrowserWindow } from 'electron'
 
 const disabledView = (): ListeningView => ({
@@ -247,6 +247,7 @@ export class ListeningController {
             room: this.connection.room,
             modReady: this.mod.ready,
             moderationAvailable: this.connection.moderation,
+            friendRoomsAvailable: this.connection.friendRooms,
             diagnostics: {
                 ...this.connection.diagnostics,
                 sourceAgeMs: this.mod.source ? Math.round(performance.now() - this.mod.source.capturedAtMs) : null,
@@ -423,13 +424,15 @@ export class ListeningController {
             if (this.connecting === work) this.connecting = undefined
         }
     }
-    async run(input: unknown): Promise<{ ok: boolean; error?: string; invitation?: string }> {
+    async run(input: unknown): Promise<ListeningOperationResult> {
         if (this.busy) return { ok: false, error: 'BUSY' }
         this.busy = true
         const generation = this.generation
         let participationAttempted = false
+        let friendOperation = false
         try {
             const operation = listeningOperation(input)
+            friendOperation = ['friendRoomStatus', 'inviteFriendToRoom', 'requestFriendRoom'].includes(operation.type)
             if (!this.mod.ready && ['create', 'join', 'control'].includes(operation.type)) throw new Error('MOD_UNAVAILABLE')
             if (operation.type !== 'control') await this.start(true)
             else {
@@ -454,7 +457,7 @@ export class ListeningController {
             }
             const result = await performRoomOperation(this.connection, this.host, operation, () => this.idle())
             if (operation.type === 'create' || operation.type === 'join') this.participantSeq = 0
-            this.view.error = null
+            if (!friendOperation) this.view.error = null
             this.publish()
             this.frame()
             return result
@@ -465,7 +468,7 @@ export class ListeningController {
                 if (['ACK_TIMEOUT', 'CONNECTION_LOST', 'CANCELLED', 'SERVICE_UNAVAILABLE'].includes(code)) this.disconnected(code)
                 else this.rememberParticipation(false)
             }
-            this.view.error = code
+            if (!friendOperation) this.view.error = code
             if (!this.connection.connected) this.view.connection = this.connection.room ? 'reconnecting' : 'idle'
             this.publish()
             return { ok: false, error: code }
@@ -760,6 +763,7 @@ export class ListeningController {
             previous.modReady === snapshot.modReady &&
             previous.error === snapshot.error &&
             previous.moderationAvailable === snapshot.moderationAvailable &&
+            previous.friendRoomsAvailable === snapshot.friendRoomsAvailable &&
             diagnosticFields.every(key => previous.diagnostics?.[key] === snapshot.diagnostics?.[key])
         )
             return

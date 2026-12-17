@@ -18,6 +18,8 @@ export const REALTIME_NOTIFICATION_TYPES = new Set([
     'achievement.completed',
     'friend.requested',
     'friend.accepted',
+    'listening.friend.invite',
+    'listening.friend.request',
     'subscription.giveaway.started',
     'subscription.giveaway.won',
     'subscription.purchase.succeeded',
@@ -55,6 +57,17 @@ export function createNotificationPresenter(t: (key: string, options?: TOptions)
                     tone: 'success',
                     title: t(accepted ? 'header.notifications.items.friendAcceptedTitle' : 'header.notifications.items.friendRequestedTitle'),
                     body: t(accepted ? 'header.notifications.items.friendAcceptedBody' : 'header.notifications.items.friendRequestedBody', { name }),
+                }
+            }
+
+            case 'listening.friend.invite':
+            case 'listening.friend.request': {
+                const invite = notification.type === 'listening.friend.invite'
+                const name = String(notification.payload?.name || t('header.notifications.items.friendFallbackName'))
+                return {
+                    tone: 'success',
+                    title: t(invite ? 'header.notifications.items.roomInviteTitle' : 'header.notifications.items.roomRequestTitle'),
+                    body: t(invite ? 'header.notifications.items.roomInviteBody' : 'header.notifications.items.roomRequestBody', { name }),
                 }
             }
 

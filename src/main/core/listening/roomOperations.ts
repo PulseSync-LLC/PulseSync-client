@@ -4,16 +4,34 @@ import { listeningUuid, record } from '@common/listening/validation'
 
 import type { ListeningConnection } from './connection'
 import type { HostSource } from './hostSource'
-import type { ListeningOperation } from '@common/listening/types'
+import type { ListeningOperation, ListeningOperationResult } from '@common/listening/types'
 
 export async function performRoomOperation(
     connection: ListeningConnection,
     host: HostSource,
     operation: ListeningOperation,
     leave: () => void,
-): Promise<{ ok: true; invitation?: string }> {
+): Promise<ListeningOperationResult> {
     const room = connection.room
     const commandId = randomUUID()
+    if (operation.type === 'friendRoomStatus' || operation.type === 'inviteFriendToRoom' || operation.type === 'requestFriendRoom') {
+        if (!connection.friendRooms) throw new Error('CAPABILITY_UNAVAILABLE')
+        const friendId = operation.userId
+        if (operation.type === 'friendRoomStatus') {
+            if (room) return { ok: true, friendRoomId: null }
+            const result = record(await connection.request('room:friend:status', { friendId }))
+            if (result.friendRoomId !== null && !listeningUuid(result.friendRoomId)) throw new Error('UNAVAILABLE')
+            return { ok: true, friendRoomId: result.friendRoomId }
+        }
+        if (operation.type === 'inviteFriendToRoom' && room?.roomId !== operation.roomId) throw new Error('ROOM_CLOSED')
+        if (operation.type === 'requestFriendRoom' && room) throw new Error('ALREADY_IN_ROOM')
+        await connection.request(operation.type === 'inviteFriendToRoom' ? 'room:friend:invite' : 'room:friend:request', {
+            friendId,
+            roomId: operation.roomId,
+            ...(operation.type === 'inviteFriendToRoom' ? { commandId } : {}),
+        })
+        return { ok: true }
+    }
     if (operation.type === 'create' || operation.type === 'join') {
         if (room) throw new Error('ALREADY_IN_ROOM')
         let payload: unknown = { commandId }

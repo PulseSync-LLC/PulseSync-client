@@ -42,6 +42,7 @@ export class ListeningConnection {
     participantRtt = false
     moderation = false
     trackSuggestions = false
+    friendRooms = false
     get diagnostics() {
         return {
             rttMs: this.serverClock.rttMs,
@@ -183,6 +184,7 @@ export class ListeningConnection {
                     this.participantRtt = session.participantRtt === true
                     this.moderation = session.capabilities.includes('rooms:moderation')
                     this.trackSuggestions = session.trackSuggestions === true
+                    this.friendRooms = session.friendRooms === true
                     this.scheduleRenew(ticket.renewAtMonotonicMs, generation)
                     resolve()
                 }
@@ -377,6 +379,7 @@ export class ListeningConnection {
         this.participantRtt = false
         this.moderation = false
         this.trackSuggestions = false
+        this.friendRooms = false
         this.resumableRoomId = null
         const socket = this.socket
         this.socket = undefined

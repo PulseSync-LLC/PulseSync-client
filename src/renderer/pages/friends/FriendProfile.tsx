@@ -19,6 +19,8 @@ import { Banner } from '@shared/ui/PSUI/Image'
 import Scrollbar from '@shared/ui/PSUI/Scrollbar'
 import TooltipButton from '@shared/ui/tooltip_button'
 
+import FriendRoomButton from './FriendRoomButton'
+
 import * as styles from './friends.module.scss'
 
 import type { ExtendedUser } from '@entities/user/model/extendUser.interface'
@@ -132,6 +134,7 @@ export default function FriendProfile({ person, viewer }: { person?: FriendCandi
                         )}
                     </div>
                     <div className={styles.identityActions} data-loading={pending} inert={pending}>
+                        {!pending && person?.friendship?.kind === 'FRIENDS' && <FriendRoomButton key={person.id} userId={person.id} />}
                         <Button
                             size="sm"
                             variant="secondary"

@@ -2,7 +2,7 @@ import type { AddonProject, AddonProjectDocument, AddonProjectOpenRequest } from
 import type { DesktopAddonRecoveryRequest, DesktopAddonRecoverySnapshot } from '../addons/recovery'
 import type { DesktopBackgroundApi } from '../background'
 import type { CloudSettingsLocalState, CloudSettingsSession, CloudSettingsSnapshot } from '../cloudSettings'
-import type { ListeningOperation, ListeningView } from '../listening/types'
+import type { ListeningOperation, ListeningOperationResult, ListeningView } from '../listening/types'
 import type { DesktopLocalizationSnapshot } from '../localization/catalog'
 import type { ClientBuildIdentity } from '../types/clientBuildIdentity'
 import type { ClientHardwareIdentity } from '../types/clientHardwareIdentity'
@@ -199,7 +199,7 @@ export interface PulseSyncDesktopApi {
     getRuntimeInfo(): Promise<DesktopRuntimeInfo>
     listening: {
         get(): Promise<ListeningView>
-        run(operation: ListeningOperation): Promise<{ ok: boolean; error?: string; invitation?: string }>
+        run(operation: ListeningOperation): Promise<ListeningOperationResult>
         stop(): Promise<void>
         onChange(listener: (view: ListeningView & { open?: boolean }) => void): DesktopUnsubscribe
     }

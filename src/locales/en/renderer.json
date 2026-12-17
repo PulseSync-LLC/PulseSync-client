@@ -766,6 +766,9 @@
             "empty": "There are no important notifications yet",
             "read": "Read",
             "openItem": "Open",
+            "joinRoom": "Join room",
+            "approveRoomRequest": "Approve and invite",
+            "roomActionExpired": "This request or invitation has expired.",
             "categories": {
                 "addon": "Add-ons",
                 "achievement": "Achievements",
@@ -805,6 +808,10 @@
                 "friendRequestedBody": "{{name}} sent you a friend request.",
                 "friendAcceptedTitle": "Friend request accepted",
                 "friendAcceptedBody": "You and {{name}} are now friends.",
+                "roomInviteTitle": "Listening room invitation",
+                "roomInviteBody": "{{name}} invited you to listen together.",
+                "roomRequestTitle": "Request to join your room",
+                "roomRequestBody": "{{name}} would like to join your listening room.",
                 "friendFallbackName": "PulseSync user",
                 "giveawayFallbackPrize": "PulseSync subscription",
                 "subscriptionPurchaseSucceededTitle": "Subscription purchased",
@@ -1199,6 +1206,13 @@
             "clientName": "PulseSync Client"
         },
         "friends": {
+            "rooms": {
+                "invite": "Invite to room",
+                "request": "Request to join",
+                "inviteSent": "Invitation sent",
+                "requestSent": "Request sent",
+                "friendAlreadyInRoom": "Your friend is already in a room."
+            },
             "title": "Friends",
             "online": "Online",
             "all": "All",
@@ -1284,6 +1298,8 @@
             "errors": {
                 "UNAVAILABLE": "Could not complete the action. Please try again.",
                 "INVITE_INVALID": "The invitation code is invalid or expired.",
+                "ROOM_CLOSED": "This room is no longer available.",
+                "ROOM_SUSPENDED": "This room is temporarily unavailable. Try again later.",
                 "ROOM_FULL": "The room is full.",
                 "SUBSCRIPTION_REQUIRED": "You need an active subscription to create a room.",
                 "ALREADY_IN_ROOM": "You are already in a room.",
@@ -1377,6 +1393,7 @@
                 "participantActions": "Participant actions",
                 "inviteTitle": "Invite friends",
                 "createInvite": "Create code",
+                "inviteFriend": "Invite a friend",
                 "inviteLifetime": "The code expires 10 minutes after creation",
                 "connectionTitle": "Connection",
                 "service": "Service",

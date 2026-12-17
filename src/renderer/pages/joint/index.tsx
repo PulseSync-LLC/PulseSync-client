@@ -4,11 +4,13 @@ import { Button } from '@pulsesync/uikit/actions'
 import { Badge } from '@pulsesync/uikit/data-display'
 import { Input } from '@pulsesync/uikit/inputs'
 import { useTranslation } from 'react-i18next'
-import { MdAdd, MdContentCopy, MdLogin, MdLogout, MdOpenInNew, MdRefresh, MdWarningAmber } from 'react-icons/md'
+import { MdAdd, MdContentCopy, MdLogin, MdLogout, MdOpenInNew, MdPersonAddAlt, MdRefresh, MdWarningAmber } from 'react-icons/md'
+import { useNavigate } from 'react-router'
 
 import config from '@common/appConfig'
 import { hostIsLoading } from '@common/listening/playback'
 import { CLIENT_EXPERIMENTS, useExperiments } from '@app/providers/experiments'
+import { useFriends } from '@app/providers/FriendsProvider'
 import { useListening } from '@app/providers/ListeningProvider'
 import PageLayout from '@widgets/layout/PageLayout'
 import { desktopApi } from '@shared/desktop/desktopApi'
@@ -25,6 +27,8 @@ import type { ListeningOperation } from '@common/listening/types'
 
 export default function JointPage() {
     const { t } = useTranslation()
+    const navigate = useNavigate()
+    const { available: friendsEnabled } = useFriends()
     const { isExperimentEnabled } = useExperiments()
     const state = useListening()
     const [invitation, setInvitation] = useState('')
@@ -39,6 +43,7 @@ export default function JointPage() {
     const diagnostics = state.diagnostics
     const connected = state.connection === 'connected'
     const owner = room?.ownerUserId === state.userId
+    const canInviteFriends = friendsEnabled && state.friendRoomsAvailable
     const offered = room?.hostOffer?.targetUserId === state.userId
     useEffect(() => setError(''), [state.connection, room?.roomId])
     useEffect(() => {
@@ -294,16 +299,30 @@ export default function JointPage() {
                                                     <p className={styles.hint}>{t('pages.joint.ui.inviteLifetime')}</p>
                                                 </div>
                                             )}
-                                            <Button
-                                                variant="primary"
-                                                size="sm"
-                                                uppercase={false}
-                                                icon={activeCode ? <MdContentCopy /> : <MdAdd />}
-                                                disabled={busy || !connected}
-                                                onClick={() => void copyCode()}
-                                            >
-                                                {t(activeCode ? 'pages.joint.copyInvite' : 'pages.joint.ui.createInvite')}
-                                            </Button>
+                                            <div className={styles.actions}>
+                                                {canInviteFriends && (
+                                                    <Button
+                                                        variant="primary"
+                                                        size="sm"
+                                                        uppercase={false}
+                                                        icon={<MdPersonAddAlt />}
+                                                        disabled={!connected || room.status !== 'open'}
+                                                        onClick={() => void navigate('/friends')}
+                                                    >
+                                                        {t('pages.joint.ui.inviteFriend')}
+                                                    </Button>
+                                                )}
+                                                <Button
+                                                    variant={canInviteFriends ? 'secondary' : 'primary'}
+                                                    size="sm"
+                                                    uppercase={false}
+                                                    icon={activeCode ? <MdContentCopy /> : <MdAdd />}
+                                                    disabled={busy || !connected}
+                                                    onClick={() => void copyCode()}
+                                                >
+                                                    {t(activeCode ? 'pages.joint.copyInvite' : 'pages.joint.ui.createInvite')}
+                                                </Button>
+                                            </div>
                                         </>
                                     )}
                                     <div className={styles.roomFooter}>
