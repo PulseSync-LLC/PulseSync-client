@@ -96,10 +96,6 @@ jobs:
           yarn typecheck
           yarn lint
 
-      - name: Check Sentry CLI
-        if: ${{ !inputs.skip_glitchtip }}
-        run: yarn exec sentry-cli --version
-
       - name: Build remote renderer without switching either source
         run: node --import tsx/esm scripts/renderer/remote-renderer.ts stage --channel "$RENDERER_CHANNEL" --out-dir prepared/renderer
         env:

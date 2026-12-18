@@ -135,9 +135,6 @@ jobs:
       - name: Install deps
         run: yarn install --immutable
 
-      - name: Check Sentry CLI
-        run: yarn exec sentry-cli --version
-
       - name: Build dev release
         shell: bash
         run: |
@@ -281,33 +278,14 @@ jobs:
       channel: dev
       checkout_ref: ${{ github.sha }}
 
-  cleanup_desktop_s3:
-    name: Cleanup Desktop S3
-    needs: [changes, github_prerelease, publish_renderer]
-    if: >-
-      ${{
-        !cancelled() && needs.changes.result == 'success' &&
-        (needs.github_prerelease.result == 'success' ||
-          (needs.changes.outputs.retention == 'true' &&
-          needs.changes.outputs.desktop != 'true' &&
-          needs.changes.outputs.desktop_core != 'true' &&
-          needs.changes.outputs.bootstrapper != 'true' &&
-          needs.publish_renderer.result != 'failure'))
-      }}
-    uses: ./.github/workflows/desktop-s3-cleanup.yml
-    secrets:
-      ENV_FILE: ${{ secrets.ENV_FILE }}
-    with:
-      checkout_ref: ${{ github.sha }}
-
-  sync_macos:
-    name: Queue independent macOS dev release
+  follow_up:
+    name: Queue macOS and S3 maintenance when needed
     timeout-minutes: 5
     needs: [changes, github_prerelease, publish_desktop_core, publish_bootstrapper, publish_renderer]
     if: >-
       ${{
         !cancelled() && !failure() &&
-        needs.changes.result == 'success' && needs.changes.outputs.sync_macos == 'true'
+        needs.changes.result == 'success'
       }}
     runs-on: ubuntu-latest
     permissions:
@@ -317,7 +295,7 @@ jobs:
       - id: head
         uses: $/.github/actions/current-dev
       - name: Dispatch the same revision only while it is current
-        if: steps.head.outputs.current == 'true'
+        if: steps.head.outputs.current == 'true' && needs.changes.outputs.sync_macos == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -325,3 +303,24 @@ jobs:
             -f target="$GITHUB_SHA" -f build_os=macos-26 -f s3_branch=dev \
             -f upload_to_s3=true -f upload_to_glitchtip=true -f sync_dev_macos=true)"
           echo "Queued independent macOS build for $GITHUB_SHA. $run_url" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Queue a separate cleanup when due or after a retention change
+        if: steps.head.outputs.current == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          POLICY_CHANGED: ${{ needs.changes.outputs.retention }}
+        shell: bash
+        run: |
+          # Schedules run on the default branch. Cover dev before the merge and missed schedules.
+          workflow=desktop-s3-cleanup.yml
+          since="$(date -u -d '6 hours ago' +'%Y-%m-%dT%H:%M:%SZ')"
+          runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs?per_page=100&exclude_pull_requests=true")"
+          if jq -e 'any(.workflow_runs[]; .status != "completed")' <<< "$runs" >/dev/null; then
+            echo "Cleanup is already queued or running." >> "$GITHUB_STEP_SUMMARY"
+          elif [[ "$POLICY_CHANGED" != true ]] && jq -e --arg since "$since" \
+            'any(.workflow_runs[]; .conclusion == "success" and .updated_at >= $since)' <<< "$runs" >/dev/null; then
+            echo "Cleanup succeeded within the last six hours." >> "$GITHUB_STEP_SUMMARY"
+          else
+            url="$(gh workflow run "$workflow" --repo "$GITHUB_REPOSITORY" --ref dev -f checkout_ref="$GITHUB_SHA")"
+            echo "Queued independent S3 cleanup. $url" >> "$GITHUB_STEP_SUMMARY"
+          fi

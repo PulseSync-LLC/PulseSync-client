@@ -79,7 +79,14 @@ jobs:
         run: |
           asset_name="pulsesync-app-${ASSET_VERSION}-linux-x64.tar.gz"
           asset_url="https://s3.pulsesync.dev/builds/app/${BRANCH}/${asset_name}"
-          sha256="$(curl -fsSL "$asset_url" | sha256sum | awk '{print $1}')"
+          # A retried stream piped into sha256sum could include a partial first response.
+          archive="$(mktemp)"
+          trap 'rm -f -- "$archive"' EXIT
+          curl --fail --silent --show-error --location --proto '=https' --retry 3 \
+            --connect-timeout 15 --max-time 180 --output "$archive" "$asset_url"
+          test -s "$archive"
+          gzip -t "$archive"
+          sha256="$(sha256sum "$archive" | awk '{print $1}')"
           echo "asset_name=$asset_name" >> "$GITHUB_OUTPUT"
           echo "sha256=$sha256" >> "$GITHUB_OUTPUT"
 
@@ -89,13 +96,22 @@ jobs:
     if: needs.checksum.outputs.should_publish == 'true'
     runs-on: blacksmith-4vcpu-ubuntu-2204
     environment: AUR
+    concurrency:
+      group: client-aur-publish
+      queue: max
+      cancel-in-progress: false
+    env:
+      GIT_SSH_COMMAND: >-
+        ssh -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes
+        -o UserKnownHostsFile="$RUNNER_TEMP/aur_known_hosts" -o GlobalKnownHostsFile=/dev/null
+        -i "$RUNNER_TEMP/aur_key"
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.checksum.outputs.checkout_ref }}
           persist-credentials: false
 
-      - name: Prepare AUR SSH key
+      - name: Clone AUR repository with the verified host key
         shell: bash
         env:
           AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
@@ -105,10 +121,13 @@ jobs:
             exit 1
           fi
 
-          mkdir -p "$HOME/.ssh"
-          printf '%s\n' "$AUR_SSH_PRIVATE_KEY" > "$HOME/.ssh/aur_archlinux"
-          chmod 600 "$HOME/.ssh/aur_archlinux"
-          ssh-keyscan aur.archlinux.org >> "$HOME/.ssh/known_hosts"
+          # Ed25519 fingerprint published at https://archlinux.org/news/aur-migration-new-ssh-hostkeys/
+          printf '%s\n' 'aur.archlinux.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEuBKrPzbawxA/k2g6NcyV5jmqwJ2s+zpgZGZ7tpLIcN' > "$RUNNER_TEMP/aur_known_hosts"
+          umask 077
+          trap 'rm -f -- "$RUNNER_TEMP/aur_key"' EXIT
+          printf '%s\n' "$AUR_SSH_PRIVATE_KEY" > "$RUNNER_TEMP/aur_key"
+          unset AUR_SSH_PRIVATE_KEY
+          git clone --depth 1 ssh://aur@aur.archlinux.org/pulsesync-bin.git aur-repo
 
       - name: Update AUR packaging files
         shell: bash
@@ -129,15 +148,16 @@ jobs:
           pkgbuild_path = root / 'PKGBUILD'
           pkgbuild = pkgbuild_path.read_text()
 
-          current_pkgver_match = re.search(r'^pkgver=(.+)$', pkgbuild, re.MULTILINE)
-          current_pkgrel_match = re.search(r'^pkgrel=(\d+)$', pkgbuild, re.MULTILINE)
+          published = pathlib.Path('aur-repo/PKGBUILD').read_text()
+          current_pkgver_match = re.search(r'^pkgver=(.+)$', published, re.MULTILINE)
+          current_pkgrel_match = re.search(r'^pkgrel=(\d+)$', published, re.MULTILINE)
 
           if not current_pkgver_match or not current_pkgrel_match:
-              raise SystemExit('Failed to parse pkgver/pkgrel from packaging/aur/PKGBUILD')
+              raise SystemExit('Failed to parse pkgver/pkgrel from the published AUR package')
 
           current_pkgver = current_pkgver_match.group(1).strip()
           current_pkgrel = int(current_pkgrel_match.group(1))
-          next_pkgrel = 1 if current_pkgver != os.environ['PKGVER'] else current_pkgrel + 1
+          next_pkgrel = 1 if current_pkgver != os.environ['PKGVER'] else current_pkgrel
 
           replacements = {
               r'^pkgver=.+$': f"pkgver={os.environ['PKGVER']}",
@@ -153,15 +173,19 @@ jobs:
               if count != 1:
                   raise SystemExit(f'Failed to update pattern: {pattern}')
 
+          # Do not bump pkgrel on a retry of an identical package.
+          assets = ['pulsesync-bin.install', 'pulsesync.desktop', 'pulsesync.xml']
+          assets_changed = any(
+              not (pathlib.Path('aur-repo') / name).is_file()
+              or (root / name).read_bytes() != (pathlib.Path('aur-repo') / name).read_bytes()
+              for name in assets
+          )
+          if current_pkgver == os.environ['PKGVER'] and (pkgbuild != published or assets_changed):
+              next_pkgrel += 1
+              pkgbuild = re.sub(r'^pkgrel=\d+$', f'pkgrel={next_pkgrel}', pkgbuild, count=1, flags=re.MULTILINE)
           pkgbuild_path.write_text(pkgbuild)
           print(f'Prepared PKGBUILD for {os.environ["PKGVER"]}-{next_pkgrel}')
           PY
-
-      - name: Clone AUR repository
-        shell: bash
-        run: |
-          export GIT_SSH_COMMAND="ssh -o BatchMode=yes -o IdentitiesOnly=yes -i \"$HOME/.ssh/aur_archlinux\""
-          git clone ssh://aur@aur.archlinux.org/pulsesync-bin.git aur-repo
 
       - name: Generate .SRCINFO
         shell: bash
@@ -187,11 +211,12 @@ jobs:
 
       - name: Commit and push AUR update
         shell: bash
+        env:
+          AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
         run: |
           set -euo pipefail
 
           cd aur-repo
-          export GIT_SSH_COMMAND="ssh -o BatchMode=yes -o IdentitiesOnly=yes -i \"$HOME/.ssh/aur_archlinux\""
 
           if [ -z "$(git status --porcelain -- PKGBUILD .SRCINFO pulsesync-bin.install pulsesync.desktop pulsesync.xml)" ]; then
             echo "No AUR changes detected"
@@ -206,4 +231,8 @@ jobs:
 
           git add PKGBUILD .SRCINFO pulsesync-bin.install pulsesync.desktop pulsesync.xml
           git commit -m "chore: update pulsesync-bin to ${pkgver}-${pkgrel}"
+          umask 077
+          trap 'rm -f -- "$RUNNER_TEMP/aur_key"' EXIT
+          printf '%s\n' "$AUR_SSH_PRIVATE_KEY" > "$RUNNER_TEMP/aur_key"
+          unset AUR_SSH_PRIVATE_KEY
           git push origin master

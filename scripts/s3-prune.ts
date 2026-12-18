@@ -119,6 +119,7 @@ async function listStoredObjects(client: S3Client, bucket: string, prefix: strin
                 size: object.Size ?? 0,
             })
         }
+        if (response.IsTruncated && !response.NextContinuationToken) throw new Error('Incomplete S3 object listing')
         continuationToken = response.IsTruncated ? response.NextContinuationToken : undefined
     } while (continuationToken)
     return objects
@@ -192,6 +193,52 @@ function topLevelVersionedArtifact(branchPrefix: string, key: string): Versioned
     const relative = key.slice(branchPrefix.length)
     if (!relative || relative.includes('/')) return null
     return parseVersionedArtifactDescriptor(relative)
+}
+
+async function deleteStoredObjects(client: S3Client, bucket: string, branchPrefix: string, deleteObjects: StoredS3Object[]): Promise<void> {
+    for (let index = 0; index < deleteObjects.length; index += 1000) {
+        const chunk = deleteObjects.slice(index, index + 1000)
+        const response = await client.send(
+            new DeleteObjectsCommand({
+                Bucket: bucket,
+                Delete: {
+                    Objects: chunk.map(object => ({ Key: object.key })),
+                    Quiet: true,
+                },
+            }),
+        )
+        if (response.Errors?.length) {
+            const errors = response.Errors
+            const deletedCount = index + chunk.length - errors.length
+            const examples = errors.slice(0, 5).map(error => `${JSON.stringify(error.Key ?? '(unknown key)')}: ${error.Code ?? 'UnknownError'}`)
+            const omittedCount = errors.length - examples.length
+            const omitted = omittedCount > 0 ? ` (${omittedCount} more errors)` : ''
+            throw new Error(
+                `Failed to prune objects under ${branchPrefix}. Removed ${deletedCount}/${deleteObjects.length} objects. ` +
+                    `${errors.length} deletions failed: ${examples.join(', ')}${omitted}`,
+            )
+        }
+    }
+}
+
+async function pruneStaging(protectedIds: string[], apply: boolean): Promise<void> {
+    const bucket = process.env.S3_BUCKET
+    if (!bucket) throw new Error('S3_BUCKET is not set in env')
+    const protectedRuns = new Set(protectedIds)
+    const client = createS3Client()
+    try {
+        const objects = await listStoredObjects(client, bucket, 'release-staging/client/')
+        // Keep the 14-day recovery window plus one day for upload and processing.
+        const cutoff = Date.now() - 15 * 24 * 60 * 60 * 1000
+        const expired = objects.filter(object => {
+            const match = /^release-staging\/client\/([1-9]\d*)\/(?:[a-f0-9]{64}\.tar\.gz|[a-f0-9]{24}\.tar\.gz\.enc)$/u.exec(object.key)
+            return match && !protectedRuns.has(match[1]) && object.lastModified && object.lastModified.getTime() < cutoff
+        })
+        if (apply) await deleteStoredObjects(client, bucket, 'release-staging/client/', expired)
+        log(LogLevel.INFO, `${apply ? 'Removed' : 'Would remove'} ${expired.length} of ${objects.length} staging archives older than 15 days`)
+    } finally {
+        client.destroy()
+    }
 }
 
 export async function pruneUnreferencedDesktopArtifacts(
@@ -338,31 +385,7 @@ export async function pruneUnreferencedDesktopArtifacts(
     })
     const deleteBytes = deleteObjects.reduce((total, object) => total + object.size, 0)
 
-    if (options?.apply) {
-        for (let index = 0; index < deleteObjects.length; index += 1000) {
-            const chunk = deleteObjects.slice(index, index + 1000)
-            const response = await client.send(
-                new DeleteObjectsCommand({
-                    Bucket: bucket,
-                    Delete: {
-                        Objects: chunk.map(object => ({ Key: object.key })),
-                        Quiet: true,
-                    },
-                }),
-            )
-            if (response.Errors?.length) {
-                const errors = response.Errors
-                const deletedCount = index + chunk.length - errors.length
-                const examples = errors.slice(0, 5).map(error => `${JSON.stringify(error.Key ?? '(unknown key)')}: ${error.Code ?? 'UnknownError'}`)
-                const omittedCount = errors.length - examples.length
-                const omitted = omittedCount > 0 ? ` (${omittedCount} more errors)` : ''
-                throw new Error(
-                    `Failed to prune desktop artifacts under ${branchPrefix}. Removed ${deletedCount}/${deleteObjects.length} objects. ` +
-                        `${errors.length} deletions failed: ${examples.join(', ')}${omitted}`,
-                )
-            }
-        }
-    }
+    if (options?.apply) await deleteStoredObjects(client, bucket, branchPrefix, deleteObjects)
 
     const summary: DesktopPruneSummary = {
         apply: options?.apply === true,
@@ -409,13 +432,16 @@ function releaseIds(name: string): string[] {
 
 if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {
     const branch = argValue('--branch') ?? 'dev'
+    const apply = process.argv.includes('--apply')
+    const protectedReleaseIds = releaseIds('--protect-releases')
     const summary = await pruneUnreferencedDesktopArtifacts(branch, {
-        apply: process.argv.includes('--apply'),
+        apply,
         graceHours: positiveNumber('--grace-hours', 2),
         keepReleases: positiveNumber('--keep-releases', 2),
         prefix: argValue('--prefix') ?? undefined,
-        protectedReleaseIds: releaseIds('--protect-releases'),
+        protectedReleaseIds,
     })
 
     console.log(JSON.stringify(summary, null, 2))
+    if (process.argv.includes('--include-staging')) await pruneStaging(protectedReleaseIds, apply)
 }

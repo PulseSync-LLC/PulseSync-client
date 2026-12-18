@@ -252,10 +252,6 @@ jobs:
       - name: Install deps
         run: yarn install --immutable
 
-      - name: Check Sentry CLI
-        if: ${{ inputs.upload_to_glitchtip == true }}
-        run: yarn exec sentry-cli --version
-
       - name: Build (package)
         shell: bash
         run: |
@@ -282,21 +278,19 @@ jobs:
           SENTRY_ORG: ${{ vars.GLITCHTIP_ORG }}
           SENTRY_PROJECT: ${{ vars.GLITCHTIP_PROJECT }}
 
-      - name: Show release contents (debug)
+      - name: Check release output
         shell: bash
         run: |
-          if [ -d release ]; then
-            echo "release/ files:"
-            find release -maxdepth 2 -type f | sort
-          else
-            echo "release/ not found"; exit 1
-          fi
+          test -d release || { echo "::error::Missing release directory"; exit 1; }
+          if [[ "${RUNNER_DEBUG:-}" == 1 ]]; then find release -maxdepth 2 -type f | sort; fi
 
       - name: Stage release output
         if: ${{ inputs.upload_to_s3 == true }}
         uses: actions/upload-artifact@v7
         with:
           name: release-${{ matrix.os }}
+          retention-days: ${{ inputs.sync_dev_macos && 3 || 7 }}
+          compression-level: 0
           path: release/**/*
           if-no-files-found: error
 
@@ -372,13 +366,3 @@ jobs:
       build_version: ${{ needs.macos_version.outputs.build_version }}
       tag: ${{ needs.macos_version.outputs.build_version }}
       automatic: true
-
-  cleanup_desktop_s3:
-    name: Cleanup Desktop S3
-    needs: [resolve, publish]
-    if: ${{ inputs.upload_to_s3 && (inputs.s3_branch == 'dev' || inputs.s3_branch == 'beta') }}
-    uses: ./.github/workflows/desktop-s3-cleanup.yml
-    secrets:
-      ENV_FILE: ${{ secrets.ENV_FILE }}
-    with:
-      checkout_ref: ${{ needs.resolve.outputs.sha }}

@@ -94,9 +94,6 @@ jobs:
       - name: Install deps
         run: yarn install --immutable
 
-      - name: Check Sentry CLI
-        run: yarn exec sentry-cli --version
-
       - name: Build (package)
         shell: bash
         run: |
@@ -121,20 +118,18 @@ jobs:
           SENTRY_ORG: ${{ vars.GLITCHTIP_ORG }}
           SENTRY_PROJECT: ${{ vars.GLITCHTIP_PROJECT }}
 
-      - name: Show release contents (debug)
+      - name: Check release output
         shell: bash
         run: |
-          if [ -d release ]; then
-            echo "release/ files:"
-            find release -maxdepth 2 -type f | sort
-          else
-            echo "release/ not found"; exit 1
-          fi
+          test -d release || { echo "::error::Missing release directory"; exit 1; }
+          if [[ "${RUNNER_DEBUG:-}" == 1 ]]; then find release -maxdepth 2 -type f | sort; fi
 
       - name: Upload release artifacts for GitHub Release
         uses: actions/upload-artifact@v7
         with:
           name: release-${{ matrix.os }}
+          retention-days: 7
+          compression-level: 0
           path: release/**/*
           if-no-files-found: error
 
@@ -178,22 +173,3 @@ jobs:
       AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
     with:
       tag_name: ${{ github.ref_name }}
-
-  cleanup_desktop_s3:
-    name: Cleanup Desktop S3
-    needs: [tag, github_release, publish_aur]
-    if: >-
-      ${{
-        !cancelled() &&
-        needs.github_release.result == 'success' &&
-        needs.publish_aur.result == 'success' &&
-        (needs.tag.outputs.channel == 'dev' || needs.tag.outputs.channel == 'beta')
-      }}
-    permissions:
-      actions: read
-      contents: read
-    uses: ./.github/workflows/desktop-s3-cleanup.yml
-    secrets:
-      ENV_FILE: ${{ secrets.ENV_FILE }}
-    with:
-      checkout_ref: ${{ github.sha }}

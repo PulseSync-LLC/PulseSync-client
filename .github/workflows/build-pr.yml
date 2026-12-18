@@ -45,15 +45,11 @@ jobs:
         shell: pwsh
         run: ./.github/scripts/prepare-pr-signing.ps1
 
-      - name: Show release contents (debug)
+      - name: Check release output
         shell: bash
         run: |
-          if [ -d release ]; then
-            echo "release/ files:"
-            find release -maxdepth 2 -type f | sort
-          else
-            echo "release/ not found"; exit 1
-          fi
+          test -d release || { echo "::error::Missing release directory"; exit 1; }
+          if [[ "${RUNNER_DEBUG:-}" == 1 ]]; then find release -maxdepth 2 -type f | sort; fi
 
   renderer:
     timeout-minutes: 20
