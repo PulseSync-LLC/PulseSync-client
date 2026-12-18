@@ -11,6 +11,7 @@ import semver from 'semver'
 
 import { DESKTOP_API_VERSION } from '../src/common/desktopApi/version.js'
 import { assertCurrentDevHead, type GithubPlan, resolveExistingId, stageGithub } from './release-github.js'
+import { restoreBundle, saveBundle, type StagedBundle } from './release-staging.js'
 import { type ChannelState, confirmRelease, manifestName, readObject, required, sourceSha, stateKey, targetDists } from './release-state.js'
 import { prepareRendererManifest, rendererForOrigin, type RendererManifest, requireRendererSupport } from './renderer/manifest.js'
 import { publishDirectoryToS3, publishToS3 } from './s3-upload.js'
@@ -44,6 +45,7 @@ type Operation = {
     baselines: Record<string, string>
     states: Record<string, { before: ChannelState | null; after: ChannelState }>
     hashes: Record<string, string>
+    bundle?: StagedBundle
 }
 const sha256 = (value: string | Buffer) => createHash('sha256').update(value).digest('hex')
 const fingerprint = (value: unknown) => sha256(JSON.stringify(value))
@@ -54,7 +56,11 @@ function listing(directory: string): string[] {
     return fs
         .readdirSync(directory, { recursive: true, encoding: 'utf8' })
         .map(name => path.join(directory, name))
-        .filter(file => fs.statSync(file).isFile())
+        .filter(file => {
+            const stat = fs.lstatSync(file)
+            if (stat.isSymbolicLink()) throw new Error('Links are forbidden in release assets')
+            return stat.isFile()
+        })
         .sort()
 }
 
@@ -196,9 +202,20 @@ async function prepare(): Promise<void> {
         }
     }
     op.hashes = await inventory()
+    if (op.version) {
+        await preflight(op)
+        // Only immutable Desktop files can be uploaded before taking the shared
+        // writer lock. The renderer also has shared paths and stays serialized.
+        await publishToS3(op.channel, desktop, op.version, { ...desktopOptions(op), phase: 'stage' })
+        op.bundle = await saveBundle(op)
+    }
     const body = JSON.stringify(op)
     fs.writeFileSync(operationFile, body)
-    fs.appendFileSync(required('GITHUB_OUTPUT'), `digest=${sha256(body)}\n`)
+    fs.appendFileSync(required('GITHUB_OUTPUT'), `digest=${sha256(body)}\nbundled=${Boolean(op.bundle)}\n`)
+}
+
+function desktopOptions(op: Operation) {
+    return { requireBaseline: true, legacyUpdateBridge: !op.component && ['dev', 'beta'].includes(op.channel) }
 }
 
 async function preflight(op: Operation): Promise<void> {
@@ -245,14 +262,23 @@ async function activate(): Promise<void> {
     const digest = required('OPERATION_DIGEST')
     if (sha256(fs.readFileSync(operationFile)) !== digest) throw new Error('Operation hash mismatch')
     const op = read<Operation>(operationFile)
-    if (op.source !== sourceSha() || op.run !== required('GITHUB_RUN_ID') || !isDeepStrictEqual(op.hashes, await inventory())) {
-        throw new Error('Operation identity or prepared artifact hashes changed')
+    if (op.source !== sourceSha() || op.run !== required('GITHUB_RUN_ID') || op.channel !== required('CHANNEL')) {
+        throw new Error('Operation identity changed')
     }
-    const desktopOptions = { requireBaseline: true, legacyUpdateBridge: !op.component && ['dev', 'beta'].includes(op.channel) }
+    if (op.bundle) {
+        if (process.env.AUTOMATIC === 'true') assertCurrentDevHead(op.source)
+        const startedAt = performance.now()
+        await restoreBundle(op, op.bundle)
+        console.log(`Restored ${op.bundle.bytes} encrypted bytes in ${((performance.now() - startedAt) / 1000).toFixed(1)} s`)
+    }
+    if (!isDeepStrictEqual(op.hashes, await inventory())) throw new Error('Prepared artifact hashes changed')
     await preflight(op)
     if (op.renderer) stagePages(op.renderer)
     const s3StageStartedAt = performance.now()
-    if (op.version) await publishToS3(op.channel, desktop, op.version, { ...desktopOptions, phase: 'stage' })
+    // On a retry, an unreferenced immutable file could have expired since preparation.
+    if (op.version && (!op.bundle || Number(process.env.GITHUB_RUN_ATTEMPT) > 1)) {
+        await publishToS3(op.channel, desktop, op.version, { ...desktopOptions(op), phase: 'stage' })
+    }
     if (op.renderer) await publishDirectoryToS3(renderer, { prefix: `app/${op.renderer.channel}`, phase: 'stage' })
     console.log(`S3 artifact staging completed in ${((performance.now() - s3StageStartedAt) / 1000).toFixed(1)} s`)
     let finishGithub
@@ -280,7 +306,7 @@ async function activate(): Promise<void> {
             )
         }
     }
-    if (op.version) await publishToS3(op.channel, desktop, op.version, { ...desktopOptions, phase: 'activate' })
+    if (op.version) await publishToS3(op.channel, desktop, op.version, { ...desktopOptions(op), phase: 'activate' })
     if (finishGithub) await finishGithub()
     for (const name of Object.keys(op.baselines)) {
         const current = await readObject(`builds/app/${op.channel}/${name}`)

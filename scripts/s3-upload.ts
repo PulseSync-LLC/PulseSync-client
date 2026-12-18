@@ -530,7 +530,7 @@ async function hasMatchingS3Object(
     }
 }
 
-async function uploadFileToS3(
+export async function uploadFileToS3(
     client: S3Client,
     bucket: string,
     key: string,

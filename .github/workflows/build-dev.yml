@@ -185,6 +185,7 @@ jobs:
       contents: write
     uses: ./.github/workflows/publish-component.yml
     secrets:
+      CLIENT_STAGING_KEY: ${{ secrets.CLIENT_STAGING_KEY }}
       ENV_FILE: ${{ secrets.ENV_FILE }}
       RENDERER_REPO_TOKEN: ${{ secrets.RENDERER_REPO_TOKEN }}
       PULSESYNC_WINDOWS_PFX_BASE64: ${{ secrets.PULSESYNC_WINDOWS_PFX_BASE64 }}
@@ -209,6 +210,7 @@ jobs:
       contents: write
     uses: ./.github/workflows/publish-component.yml
     secrets:
+      CLIENT_STAGING_KEY: ${{ secrets.CLIENT_STAGING_KEY }}
       ENV_FILE: ${{ secrets.ENV_FILE }}
       RENDERER_REPO_TOKEN: ${{ secrets.RENDERER_REPO_TOKEN }}
       PULSESYNC_WINDOWS_PFX_BASE64: ${{ secrets.PULSESYNC_WINDOWS_PFX_BASE64 }}
@@ -251,6 +253,7 @@ jobs:
       contents: write
     uses: ./.github/workflows/publish-release.yml
     secrets:
+      CLIENT_STAGING_KEY: ${{ secrets.CLIENT_STAGING_KEY }}
       ENV_FILE: ${{ secrets.ENV_FILE }}
       RENDERER_REPO_TOKEN: ${{ secrets.RENDERER_REPO_TOKEN }}
     with:
