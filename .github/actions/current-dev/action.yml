@@ -1,0 +1,21 @@
+name: Check dev revision
+description: Skip expensive work once dev has advanced
+outputs:
+  current:
+    description: Whether dev still points to this run
+    value: ${{ steps.head.outputs.current }}
+runs:
+  using: composite
+  steps:
+    - id: head
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        head="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/dev" --jq .object.sha)"
+        if [[ "$head" == "$GITHUB_SHA" ]]; then
+          echo 'current=true' >> "$GITHUB_OUTPUT"
+        else
+          echo 'current=false' >> "$GITHUB_OUTPUT"
+          echo "Skipping obsolete dev revision $GITHUB_SHA. Replaced by $head." >> "$GITHUB_STEP_SUMMARY"
+        fi

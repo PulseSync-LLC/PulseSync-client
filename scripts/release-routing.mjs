@@ -57,17 +57,22 @@ function compareSources(head, classify = classifyRelease, ancestor = base => git
 
 // Use each component's confirmed SHA. A renderer publication never advances a
 // desktop baseline, and missing history only invalidates the affected platforms.
-function routeTargets(state, before, since, buildOs) {
+function routeTargets(state, before, since, buildOs, reasons) {
     try {
         if (!state?.targets || !state.renderer?.sha) throw new Error('No confirmed release for this channel')
         const targets = targetDists(buildOs).map(dist => state.targets[dist]?.sources)
-        const changed = (name, group = name) => targets.some(sources => since(sources?.[name])[group])
+        const changed = (name, group = name) => {
+            const result = targets.some(sources => since(sources?.[name])[group])
+            if (result) reasons?.push(name)
+            return result
+        }
         const bootstrapper = changed('bootstrapper')
         const desktop_core = changed('desktopCore')
         const desktop = changed('host') || changed('artifactWorker', 'host') || changed('pulsesyncNative', 'host') || (bootstrapper && desktop_core)
         const renderer = since(state.renderer.sha).renderer
         return { desktop, desktop_core, bootstrapper, renderer, retention: since(before).retention }
     } catch (error) {
+        reasons?.push('incomplete history')
         console.warn(`Release history is incomplete, checking ${buildOs}: ${error.message}`)
         return { desktop: true, desktop_core: true, bootstrapper: true, renderer: true, retention: true }
     }
@@ -79,9 +84,14 @@ export function routeDev(state, head, before, classify, ancestor) {
 
 const pending = result => result.desktop || result.desktop_core || result.bootstrapper
 
-export function planDev(state, head, before) {
+export function planDev(state, head, before, decisions = new Map()) {
     const since = compareSources(head)
-    const route = os => routeTargets(state, before, since, os)
+    const route = os => {
+        const reasons = []
+        const result = routeTargets(state, before, since, os, reasons)
+        if (os !== 'windows+linux') decisions.set(os, reasons.join(', ') || 'up to date')
+        return result
+    }
     const primary = targetRunners('windows+linux').filter(os => pending(route(os)))
     const buildOs = primary.length === 1 ? primary[0] : 'windows+linux'
     const current = route(buildOs)
@@ -180,7 +190,8 @@ async function main() {
     const head = sourceSha()
     if (process.argv[2] === 'verify-api') return verifyPublishedApi(channel, state, head)
     if (process.argv[2] === 'dev') {
-        const route = planDev(state, head, process.env.BEFORE_SHA)
+        const decisions = new Map()
+        const route = planDev(state, head, process.env.BEFORE_SHA, decisions)
         output(route)
         if (process.env.GITHUB_STEP_SUMMARY) {
             const component = route.desktop ? 'Desktop' : route.desktop_core ? 'Desktop Core' : route.bootstrapper ? 'Bootstrapper' : ''
@@ -189,6 +200,10 @@ async function main() {
                 component ? `- ${component} · ${targetDists(route.build_os).join(', ')}` : '- No primary desktop changes',
                 `- Renderer · ${route.renderer ? 'publish' : 'unchanged'}`,
                 ...(route.sync_macos ? ['- macOS · separate dev build after the primary jobs succeed'] : []),
+                '',
+                '| Runner | First matching inputs since confirmed publication |',
+                '|---|---|',
+                ...Array.from(decisions, ([os, reason]) => `| ${os} | ${reason} |`),
             ]
             fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary.join('\n') + '\n')
         }

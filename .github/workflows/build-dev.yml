@@ -11,6 +11,9 @@ permissions:
 
 jobs:
   changes:
+    concurrency:
+      group: client-dev-routing
+      cancel-in-progress: true
     timeout-minutes: 15
     runs-on: &storage_runner
       group: pulsesync
@@ -58,6 +61,9 @@ jobs:
         run: yarn tsx scripts/release-routing.mjs dev
 
   version:
+    concurrency:
+      group: client-dev-version
+      cancel-in-progress: true
     timeout-minutes: 10
     # GitHub only lists draft releases for callers with push access.
     permissions:
@@ -78,16 +84,33 @@ jobs:
 
   tests:
     name: Test Desktop
+    concurrency:
+      group: client-dev-tests
+      cancel-in-progress: true
     needs: changes
     if: ${{ needs.changes.outputs.desktop == 'true' || needs.changes.outputs.desktop_core == 'true' || needs.changes.outputs.bootstrapper == 'true' }}
     uses: ./.github/workflows/desktop-tests.yml
     with:
       checkout_ref: ${{ github.sha }}
 
+  current:
+    name: Check dev before packaging
+    needs: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      current: ${{ steps.head.outputs.current }}
+    steps:
+      - id: head
+        uses: $/.github/actions/current-dev
+
   build:
     timeout-minutes: 45
-    needs: [changes, version, tests]
-    if: ${{ needs.changes.outputs.desktop == 'true' }}
+    needs: [changes, version, current]
+    if: needs.current.outputs.current == 'true' && needs.changes.outputs.desktop == 'true'
+    concurrency:
+      group: client-dev-package-${{ matrix.os }}
+      cancel-in-progress: true
     runs-on: ${{ matrix.os }}
     environment: BUILD_PRODUCTION
     strategy:
@@ -150,12 +173,12 @@ jobs:
 
   publish_desktop_core:
     name: Publish Desktop Core Component
-    needs: [changes, version, tests]
+    needs: [changes, version, current]
     if: >-
       ${{
         needs.changes.result == 'success' &&
         needs.version.result == 'success' &&
-        needs.tests.result == 'success' &&
+        needs.current.outputs.current == 'true' &&
         needs.changes.outputs.desktop_core == 'true' &&
         needs.changes.outputs.desktop != 'true'
       }}
@@ -175,8 +198,8 @@ jobs:
 
   publish_bootstrapper:
     name: Publish Bootstrapper Component
-    needs: [changes, tests]
-    if: ${{ needs.changes.outputs.bootstrapper == 'true' && needs.changes.outputs.desktop != 'true' }}
+    needs: [changes, current]
+    if: needs.current.outputs.current == 'true' && needs.changes.outputs.bootstrapper == 'true' && needs.changes.outputs.desktop != 'true'
     permissions:
       actions: read
       contents: write
@@ -192,8 +215,8 @@ jobs:
     secrets: inherit
 
   stage_renderer:
-    needs: [changes, tests]
-    if: needs.changes.outputs.desktop == 'true' && needs.changes.outputs.renderer == 'true'
+    needs: [changes, current]
+    if: needs.current.outputs.current == 'true' && needs.changes.outputs.desktop == 'true' && needs.changes.outputs.renderer == 'true'
     uses: ./.github/workflows/publish-renderer.yml
     with:
       channel: dev
@@ -272,16 +295,14 @@ jobs:
       actions: write
       contents: read
     steps:
+      - id: head
+        uses: $/.github/actions/current-dev
       - name: Dispatch the same revision only while it is current
+        if: steps.head.outputs.current == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          head="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/dev" --jq .object.sha)"
-          if [[ "$head" != "$GITHUB_SHA" ]]; then
-            echo "A newer dev push superseded this macOS build." >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          gh workflow run build-manual.yml --repo "$GITHUB_REPOSITORY" --ref dev \
+          run_url="$(gh workflow run build-manual.yml --repo "$GITHUB_REPOSITORY" --ref dev \
             -f target="$GITHUB_SHA" -f build_os=macos-26 -f s3_branch=dev \
-            -f upload_to_s3=true -f upload_to_glitchtip=true -f sync_dev_macos=true
-          echo "Queued macOS separately for $GITHUB_SHA." >> "$GITHUB_STEP_SUMMARY"
+            -f upload_to_s3=true -f upload_to_glitchtip=true -f sync_dev_macos=true)"
+          echo "Queued independent macOS build for $GITHUB_SHA. $run_url" >> "$GITHUB_STEP_SUMMARY"

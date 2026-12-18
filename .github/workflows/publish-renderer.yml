@@ -44,6 +44,9 @@ permissions:
 jobs:
   stage:
     timeout-minutes: 20
+    concurrency:
+      group: client-stage-renderer-${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' && 'dev' || github.run_id }}
+      cancel-in-progress: ${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' }}
     environment: BUILD_PRODUCTION
     runs-on: ubuntu-latest
     outputs:

@@ -46,7 +46,24 @@ env:
   TAG: ${{ inputs.tag }}
 
 jobs:
+  current:
+    if: inputs.automatic
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+    outputs:
+      current: ${{ steps.head.outputs.current }}
+    steps:
+      - id: head
+        uses: $/.github/actions/current-dev
+
   prepare:
+    needs: current
+    if: ${{ !cancelled() && (!inputs.automatic || needs.current.outputs.current == 'true') }}
+    concurrency:
+      group: client-prepare-${{ inputs.automatic && github.event_name == 'push' && 'dev' || github.run_id }}
+      cancel-in-progress: ${{ inputs.automatic && github.event_name == 'push' }}
     timeout-minutes: 45
     permissions:
       actions: read
@@ -210,16 +227,7 @@ jobs:
         continue-on-error: true
         env:
           OPERATION_DIGEST: ${{ needs.prepare.outputs.digest }}
-        run: |
-          {
-            echo "### Confirmed client release"
-            echo "- Channel: $CHANNEL"
-            echo "- Source: $SOURCE_SHA"
-            if [[ -n "$TAG" ]]; then echo "- GitHub release: $TAG"; fi
-            if [[ -n "$RENDERER_CHANNEL" ]]; then echo "- Renderer: $RENDERER_CHANNEL/$BUILD_NUMBER"; fi
-            node -p '"- Desktop targets: " + (require("./prepared/operation.json").targets.join(", ") || "unchanged")'
-            echo "- Operation SHA-256: $OPERATION_DIGEST"
-          } >> "$GITHUB_STEP_SUMMARY"
+        run: node .github/scripts/release-summary.mjs
 
       - name: Report retry instructions
         if: failure()

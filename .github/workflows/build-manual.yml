@@ -1,5 +1,5 @@
 name: Build Application (Manual)
-run-name: ${{ inputs.sync_dev_macos && 'Sync dev macOS' || 'Manual build' }} · ${{ inputs.target }} · ${{ inputs.build_os }}
+run-name: ${{ inputs.retry_macos && 'Check macOS capacity' || inputs.sync_dev_macos && 'Sync dev macOS' || 'Manual build' }} · ${{ inputs.target }} · ${{ inputs.build_os }}
 
 on:
   workflow_dispatch:
@@ -59,17 +59,46 @@ on:
         description: "Publish a macOS prerelease for the current dev SHA"
         type: boolean
         default: false
+      retry_macos:
+        description: "Internal capacity check (run ID and attempt, leave empty)"
+        type: string
+        default: ""
 
 concurrency:
   group: ${{ inputs.sync_dev_macos && 'client-dev-macos' || format('build-manual-{0}-{1}', inputs.target, inputs.build_os) }}
   cancel-in-progress: false
+  queue: max
 
 permissions:
   actions: read
   contents: read
 
 jobs:
+  # GitHub only accepts a job rerun after its parent run has completed.
+  # The shared workflow queue serializes this check with the original sync.
+  retry_macos:
+    if: >-
+      inputs.retry_macos != '' && inputs.sync_dev_macos && github.ref == 'refs/heads/dev' &&
+      github.actor == 'github-actions[bot]' && inputs.target == github.sha && inputs.build_os == 'macos-26'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: write
+      checks: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: Retry only an unassigned hosted macOS job
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RETRY_MACOS: ${{ inputs.retry_macos }}
+        run: node .github/scripts/retry-macos.mjs
+
   resolve:
+    if: inputs.retry_macos == ''
     timeout-minutes: 15
     runs-on: ${{ inputs.upload_to_s3 && fromJSON('{"group":"pulsesync","labels":"Linux"}') || 'ubuntu-latest' }}
     environment: BUILD_PRODUCTION
@@ -243,6 +272,37 @@ jobs:
           fi
 
           yarn publish:api "${VERSION_ARGS[@]}"
+
+  check_capacity:
+    name: Check whether macOS needs another runner
+    needs: [resolve, tests, macos_version, build]
+    if: >-
+      always() && inputs.sync_dev_macos && inputs.retry_macos == '' &&
+      github.ref == 'refs/heads/dev' && github.actor == 'github-actions[bot]' &&
+      needs.resolve.result == 'success' && needs.tests.result == 'success' &&
+      needs.macos_version.result == 'success' &&
+      (needs.build.result == 'cancelled' || needs.build.result == 'failure')
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - id: head
+        uses: $/.github/actions/current-dev
+      - name: Queue a capacity check after this attempt finishes
+        if: steps.head.outputs.current == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if (( GITHUB_RUN_ATTEMPT >= 3 )); then
+            echo 'macOS retry limit reached (3 attempts).' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          gh workflow run build-manual.yml --repo "$GITHUB_REPOSITORY" --ref dev \
+            -f target="$GITHUB_SHA" -f build_os=macos-26 -f sync_dev_macos=true \
+            -f retry_macos="$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT"
+          echo "Queued capacity check for attempt $GITHUB_RUN_ATTEMPT. Build errors and manual cancellations are never retried." >> "$GITHUB_STEP_SUMMARY"
 
   stage_renderer:
     needs: [resolve, tests]
