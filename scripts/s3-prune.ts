@@ -341,7 +341,7 @@ export async function pruneUnreferencedDesktopArtifacts(
     if (options?.apply) {
         for (let index = 0; index < deleteObjects.length; index += 1000) {
             const chunk = deleteObjects.slice(index, index + 1000)
-            await client.send(
+            const response = await client.send(
                 new DeleteObjectsCommand({
                     Bucket: bucket,
                     Delete: {
@@ -350,6 +350,17 @@ export async function pruneUnreferencedDesktopArtifacts(
                     },
                 }),
             )
+            if (response.Errors?.length) {
+                const errors = response.Errors
+                const deletedCount = index + chunk.length - errors.length
+                const examples = errors.slice(0, 5).map(error => `${JSON.stringify(error.Key ?? '(unknown key)')}: ${error.Code ?? 'UnknownError'}`)
+                const omittedCount = errors.length - examples.length
+                const omitted = omittedCount > 0 ? ` (${omittedCount} more errors)` : ''
+                throw new Error(
+                    `Failed to prune desktop artifacts under ${branchPrefix}. Removed ${deletedCount}/${deleteObjects.length} objects. ` +
+                        `${errors.length} deletions failed: ${examples.join(', ')}${omitted}`,
+                )
+            }
         }
     }
 

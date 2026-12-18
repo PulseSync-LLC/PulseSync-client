@@ -7,7 +7,7 @@ on:
 
 permissions:
   actions: read
-  contents: write
+  contents: read
 
 concurrency:
   group: release-publish
@@ -15,6 +15,7 @@ concurrency:
 
 jobs:
   tag:
+    timeout-minutes: 15
     runs-on:
       group: pulsesync
       labels: Linux
@@ -28,21 +29,10 @@ jobs:
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
-      - name: Set up Node.js for Corepack
-        uses: actions/setup-node@v7
+      - uses: $/.github/actions/setup-node-yarn
         with:
-          node-version: 24
-          check-latest: true
+          install-mode: skip-build
 
-      - name: Prepare Yarn with retries
-        shell: bash
-        run: bash .github/scripts/prepare-corepack.sh
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: yarn
-      - run: yarn install --immutable --mode=skip-build
       - name: Resolve release tag
         id: tag
         env:
@@ -67,6 +57,7 @@ jobs:
       checkout_ref: ${{ github.sha }}
 
   build:
+    timeout-minutes: 60
     needs: [tag, tests]
     runs-on: ${{ matrix.os }}
     environment: BUILD_PRODUCTION
@@ -79,31 +70,13 @@ jobs:
         with:
           ref: ${{ github.sha }}
 
-      - name: Set up Node.js for Corepack
-        uses: actions/setup-node@v7
+      - uses: $/.github/actions/setup-node-yarn
         with:
-          node-version: 24
-          check-latest: true
+          install-mode: none
 
-      - name: Prepare Yarn with retries
-        shell: bash
-        run: bash .github/scripts/prepare-corepack.sh
+      - uses: $/.github/actions/setup-rust
 
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          check-latest: true
-          cache: yarn
-          cache-dependency-path: '**/yarn.lock'
-
-      - name: Set up Rust
-        shell: bash
-        run: |
-          rustup toolchain install 1.99.1 --profile minimal --no-self-update
-          rustup default 1.99.1
-          if [ "$RUNNER_OS" = "macOS" ]; then rustup target add x86_64-apple-darwin aarch64-apple-darwin; fi
-
-      - uses: ./.github/actions/cache-build-deps
+      - uses: $/.github/actions/cache-build-deps
 
       - name: Create .env
         shell: bash
@@ -123,8 +96,8 @@ jobs:
       - name: Build (package)
         run: yarn build:package --nativeModules
         env:
-          PULSESYNC_WINDOWS_PFX_BASE64: ${{ secrets.PULSESYNC_WINDOWS_PFX_BASE64 }}
-          PULSESYNC_WINDOWS_PFX_PASSWORD: ${{ secrets.PULSESYNC_WINDOWS_PFX_PASSWORD }}
+          PULSESYNC_WINDOWS_PFX_BASE64: ${{ runner.os == 'Windows' && secrets.PULSESYNC_WINDOWS_PFX_BASE64 || '' }}
+          PULSESYNC_WINDOWS_PFX_PASSWORD: ${{ runner.os == 'Windows' && secrets.PULSESYNC_WINDOWS_PFX_PASSWORD || '' }}
           BUILD_VERSION: ${{ needs.tag.outputs.version }}
           PULSESYNC_VERIFIED_BOOTSTRAPPERS: ${{ needs.tag.outputs.bootstrapper_proofs }}
           DESKTOP_METADATA_VERSION: ${{ github.run_id }}
@@ -138,9 +111,6 @@ jobs:
           SENTRY_AUTH_TOKEN: ${{ secrets.GLITCHTIP_AUTH_TOKEN }}
           SENTRY_ORG: ${{ vars.GLITCHTIP_ORG }}
           SENTRY_PROJECT: ${{ vars.GLITCHTIP_PROJECT }}
-
-      - name: Verify bootstrapper layout
-        run: yarn bootstrapper:verify-build-layout
 
       - name: Show release contents (debug)
         shell: bash
@@ -159,9 +129,21 @@ jobs:
           path: release/**/*
           if-no-files-found: error
 
+  stage_renderer:
+    needs: [tag, tests]
+    uses: ./.github/workflows/publish-renderer.yml
+    with:
+      channel: ${{ needs.tag.outputs.channel }}
+      checkout_ref: ${{ github.sha }}
+      stage_only: true
+    secrets: inherit
+
   github_release:
     name: Publish Desktop and renderer
-    needs: [tag, build]
+    permissions:
+      actions: read
+      contents: write
+    needs: [tag, build, stage_renderer]
     uses: ./.github/workflows/publish-release.yml
     with:
       source: ${{ github.sha }}

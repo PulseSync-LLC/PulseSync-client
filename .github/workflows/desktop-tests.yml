@@ -19,6 +19,7 @@ permissions:
 
 jobs:
   common:
+    timeout-minutes: 20
     name: Common checks
     runs-on: ${{ inputs.use_blacksmith && 'blacksmith-4vcpu-ubuntu-2204' || 'ubuntu-latest' }}
 
@@ -28,28 +29,13 @@ jobs:
           ref: ${{ inputs.checkout_ref || github.sha }}
           fetch-depth: 0
 
-      - name: Set up Node.js for Corepack
-        uses: actions/setup-node@v7
+      - uses: $/.github/actions/setup-node-yarn
         with:
-          node-version: 24
-          check-latest: true
+          install-mode: none
 
-      - name: Prepare Yarn with retries
-        shell: bash
-        run: bash .github/scripts/prepare-corepack.sh
-
-      - uses: actions/setup-node@v7
+      - uses: $/.github/actions/setup-rust
         with:
-          node-version: 24
-          check-latest: true
-          cache: yarn
-          cache-dependency-path: '**/yarn.lock'
-
-      - name: Set up Rust
-        shell: bash
-        run: |
-          rustup toolchain install 1.99.1 --profile minimal --component rustfmt --no-self-update
-          rustup default 1.99.1
+          rustfmt: 'true'
 
       - uses: actions/cache@v6
         with:

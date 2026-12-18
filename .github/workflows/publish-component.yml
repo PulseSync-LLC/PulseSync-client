@@ -80,7 +80,7 @@ on:
 
 permissions:
   actions: read
-  contents: write
+  contents: read
 
 concurrency:
   group: runtime-component-publish-${{ inputs.channel }}
@@ -88,6 +88,10 @@ concurrency:
 
 jobs:
   prepare:
+    timeout-minutes: 15
+    # Include reserved draft versions in release discovery.
+    permissions:
+      contents: write
     name: Prepare component release
     runs-on:
       group: pulsesync
@@ -105,27 +109,12 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
           fetch-depth: 0
+          persist-credentials: false
 
       - id: source
         run: echo "sha=$(git rev-parse HEAD^{commit})" >> "$GITHUB_OUTPUT"
 
-      - name: Set up Node.js for Corepack
-        uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          check-latest: true
-
-      - name: Prepare Yarn with retries
-        shell: bash
-        run: bash .github/scripts/prepare-corepack.sh
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: yarn
-
-      - name: Install dependencies
-        run: yarn install --immutable
+      - uses: $/.github/actions/setup-node-yarn
 
       - uses: $/.github/actions/setup-release-runner
         with:
@@ -153,6 +142,7 @@ jobs:
         run: yarn tsx scripts/component-release.ts resolve
 
   build_linux:
+    timeout-minutes: 30
     name: Validate or build ${{ inputs.component }} on Linux
     needs: prepare
     if: inputs.component == 'bootstrapper' || inputs.component == 'desktopCore'
@@ -164,21 +154,9 @@ jobs:
           ref: ${{ needs.prepare.outputs.sha }}
           fetch-depth: 0
 
-      - name: Set up Node.js for Corepack
-        uses: actions/setup-node@v7
+      - uses: $/.github/actions/setup-node-yarn
         with:
-          node-version: 24
-          check-latest: true
-
-      - name: Prepare Yarn with retries
-        shell: bash
-        run: bash .github/scripts/prepare-corepack.sh
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: yarn
-          cache-dependency-path: '**/yarn.lock'
+          install-mode: none
 
       - name: Create environment
         shell: bash
@@ -194,10 +172,9 @@ jobs:
 
       - name: Set up Rust for bootstrapper validation
         if: ${{ inputs.component == 'bootstrapper' }}
-        shell: bash
-        run: |
-          rustup toolchain install 1.99.1 --profile minimal --component rustfmt --no-self-update
-          rustup default 1.99.1
+        uses: $/.github/actions/setup-rust
+        with:
+          rustfmt: 'true'
 
       - name: Validate bootstrapper
         if: ${{ inputs.component == 'bootstrapper' }}
@@ -208,16 +185,16 @@ jobs:
 
       - name: Validate Desktop Core
         if: ${{ inputs.component == 'desktopCore' }}
+        env:
+          BASE_SHA: ${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' && github.event.before || '' }}
+          HEAD_SHA: ${{ needs.prepare.outputs.sha }}
         run: |
           node scripts/verify-desktop-api-version.mjs
           yarn typecheck
 
       - name: Set up Rust for desktop deltas
         if: ${{ inputs.component == 'desktopCore' }}
-        shell: bash
-        run: |
-          rustup toolchain install 1.99.1 --profile minimal --no-self-update
-          rustup default 1.99.1
+        uses: $/.github/actions/setup-rust
 
       - uses: $/.github/actions/cache-build-deps
         if: ${{ inputs.component == 'desktopCore' }}
@@ -260,6 +237,7 @@ jobs:
           if-no-files-found: error
 
   build:
+    timeout-minutes: 45
     name: Build ${{ inputs.component }} (${{ matrix.os }})
     needs: [prepare, build_linux]
     if: >-
@@ -279,29 +257,11 @@ jobs:
         with:
           ref: ${{ needs.prepare.outputs.sha }}
 
-      - name: Set up Node.js for Corepack
-        uses: actions/setup-node@v7
+      - uses: $/.github/actions/setup-node-yarn
         with:
-          node-version: 24
-          check-latest: true
+          install-mode: none
 
-      - name: Prepare Yarn with retries
-        shell: bash
-        run: bash .github/scripts/prepare-corepack.sh
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          check-latest: true
-          cache: yarn
-          cache-dependency-path: "**/yarn.lock"
-
-      - name: Set up Rust
-        shell: bash
-        run: |
-          rustup toolchain install 1.99.1 --profile minimal --no-self-update
-          rustup default 1.99.1
-          if [ "$RUNNER_OS" = "macOS" ]; then rustup target add x86_64-apple-darwin aarch64-apple-darwin; fi
+      - uses: $/.github/actions/setup-rust
 
       - uses: $/.github/actions/cache-build-deps
 
@@ -323,8 +283,8 @@ jobs:
       - name: Build component and prepare GitHub assets
         env:
           BUILD_VERSION: ${{ needs.prepare.outputs.build_version }}
-          PULSESYNC_WINDOWS_PFX_BASE64: ${{ secrets.PULSESYNC_WINDOWS_PFX_BASE64 }}
-          PULSESYNC_WINDOWS_PFX_PASSWORD: ${{ secrets.PULSESYNC_WINDOWS_PFX_PASSWORD }}
+          PULSESYNC_WINDOWS_PFX_BASE64: ${{ runner.os == 'Windows' && secrets.PULSESYNC_WINDOWS_PFX_BASE64 || '' }}
+          PULSESYNC_WINDOWS_PFX_PASSWORD: ${{ runner.os == 'Windows' && secrets.PULSESYNC_WINDOWS_PFX_PASSWORD || '' }}
           DESKTOP_METADATA_VERSION: ${{ github.run_id }}
           GITHUB_TOKEN: ${{ github.token }}
           GLITCHTIP_SOURCEMAPS: "0"
@@ -353,12 +313,26 @@ jobs:
           path: out/component-s3-release/**/*
           if-no-files-found: error
 
+  stage_renderer:
+    needs: prepare
+    if: inputs.publish_renderer
+    uses: ./.github/workflows/publish-renderer.yml
+    with:
+      channel: ${{ inputs.channel }}
+      checkout_ref: ${{ needs.prepare.outputs.sha }}
+      stage_only: true
+    secrets: inherit
+
   release:
     name: Publish prepared component
-    needs: [prepare, build_linux, build]
+    permissions:
+      actions: read
+      contents: write
+    needs: [prepare, build_linux, build, stage_renderer]
     if: >-
       ${{
         !cancelled() && needs.prepare.result == 'success' &&
+        (needs.stage_renderer.result == 'success' || (!inputs.publish_renderer && needs.stage_renderer.result == 'skipped')) &&
         (inputs.component == 'desktopCore' && needs.build_linux.result == 'success' || needs.build.result == 'success')
       }}
     uses: ./.github/workflows/publish-release.yml

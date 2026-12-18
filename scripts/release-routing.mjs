@@ -9,8 +9,9 @@ import { parse } from 'yaml'
 import { classifyCommonPush } from './classify-common-changes.mjs'
 import { classifyCorePackagePush } from './classify-core-package-changes.mjs'
 import { classifyDependencyPush } from './classify-dependency-changes.mjs'
-import { manifestName, readObject, required, sourceSha, stateKey, targetDists } from './release-state.js'
-import { verifyRuntimeVersions } from './verify-runtime-versions.mjs'
+import { manifestName, readObject, required, sourceSha, stateKey, targetDists, targetRunners } from './release-state.js'
+import { verifyDesktopApiVersion } from './verify-desktop-api-version.mjs'
+import { isBootstrapperInput, isHostInput, verifyRuntimeVersions } from './verify-runtime-versions.mjs'
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 32 * 1024 * 1024 }).trim()
 const commit = /^[a-f0-9]{40}$/u
@@ -30,22 +31,21 @@ export function classifyRelease(base, head) {
     const deps = matching('dependencies').length ? classifyDependencyPush(base) : {}
     return {
         host:
+            changed.some(isHostInput) ||
             matching('desktop').length > 0 ||
             common.desktop ||
             !!deps.desktop ||
             (!!matching('core_package').length && classifyCorePackagePush(base).desktop),
         desktopCore: matching('desktop_core').length > 0 || common.desktop_core,
-        bootstrapper: matching('bootstrapper').length > 0,
+        bootstrapper: changed.some(isBootstrapperInput) || matching('bootstrapper').length > 0,
         renderer: matching('renderer').length > 0 || common.renderer || !!deps.renderer,
         retention: matching('retention').length > 0,
     }
 }
 
-// A component can be newer than the rest of the same target. In particular a renderer-only
-// publication must never advance the desktopCore baseline of a failed or superseded run.
-export function routeDev(state, head, before, classify = classifyRelease, ancestor = base => git('merge-base', '--is-ancestor', base, head)) {
+function compareSources(head, classify = classifyRelease, ancestor = base => git('merge-base', '--is-ancestor', base, head)) {
     const cache = new Map()
-    const since = base => {
+    return base => {
         if (!commit.test(base)) throw new Error('No confirmed source SHA')
         if (!cache.has(base)) {
             ancestor(base)
@@ -53,18 +53,46 @@ export function routeDev(state, head, before, classify = classifyRelease, ancest
         }
         return cache.get(base)
     }
+}
+
+// Use each component's confirmed SHA. A renderer publication never advances a
+// desktop baseline, and missing history only invalidates the affected platforms.
+function routeTargets(state, before, since, buildOs) {
     try {
         if (!state?.targets || !state.renderer?.sha) throw new Error('No confirmed release for this channel')
-        const targets = targetDists('all').map(dist => state.targets[dist].sources)
-        const changed = (name, group = name) => targets.some(sources => since(sources[name])[group])
+        const targets = targetDists(buildOs).map(dist => state.targets[dist]?.sources)
+        const changed = (name, group = name) => targets.some(sources => since(sources?.[name])[group])
         const bootstrapper = changed('bootstrapper')
         const desktop_core = changed('desktopCore')
         const desktop = changed('host') || changed('artifactWorker', 'host') || changed('pulsesyncNative', 'host') || (bootstrapper && desktop_core)
         const renderer = since(state.renderer.sha).renderer
         return { desktop, desktop_core, bootstrapper, renderer, retention: since(before).retention }
     } catch (error) {
-        console.warn(`Release history is incomplete, checking all targets: ${error.message}`)
+        console.warn(`Release history is incomplete, checking ${buildOs}: ${error.message}`)
         return { desktop: true, desktop_core: true, bootstrapper: true, renderer: true, retention: true }
+    }
+}
+
+export function routeDev(state, head, before, classify, ancestor) {
+    return routeTargets(state, before, compareSources(head, classify, ancestor), 'all')
+}
+
+const pending = result => result.desktop || result.desktop_core || result.bootstrapper
+
+export function planDev(state, head, before) {
+    const since = compareSources(head)
+    const route = os => routeTargets(state, before, since, os)
+    const primary = targetRunners('windows+linux').filter(os => pending(route(os)))
+    const buildOs = primary.length === 1 ? primary[0] : 'windows+linux'
+    const current = route(buildOs)
+    const mac = route('macos-26')
+    // Desktop Core is portable. Keep a single Linux job for a shared core-only release.
+    const includeMac = primary.length === 2 && !current.desktop && current.desktop_core && !mac.desktop && mac.desktop_core
+    return {
+        ...current,
+        build_os: includeMac ? 'all' : buildOs,
+        matrix: JSON.stringify(primary),
+        sync_macos: pending(mac) && !includeMac,
     }
 }
 
@@ -89,10 +117,10 @@ function baselineSha(source, component, published, version) {
     return null
 }
 
-async function verify(channel, state, head) {
+async function verify(channel, state, head, buildOs) {
     const proofs = {}
     const checks = new Map()
-    for (const dist of targetDists(process.env.BUILD_OS || 'all')) {
+    for (const dist of targetDists(buildOs)) {
         const current = await readObject(`builds/app/${channel}/${manifestName(dist)}`)
         if (!current) continue
         if (current.channel !== channel || !current.targets?.[dist]) throw new Error(`Unexpected published manifest for ${channel}/${dist}`)
@@ -125,16 +153,49 @@ async function verify(channel, state, head) {
     output({ bootstrapper_proofs: JSON.stringify(proofs) })
 }
 
+// A push after a failed run can include unpublished API changes outside event.before..HEAD.
+async function verifyPublishedApi(channel, state, head) {
+    const bases = new Set()
+    const ui = process.env.RENDERER_CHANNEL
+    if (ui) {
+        const rendererState = ui === channel ? state : await readObject(stateKey(ui))
+        if (rendererState?.renderer) bases.add(rendererState.renderer.sha)
+    }
+    if (process.env.BUILD_OS && (!process.env.COMPONENT || process.env.COMPONENT === 'desktopCore')) {
+        for (const dist of targetDists(process.env.BUILD_OS)) {
+            const base = state?.targets?.[dist]?.sources?.desktopCore
+            if (base) bases.add(base)
+        }
+    }
+    for (const base of bases) {
+        if (!commit.test(base)) throw new Error('Invalid published Desktop API source SHA')
+        const { errors } = verifyDesktopApiVersion(base, head, process.cwd(), true)
+        if (errors.length) throw new Error(`Published source ${base}: ${errors.join('\n')}`)
+    }
+}
+
 async function main() {
     const channel = required('CHANNEL')
     const state = await readObject(stateKey(channel))
     const head = sourceSha()
+    if (process.argv[2] === 'verify-api') return verifyPublishedApi(channel, state, head)
     if (process.argv[2] === 'dev') {
-        const route = routeDev(state, head, process.env.BEFORE_SHA)
+        const route = planDev(state, head, process.env.BEFORE_SHA)
         output(route)
+        if (process.env.GITHUB_STEP_SUMMARY) {
+            const component = route.desktop ? 'Desktop' : route.desktop_core ? 'Desktop Core' : route.bootstrapper ? 'Bootstrapper' : ''
+            const summary = [
+                '### Dev release plan',
+                component ? `- ${component} · ${targetDists(route.build_os).join(', ')}` : '- No primary desktop changes',
+                `- Renderer · ${route.renderer ? 'publish' : 'unchanged'}`,
+                ...(route.sync_macos ? ['- macOS · separate dev build after the primary jobs succeed'] : []),
+            ]
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary.join('\n') + '\n')
+        }
         if (!route.desktop) return
+        return verify(channel, state, head, route.build_os)
     }
-    await verify(channel, state, head)
+    await verify(channel, state, head, process.env.BUILD_OS || 'all')
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {

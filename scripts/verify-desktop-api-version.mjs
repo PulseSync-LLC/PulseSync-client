@@ -37,10 +37,10 @@ export function checkDesktopApiVersion({ changedFiles, before, after }) {
 }
 
 // With no head, include staged and unstaged changes for local verification.
-export function verifyDesktopApiVersion(base, head = null, root = process.cwd()) {
+export function verifyDesktopApiVersion(base, head = null, root = process.cwd(), exactBase = false) {
     const baseSha = git(root, ['rev-parse', '--verify', `${base}^{commit}`])
     const headSha = head ? git(root, ['rev-parse', '--verify', `${head}^{commit}`]) : null
-    const mergeBase = headSha ? git(root, ['merge-base', baseSha, headSha]) : baseSha
+    const mergeBase = headSha && !exactBase ? git(root, ['merge-base', baseSha, headSha]) : baseSha
     const changedFiles = git(root, ['diff', '--name-only', '--no-renames', '-z', mergeBase, ...(headSha ? [headSha] : []), '--'])
         .split('\0')
         .filter(Boolean)
@@ -55,7 +55,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
         const worktree = process.argv.includes('--worktree')
         const head = worktree ? null : process.env.HEAD_SHA || 'HEAD'
         const base = process.env.BASE_SHA && !/^0+$/u.test(process.env.BASE_SHA) ? process.env.BASE_SHA : worktree ? 'HEAD' : `${head}^`
-        const result = verifyDesktopApiVersion(base, head)
+        const result = verifyDesktopApiVersion(base, head, process.cwd(), process.env.GITHUB_EVENT_NAME === 'push')
         if (result.errors.length) throw new Error(result.errors.join('\n'))
         console.log(`Desktop API version OK (API inputs: ${result.apiChanges.length})`)
     } catch (error) {

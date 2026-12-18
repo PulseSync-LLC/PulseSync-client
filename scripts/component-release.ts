@@ -8,12 +8,8 @@ import path from 'node:path'
 import semver from 'semver'
 
 import { fetchWithRetry } from './network-retry.js'
+import { manifestName, platforms, targetRunners } from './release-state.js'
 
-const platforms: Record<string, [string, string]> = {
-    'macos-26': ['desktop-update-hybrid-darwin-universal.json', 'darwin-universal'],
-    'ubuntu-latest': ['desktop-update-linux-x64.json', 'linux-x64'],
-    'windows-2025': ['desktop-update-win32-x64.json', 'win32-x64'],
-}
 const components = ['desktopCore', 'artifactWorker', 'pulsesyncNative', 'bootstrapper']
 
 function requiredEnv(name: string): string {
@@ -73,9 +69,8 @@ function resolveRelease(): void {
     const mode = requiredEnv('RELEASE_MODE')
     if (!['dev', 'beta'].includes(channel)) throw new Error(`Unsupported channel: ${channel}`)
     if (!components.includes(component)) throw new Error(`Unsupported component: ${component}`)
-    if (buildOs !== 'all' && !Object.hasOwn(platforms, buildOs)) throw new Error(`Unsupported platform: ${buildOs}`)
     if (!['new', 'reuse-latest'].includes(mode)) throw new Error(`Unsupported release mode: ${mode}`)
-    const matrix = buildOs === 'all' ? ['ubuntu-latest', 'windows-2025', 'macos-26'] : [buildOs]
+    const matrix = targetRunners(buildOs)
     let tag: string
     if (mode === 'reuse-latest') {
         if (!['dev', 'beta'].includes(channel) || component !== 'bootstrapper') {
@@ -89,7 +84,7 @@ function resolveRelease(): void {
                 release.draft === false &&
                 release.prerelease === (channel === 'dev') &&
                 tagPattern.test(release.tag_name) &&
-                matrix.every(os => release.assets?.some((asset: { name: string }) => asset.name === platforms[os][0])),
+                matrix.every(os => release.assets?.some((asset: { name: string }) => asset.name === manifestName(platforms[os]))),
         )
 
         if (!release) {
@@ -126,7 +121,7 @@ function resolveRelease(): void {
     }
     output({
         matrix: JSON.stringify(matrix),
-        targets: JSON.stringify(matrix.map(os => platforms[os][1])),
+        targets: JSON.stringify(matrix.map(os => platforms[os])),
         tag,
         build_version: tag.replace(/^v/u, ''),
         prerelease: String(channel !== 'beta'),
@@ -154,7 +149,7 @@ async function validateRelease(): Promise<void> {
     if (!matrix.length || new Set(matrix).size !== matrix.length || matrix.some(os => !Object.hasOwn(platforms, os))) {
         throw new Error('Invalid release platform matrix')
     }
-    const expected = matrix.map(os => platforms[os])
+    const expected = matrix.map(os => [manifestName(platforms[os]), platforms[os]])
     const versions = new Set<string>()
     for (const root of ['component-s3-assets', 'component-release-assets']) {
         const files = filesIn(root)

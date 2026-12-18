@@ -15,9 +15,6 @@ on:
       renderer_build:
         type: string
         default: ''
-      upload_to_glitchtip:
-        type: boolean
-        default: true
       build_os:
         type: string
         default: ''
@@ -49,78 +46,11 @@ env:
   TAG: ${{ inputs.tag }}
 
 jobs:
-  renderer:
-    if: inputs.renderer_channel != ''
-    runs-on: ubuntu-latest
-    environment: BUILD_PRODUCTION
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ inputs.source }}
-          fetch-depth: 0
-
-      - name: Set up Node.js for Corepack
-        uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          check-latest: true
-
-      - name: Prepare Yarn with retries
-        shell: bash
-        run: bash .github/scripts/prepare-corepack.sh
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          check-latest: true
-          cache: yarn
-          cache-dependency-path: '**/yarn.lock'
-
-      - name: Create .env
-        shell: bash
-        env:
-          ENV_FILE: ${{ secrets.ENV_FILE }}
-        run: |
-          if [ -n "$ENV_FILE" ]; then
-            printf '%s' "$ENV_FILE" > .env
-          fi
-
-      - name: Install deps
-        run: yarn install --immutable
-
-      - name: Check renderer
-        run: |
-          node scripts/verify-desktop-api-version.mjs
-          yarn typecheck
-          yarn lint
-
-      - name: Check Sentry CLI
-        if: inputs.upload_to_glitchtip
-        run: yarn exec sentry-cli --version
-
-      - name: Build remote renderer without switching either source
-        run: node --import tsx/esm scripts/renderer/remote-renderer.ts stage --channel "$RENDERER_CHANNEL" --out-dir prepared/renderer
-        env:
-          PULSESYNC_REMOTE_RENDERER_BUILD_NUMBER: ${{ env.BUILD_NUMBER }}
-          GLITCHTIP_SOURCEMAPS: ${{ inputs.upload_to_glitchtip && '1' || '0' }}
-          GLITCHTIP_SOURCEMAPS_UPLOAD: ${{ inputs.upload_to_glitchtip && '1' || '0' }}
-          SENTRY_URL: https://issues.pulsesync.dev
-          SENTRY_AUTH_TOKEN: ${{ secrets.GLITCHTIP_AUTH_TOKEN }}
-          SENTRY_ORG: ${{ vars.GLITCHTIP_ORG }}
-          SENTRY_PROJECT: ${{ vars.GLITCHTIP_PROJECT }}
-
-      - name: Save staged renderer
-        uses: actions/upload-artifact@v7
-        with:
-          name: staged-renderer-${{ github.run_id }}
-          path: prepared/renderer/
-          if-no-files-found: error
-          compression-level: 0
-          include-hidden-files: true
-
   prepare:
-    needs: renderer
-    if: ${{ !cancelled() && (needs.renderer.result == 'success' || (inputs.renderer_channel == '' && needs.renderer.result == 'skipped')) }}
+    timeout-minutes: 45
+    permissions:
+      actions: read
+      contents: read
     runs-on: &storage_runner
       group: pulsesync
       labels: Linux
@@ -133,29 +63,17 @@ jobs:
           ref: ${{ inputs.source }}
           fetch-depth: 0
 
-      - name: Set up Node.js for Corepack
-        uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          check-latest: true
-
-      - name: Prepare Yarn with retries
-        shell: bash
-        run: bash .github/scripts/prepare-corepack.sh
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: yarn
-          cache-dependency-path: '**/yarn.lock'
-
-      - name: Install deps
-        run: yarn install --immutable
+      - uses: $/.github/actions/setup-node-yarn
 
       - uses: $/.github/actions/setup-release-runner
         with:
           env-file: ${{ secrets.ENV_FILE }}
           github-cli: ${{ inputs.release_mode == 'reuse-latest' }}
+
+      - name: Check Desktop API against confirmed releases
+        env:
+          BUILD_OS: ${{ inputs.build_os }}
+        run: yarn tsx scripts/release-routing.mjs verify-api
 
       - name: Download staged renderer
         if: inputs.renderer_channel != ''
@@ -168,7 +86,7 @@ jobs:
         if: inputs.build_os != '' && inputs.component == ''
         uses: actions/download-artifact@v8
         with:
-          pattern: ${{ inputs.build_os == 'windows+linux' && 'release-@(ubuntu-latest|windows-2025)' || 'release-*' }}
+          pattern: release-*
           path: prepared/s3
           merge-multiple: true
 
@@ -230,6 +148,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: prepared-client-${{ github.run_id }}
+          retention-days: 14
           path: prepared/
           if-no-files-found: error
           compression-level: 0
@@ -243,6 +162,7 @@ jobs:
           rm -rf -- prepared component-release-assets component-s3-assets component-s3-publish current-release-manifests
 
   activate:
+    timeout-minutes: 60
     needs: prepare
     if: ${{ !cancelled() && needs.prepare.result == 'success' }}
     environment: BUILD_PRODUCTION
@@ -250,31 +170,14 @@ jobs:
     # Both channels share one Pages repository. Never cancel a writer halfway through.
     concurrency:
       group: client-release-activation
+      queue: max
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.source }}
 
-      - name: Set up Node.js for Corepack
-        uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          check-latest: true
-
-      - name: Prepare Yarn with retries
-        shell: bash
-        run: bash .github/scripts/prepare-corepack.sh
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          check-latest: true
-          cache: yarn
-          cache-dependency-path: '**/yarn.lock'
-
-      - name: Install deps
-        run: yarn install --immutable
+      - uses: $/.github/actions/setup-node-yarn
 
       - uses: $/.github/actions/setup-release-runner
         with:
@@ -303,9 +206,24 @@ jobs:
           AUTOMATIC: ${{ inputs.automatic }}
         run: yarn tsx scripts/release-operation.ts activate
 
+      - name: Report confirmed release
+        continue-on-error: true
+        env:
+          OPERATION_DIGEST: ${{ needs.prepare.outputs.digest }}
+        run: |
+          {
+            echo "### Confirmed client release"
+            echo "- Channel: $CHANNEL"
+            echo "- Source: $SOURCE_SHA"
+            if [[ -n "$TAG" ]]; then echo "- GitHub release: $TAG"; fi
+            if [[ -n "$RENDERER_CHANNEL" ]]; then echo "- Renderer: $RENDERER_CHANNEL/$BUILD_NUMBER"; fi
+            node -p '"- Desktop targets: " + (require("./prepared/operation.json").targets.join(", ") || "unchanged")'
+            echo "- Operation SHA-256: $OPERATION_DIGEST"
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Report retry instructions
         if: failure()
-        run: echo "Re-run failed jobs to resume this exact operation. Conflicting source, asset, release or manifest changes require investigation." >> "$GITHUB_STEP_SUMMARY"
+        run: echo "Use Re-run failed jobs only while the prepared operation and its baselines are valid. Check dev HEAD and any partially switched manifests before retrying." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Remove release files from the server workspace
         if: always()

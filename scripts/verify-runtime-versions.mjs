@@ -27,6 +27,9 @@ const bootstrapperInputs = [
     /^scripts\/(?:code-signing\.ts|windows-sign\.)/u,
 ]
 
+export const isHostInput = file => hostInputs.some(pattern => pattern.test(file))
+export const isBootstrapperInput = file => bootstrapperInputs.some(pattern => pattern.test(file))
+
 function git(root, args) {
     return execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] })
 }
@@ -50,9 +53,9 @@ function bootstrapperVersion(text) {
 }
 
 export function checkRuntimeVersions({ changedFiles, before, after, hostSources = new Set(), dependencies }) {
-    const hostChanges = changedFiles.filter(file => hostInputs.some(pattern => pattern.test(file)) || hostSources.has(file))
+    const hostChanges = changedFiles.filter(file => isHostInput(file) || hostSources.has(file))
     if (dependencies?.desktop) hostChanges.push(...dependencies.details)
-    const bootstrapperChanges = changedFiles.filter(file => bootstrapperInputs.some(pattern => pattern.test(file)))
+    const bootstrapperChanges = changedFiles.filter(isBootstrapperInput)
     const errors = []
     for (const [name, manifest, oldVersion, newVersion, changes] of [
         ['Host', 'package.json', before.host, after.host, hostChanges],
@@ -83,7 +86,7 @@ export function verifyRuntimeVersions(base, head, root = process.cwd(), exactBas
     const oldPackage = JSON.parse(previous.read('package.json'))
     const newPackage = JSON.parse(current.read('package.json'))
     const hostSources = new Set()
-    if (changedFiles.some(file => file.startsWith('src/') && !hostInputs.some(pattern => pattern.test(file)))) {
+    if (changedFiles.some(file => file.startsWith('src/') && !isHostInput(file))) {
         // Check both sides so deleting an import or renaming a dependency cannot hide host ownership.
         for (const ref of new Set([base, mergeBase, head])) {
             const snapshot = readSnapshot(root, ref)

@@ -29,13 +29,22 @@ on:
         required: false
         type: string
         default: ''
+      stage_only:
+        description: Stage assets for a caller that has already run Desktop Tests
+        type: boolean
+        default: false
+      skip_glitchtip:
+        type: boolean
+        default: false
 
 permissions:
   actions: read
-  contents: write
+  contents: read
 
 jobs:
-  resolve:
+  stage:
+    timeout-minutes: 20
+    environment: BUILD_PRODUCTION
     runs-on: ubuntu-latest
     outputs:
       sha: ${{ steps.source.outputs.sha }}
@@ -43,14 +52,70 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.checkout_ref || github.sha }}
+          fetch-depth: 0
+
       - id: source
         run: echo "sha=$(git rev-parse HEAD^{commit})" >> "$GITHUB_OUTPUT"
 
+      - uses: $/.github/actions/setup-node-yarn
+        with:
+          install-mode: none
+
+      - name: Create .env
+        shell: bash
+        env:
+          ENV_FILE: ${{ secrets.ENV_FILE }}
+        run: |
+          if [ -n "$ENV_FILE" ]; then
+            printf '%s' "$ENV_FILE" > .env
+          fi
+
+      - name: Install deps
+        run: yarn install --immutable
+
+      - name: Check standalone renderer
+        if: ${{ !inputs.stage_only }}
+        env:
+          BASE_SHA: ${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' && github.event.before || '' }}
+          HEAD_SHA: ${{ steps.source.outputs.sha }}
+        run: |
+          node scripts/verify-desktop-api-version.mjs
+          yarn typecheck
+          yarn lint
+
+      - name: Check Sentry CLI
+        if: ${{ !inputs.skip_glitchtip }}
+        run: yarn exec sentry-cli --version
+
+      - name: Build remote renderer without switching either source
+        run: node --import tsx/esm scripts/renderer/remote-renderer.ts stage --channel "$RENDERER_CHANNEL" --out-dir prepared/renderer
+        env:
+          SOURCE_SHA: ${{ steps.source.outputs.sha }}
+          RENDERER_CHANNEL: ${{ inputs.channel }}
+          PULSESYNC_REMOTE_RENDERER_BUILD_NUMBER: ${{ inputs.build_number || github.run_id }}
+          GLITCHTIP_SOURCEMAPS: ${{ !inputs.skip_glitchtip && '1' || '0' }}
+          GLITCHTIP_SOURCEMAPS_UPLOAD: ${{ !inputs.skip_glitchtip && '1' || '0' }}
+          SENTRY_URL: https://issues.pulsesync.dev
+          SENTRY_AUTH_TOKEN: ${{ secrets.GLITCHTIP_AUTH_TOKEN }}
+          SENTRY_ORG: ${{ vars.GLITCHTIP_ORG }}
+          SENTRY_PROJECT: ${{ vars.GLITCHTIP_PROJECT }}
+
+      - name: Save staged renderer
+        uses: actions/upload-artifact@v7
+        with:
+          name: staged-renderer-${{ github.run_id }}
+          retention-days: 3
+          path: prepared/renderer/
+          if-no-files-found: error
+          compression-level: 0
+          include-hidden-files: true
+
   publish:
-    needs: resolve
+    needs: stage
+    if: ${{ !inputs.stage_only }}
     uses: ./.github/workflows/publish-release.yml
     with:
-      source: ${{ needs.resolve.outputs.sha }}
+      source: ${{ needs.stage.outputs.sha }}
       channel: ${{ inputs.channel }}
       renderer_channel: ${{ inputs.channel }}
       renderer_build: ${{ inputs.build_number || '' }}

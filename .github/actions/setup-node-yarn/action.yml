@@ -1,0 +1,40 @@
+name: Set up Node.js and Yarn
+description: Prepare Corepack and the Yarn cache, then install dependencies when requested
+
+inputs:
+  install-mode:
+    description: Dependency install mode (immutable, skip-build, or none)
+    default: immutable
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Node.js for Corepack
+      uses: actions/setup-node@v7
+      with:
+        node-version: 24
+        check-latest: true
+
+    - name: Prepare Yarn with retries
+      shell: bash
+      run: bash .github/scripts/prepare-corepack.sh
+
+    - name: Restore Yarn cache
+      uses: actions/setup-node@v7
+      with:
+        node-version: 24
+        check-latest: true
+        cache: yarn
+        cache-dependency-path: '**/yarn.lock'
+
+    - name: Install dependencies
+      if: inputs.install-mode != 'none'
+      shell: bash
+      env:
+        INSTALL_MODE: ${{ inputs.install-mode }}
+      run: |
+        case "$INSTALL_MODE" in
+          immutable) yarn install --immutable ;;
+          skip-build) yarn install --immutable --mode=skip-build ;;
+          *) echo "::error::Unsupported install mode: $INSTALL_MODE"; exit 1 ;;
+        esac

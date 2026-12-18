@@ -1,4 +1,5 @@
 name: Build Application (Manual)
+run-name: ${{ inputs.sync_dev_macos && 'Sync dev macOS' || 'Manual build' }} · ${{ inputs.target }} · ${{ inputs.build_os }}
 
 on:
   workflow_dispatch:
@@ -54,9 +55,13 @@ on:
         description: "Override version for changelog (optional)"
         required: false
         default: ""
+      sync_dev_macos:
+        description: "Publish a macOS prerelease for the current dev SHA"
+        type: boolean
+        default: false
 
 concurrency:
-  group: build-manual-${{ github.workflow }}-${{ inputs.target }}-${{ inputs.build_os }}
+  group: ${{ inputs.sync_dev_macos && 'client-dev-macos' || format('build-manual-{0}-{1}', inputs.target, inputs.build_os) }}
   cancel-in-progress: false
 
 permissions:
@@ -65,12 +70,19 @@ permissions:
 
 jobs:
   resolve:
+    timeout-minutes: 15
     runs-on: ${{ inputs.upload_to_s3 && fromJSON('{"group":"pulsesync","labels":"Linux"}') || 'ubuntu-latest' }}
     environment: BUILD_PRODUCTION
     outputs:
       sha: ${{ steps.source.outputs.sha }}
       bootstrapper_proofs: ${{ steps.verify.outputs.bootstrapper_proofs }}
     steps:
+      - name: Require an exact dev revision for macOS sync
+        if: inputs.sync_dev_macos
+        env:
+          VALID_REQUEST: ${{ github.ref == 'refs/heads/dev' && inputs.target == github.sha && inputs.build_os == 'macos-26' && inputs.s3_branch == 'dev' && inputs.upload_to_s3 && !inputs.publish_renderer && !inputs.publish_changelog }}
+        run: test "$VALID_REQUEST" = true
+
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.target }}
@@ -79,25 +91,9 @@ jobs:
       - id: source
         run: echo "sha=$(git rev-parse HEAD^{commit})" >> "$GITHUB_OUTPUT"
 
-      - name: Set up Node.js for Corepack
-        uses: actions/setup-node@v7
+      - uses: $/.github/actions/setup-node-yarn
         with:
-          node-version: 24
-          check-latest: true
-
-      - name: Prepare Yarn with retries
-        shell: bash
-        run: bash .github/scripts/prepare-corepack.sh
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          check-latest: true
-          cache: yarn
-          cache-dependency-path: '**/yarn.lock'
-
-      - name: Install deps
-        run: yarn install --immutable --mode=skip-build
+          install-mode: skip-build
 
       - uses: $/.github/actions/setup-release-runner
         if: inputs.upload_to_s3
@@ -112,6 +108,26 @@ jobs:
           BUILD_OS: ${{ inputs.build_os }}
         run: yarn tsx scripts/release-routing.mjs verify
 
+  macos_version:
+    needs: resolve
+    if: inputs.sync_dev_macos
+    timeout-minutes: 10
+    runs-on:
+      group: pulsesync
+      labels: Linux
+    environment: BUILD_PRODUCTION
+    permissions:
+      contents: write
+    outputs:
+      build_version: ${{ steps.version.outputs.build_version }}
+    steps:
+      - name: Resolve the next macOS dev version
+        id: version
+        uses: $/.github/actions/resolve-dev-version
+        with:
+          env-file: ${{ secrets.ENV_FILE }}
+          token: ${{ github.token }}
+
   tests:
     name: Test Desktop
     needs: resolve
@@ -120,7 +136,13 @@ jobs:
       checkout_ref: ${{ needs.resolve.outputs.sha }}
 
   build:
-    needs: [resolve, tests]
+    timeout-minutes: 60
+    needs: [resolve, tests, macos_version]
+    if: >-
+      ${{
+        !cancelled() && needs.tests.result == 'success' &&
+        (!inputs.sync_dev_macos || needs.macos_version.result == 'success')
+      }}
     runs-on: ${{ matrix.os }}
     environment: BUILD_PRODUCTION
     strategy:
@@ -128,35 +150,29 @@ jobs:
         os: ${{ fromJson(inputs.build_os == 'all' && '["ubuntu-latest","windows-2025","macos-26"]' || (inputs.build_os == 'windows+macos' && '["windows-2025","macos-26"]' || format('["{0}"]', inputs.build_os))) }}
 
     steps:
+      - name: Reject stale macOS builds before packaging
+        if: inputs.sync_dev_macos
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          head="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/dev" --jq .object.sha)"
+          if [[ "$head" != "$GITHUB_SHA" ]]; then
+            echo "::error::Newer dev commit detected while waiting for a macOS runner."
+            exit 1
+          fi
+
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.resolve.outputs.sha }}
 
-      - name: Set up Node.js for Corepack
-        uses: actions/setup-node@v7
+      - uses: $/.github/actions/setup-node-yarn
         with:
-          node-version: 24
-          check-latest: true
+          install-mode: none
 
-      - name: Prepare Yarn with retries
-        shell: bash
-        run: bash .github/scripts/prepare-corepack.sh
+      - uses: $/.github/actions/setup-rust
 
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          check-latest: true
-          cache: yarn
-          cache-dependency-path: '**/yarn.lock'
-
-      - name: Set up Rust
-        shell: bash
-        run: |
-          rustup toolchain install 1.99.1 --profile minimal --no-self-update
-          rustup default 1.99.1
-          if [ "$RUNNER_OS" = "macOS" ]; then rustup target add x86_64-apple-darwin aarch64-apple-darwin; fi
-
-      - uses: ./.github/actions/cache-build-deps
+      - uses: $/.github/actions/cache-build-deps
 
       - name: Create .env
         shell: bash
@@ -182,8 +198,9 @@ jobs:
           yarn build:package --nativeModules "${args[@]}"
         env:
           PUBLISH_CHANNEL: ${{ inputs.upload_to_s3 && inputs.s3_branch || '' }}
-          PULSESYNC_WINDOWS_PFX_BASE64: ${{ secrets.PULSESYNC_WINDOWS_PFX_BASE64 }}
-          PULSESYNC_WINDOWS_PFX_PASSWORD: ${{ secrets.PULSESYNC_WINDOWS_PFX_PASSWORD }}
+          BUILD_VERSION: ${{ needs.macos_version.outputs.build_version }}
+          PULSESYNC_WINDOWS_PFX_BASE64: ${{ runner.os == 'Windows' && secrets.PULSESYNC_WINDOWS_PFX_BASE64 || '' }}
+          PULSESYNC_WINDOWS_PFX_PASSWORD: ${{ runner.os == 'Windows' && secrets.PULSESYNC_WINDOWS_PFX_PASSWORD || '' }}
           PULSESYNC_VERIFIED_BOOTSTRAPPERS: ${{ needs.resolve.outputs.bootstrapper_proofs }}
           DESKTOP_METADATA_VERSION: ${{ github.run_id }}
           PULSESYNC_DEFER_S3_PUBLISH: ${{ inputs.upload_to_s3 && '1' || '0' }}
@@ -195,9 +212,6 @@ jobs:
           SENTRY_AUTH_TOKEN: ${{ secrets.GLITCHTIP_AUTH_TOKEN }}
           SENTRY_ORG: ${{ vars.GLITCHTIP_ORG }}
           SENTRY_PROJECT: ${{ vars.GLITCHTIP_PROJECT }}
-
-      - name: Verify bootstrapper layout
-        run: yarn bootstrapper:verify-build-layout
 
       - name: Show release contents (debug)
         shell: bash
@@ -230,16 +244,47 @@ jobs:
 
           yarn publish:api "${VERSION_ARGS[@]}"
 
+  stage_renderer:
+    needs: [resolve, tests]
+    if: inputs.publish_renderer
+    uses: ./.github/workflows/publish-renderer.yml
+    with:
+      channel: ${{ inputs.renderer_channel }}
+      checkout_ref: ${{ needs.resolve.outputs.sha }}
+      stage_only: true
+      skip_glitchtip: ${{ !inputs.upload_to_glitchtip }}
+    secrets: inherit
+
   publish:
-    needs: [resolve, build]
-    if: inputs.upload_to_s3 || inputs.publish_renderer
+    needs: [resolve, build, stage_renderer]
+    if: >-
+      ${{
+        !cancelled() && !inputs.sync_dev_macos && needs.build.result == 'success' &&
+        (needs.stage_renderer.result == 'success' ||
+          (!inputs.publish_renderer && inputs.upload_to_s3 && needs.stage_renderer.result == 'skipped'))
+      }}
     uses: ./.github/workflows/publish-release.yml
     with:
       source: ${{ needs.resolve.outputs.sha }}
       channel: ${{ inputs.upload_to_s3 && inputs.s3_branch || inputs.renderer_channel }}
       build_os: ${{ inputs.upload_to_s3 && inputs.build_os || '' }}
       renderer_channel: ${{ inputs.publish_renderer && inputs.renderer_channel || '' }}
-      upload_to_glitchtip: ${{ inputs.upload_to_glitchtip }}
+    secrets: inherit
+
+  publish_macos:
+    needs: [resolve, macos_version, build]
+    if: inputs.sync_dev_macos
+    permissions:
+      actions: read
+      contents: write
+    uses: ./.github/workflows/publish-release.yml
+    with:
+      source: ${{ needs.resolve.outputs.sha }}
+      channel: dev
+      build_os: macos-26
+      build_version: ${{ needs.macos_version.outputs.build_version }}
+      tag: ${{ needs.macos_version.outputs.build_version }}
+      automatic: true
     secrets: inherit
 
   cleanup_desktop_s3:

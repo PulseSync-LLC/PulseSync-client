@@ -1,0 +1,22 @@
+name: Verify workflow dependencies
+description: Check the entire repository against actions.lock
+inputs:
+  token:
+    description: GitHub token for checking pinned revisions
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: $/.github/actions/setup-release-runner
+      with:
+        github-cli: 'true'
+    - name: Verify the workflow lockfile
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+      run: |
+        GH_CONFIG_DIR="$(mktemp -d "$RUNNER_TEMP/pulsesync-gh-config.XXXXXX")"
+        export GH_CONFIG_DIR
+        trap 'rm -rf -- "$GH_CONFIG_DIR"' EXIT
+        gh extension install github/gh-actions-lock --pin v0.2.0
+        gh actions-lock --verify

@@ -1,0 +1,26 @@
+name: Set up Rust
+description: Install the pinned Rust toolchain and the macOS compilation targets
+
+inputs:
+  rustfmt:
+    description: Install rustfmt for validation
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    - name: Install Rust toolchain
+      shell: bash
+      env:
+        INSTALL_RUSTFMT: ${{ inputs.rustfmt }}
+      run: |
+        components=()
+        if [[ "$INSTALL_RUSTFMT" == 'true' ]]; then
+          components+=(--component rustfmt)
+        fi
+
+        rustup toolchain install 1.99.1 --profile minimal --no-self-update "${components[@]}"
+        rustup default 1.99.1
+        if [[ "$RUNNER_OS" == 'macOS' ]]; then
+          rustup target add x86_64-apple-darwin aarch64-apple-darwin
+        fi

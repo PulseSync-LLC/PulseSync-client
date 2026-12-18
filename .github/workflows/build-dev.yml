@@ -7,10 +7,11 @@ on:
 
 permissions:
   actions: read
-  contents: write
+  contents: read
 
 jobs:
   changes:
+    timeout-minutes: 15
     runs-on: &storage_runner
       group: pulsesync
       labels: Linux
@@ -20,6 +21,9 @@ jobs:
       desktop: ${{ steps.route.outputs.desktop }}
       desktop_core: ${{ steps.route.outputs.desktop_core }}
       renderer: ${{ steps.route.outputs.renderer }}
+      build_os: ${{ steps.route.outputs.build_os }}
+      matrix: ${{ steps.route.outputs.matrix }}
+      sync_macos: ${{ steps.route.outputs.sync_macos }}
       retention: ${{ steps.route.outputs.retention }}
       bootstrapper_proofs: ${{ steps.route.outputs.bootstrapper_proofs }}
     steps:
@@ -28,46 +32,19 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
 
-      - uses: $/.github/actions/setup-release-runner
+      - uses: $/.github/actions/verify-actions-lock
         with:
-          github-cli: 'true'
+          token: ${{ github.token }}
 
-      - name: Verify workflow dependency lockfile
-        shell: bash
+      - uses: $/.github/actions/setup-node-yarn
+        with:
+          install-mode: skip-build
+
+      - name: Check Desktop API across the entire push
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          GH_CONFIG_DIR="$(mktemp -d "$RUNNER_TEMP/pulsesync-gh-config.XXXXXX")"
-          export GH_CONFIG_DIR
-          trap 'rm -rf -- "$GH_CONFIG_DIR"' EXIT
-          gh extension install github/gh-actions-lock --pin v0.2.0
-          gh actions-lock --verify \
-            .github/workflows/build-dev.yml \
-            .github/workflows/desktop-tests.yml \
-            .github/workflows/publish-component.yml \
-            .github/workflows/desktop-s3-cleanup.yml \
-            .github/workflows/publish-release.yml \
-            .github/workflows/publish-renderer.yml
-
-      - name: Set up Node.js for Corepack
-        uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          check-latest: true
-
-      - name: Prepare Yarn with retries
-        shell: bash
-        run: bash .github/scripts/prepare-corepack.sh
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          check-latest: true
-          cache: yarn
-          cache-dependency-path: '**/yarn.lock'
-
-      - name: Install deps
-        run: yarn install --immutable --mode=skip-build
+          BASE_SHA: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: node scripts/verify-desktop-api-version.mjs
 
       - uses: $/.github/actions/setup-release-runner
         with:
@@ -81,6 +58,10 @@ jobs:
         run: yarn tsx scripts/release-routing.mjs dev
 
   version:
+    timeout-minutes: 10
+    # GitHub only lists draft releases for callers with push access.
+    permissions:
+      contents: write
     needs: changes
     if: ${{ needs.changes.outputs.desktop == 'true' || needs.changes.outputs.desktop_core == 'true' }}
     runs-on: *storage_runner
@@ -88,44 +69,12 @@ jobs:
     outputs:
       build_version: ${{ steps.version.outputs.build_version }}
     steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ github.sha }}
-
-      - name: Set up Node.js for Corepack
-        uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          check-latest: true
-
-      - name: Prepare Yarn with retries
-        shell: bash
-        run: bash .github/scripts/prepare-corepack.sh
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          check-latest: true
-          cache: yarn
-          cache-dependency-path: '**/yarn.lock'
-
-      - name: Install deps
-        run: yarn install --immutable
-
-      - uses: $/.github/actions/setup-release-runner
-        with:
-          env-file: ${{ secrets.ENV_FILE }}
-
       - name: Compute dev version
         id: version
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          BASE_VERSION="$(node -p "require('./packages/desktop-core/package.json').version.split('-')[0]")"
-          DEV_VERSION="$(yarn exec tsx scripts/resolve-dev-version.ts --base-version "$BASE_VERSION" --repository "$GITHUB_REPOSITORY")"
-          echo "build_version=$DEV_VERSION" >> "$GITHUB_OUTPUT"
-          echo "Using BUILD_VERSION=$DEV_VERSION"
+        uses: $/.github/actions/resolve-dev-version
+        with:
+          env-file: ${{ secrets.ENV_FILE }}
+          token: ${{ github.token }}
 
   tests:
     name: Test Desktop
@@ -136,52 +85,26 @@ jobs:
       checkout_ref: ${{ github.sha }}
 
   build:
+    timeout-minutes: 45
     needs: [changes, version, tests]
     if: ${{ needs.changes.outputs.desktop == 'true' }}
     runs-on: ${{ matrix.os }}
     environment: BUILD_PRODUCTION
-    env:
-      BUILD_RUNNER: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-2025]
+        os: ${{ fromJSON(needs.changes.outputs.matrix) }}
 
-    steps: &desktop_build_steps
+    steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
 
-      - name: Check macOS runner queue time
-        if: runner.os == 'macOS'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: node .github/scripts/dev-macos-queue.mjs check
-
-      - name: Set up Node.js for Corepack
-        uses: actions/setup-node@v7
+      - uses: $/.github/actions/setup-node-yarn
         with:
-          node-version: 24
-          check-latest: true
+          install-mode: none
 
-      - name: Prepare Yarn with retries
-        shell: bash
-        run: bash .github/scripts/prepare-corepack.sh
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          check-latest: true
-          cache: yarn
-          cache-dependency-path: '**/yarn.lock'
-
-      - name: Set up Rust
-        shell: bash
-        run: |
-          rustup toolchain install 1.99.1 --profile minimal --no-self-update
-          rustup default 1.99.1
-          if [ "$RUNNER_OS" = "macOS" ]; then rustup target add x86_64-apple-darwin aarch64-apple-darwin; fi
-
+      - uses: $/.github/actions/setup-rust
       - uses: $/.github/actions/cache-build-deps
 
       - name: Create .env
@@ -202,8 +125,8 @@ jobs:
       - name: Build dev release
         run: yarn build:package --nativeModules --publish dev
         env:
-          PULSESYNC_WINDOWS_PFX_BASE64: ${{ secrets.PULSESYNC_WINDOWS_PFX_BASE64 }}
-          PULSESYNC_WINDOWS_PFX_PASSWORD: ${{ secrets.PULSESYNC_WINDOWS_PFX_PASSWORD }}
+          PULSESYNC_WINDOWS_PFX_BASE64: ${{ runner.os == 'Windows' && secrets.PULSESYNC_WINDOWS_PFX_BASE64 || '' }}
+          PULSESYNC_WINDOWS_PFX_PASSWORD: ${{ runner.os == 'Windows' && secrets.PULSESYNC_WINDOWS_PFX_PASSWORD || '' }}
           BUILD_VERSION: ${{ needs.version.outputs.build_version }}
           PULSESYNC_VERIFIED_BOOTSTRAPPERS: ${{ needs.changes.outputs.bootstrapper_proofs }}
           DESKTOP_METADATA_VERSION: ${{ github.run_id }}
@@ -217,56 +140,13 @@ jobs:
           SENTRY_ORG: ${{ vars.GLITCHTIP_ORG }}
           SENTRY_PROJECT: ${{ vars.GLITCHTIP_PROJECT }}
 
-      - name: Verify bootstrapper layout
-        run: yarn bootstrapper:verify-build-layout
-
-      - name: Show release contents
-        shell: bash
-        run: |
-          if [ -d release ]; then
-            echo "release/ files:"
-            find release -maxdepth 2 -type f | sort
-          else
-            echo "release/ not found"; exit 1
-          fi
-
       - name: Stage release output
         uses: actions/upload-artifact@v7
         with:
-          name: release-${{ env.BUILD_RUNNER }}
+          name: release-${{ matrix.os }}
+          retention-days: 3
           path: release/**/*
           if-no-files-found: error
-
-  build_macos:
-    name: Build optional dev macOS
-    needs: [changes, version, tests]
-    if: ${{ needs.changes.outputs.desktop == 'true' }}
-    runs-on: macos-26
-    environment: BUILD_PRODUCTION
-    env:
-      BUILD_RUNNER: macos-26
-    continue-on-error: true
-    steps: *desktop_build_steps
-
-  dev_platforms:
-    name: Select dev release platforms
-    needs: [changes, version, tests]
-    if: ${{ needs.changes.outputs.desktop == 'true' }}
-    runs-on: ubuntu-latest
-    permissions:
-      actions: read
-      contents: read
-    outputs:
-      build_os: ${{ steps.select.outputs.build_os }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ github.sha }}
-      - name: Wait for optional macOS build
-        id: select
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: node .github/scripts/dev-macos-queue.mjs select
 
   publish_desktop_core:
     name: Publish Desktop Core Component
@@ -279,6 +159,9 @@ jobs:
         needs.changes.outputs.desktop_core == 'true' &&
         needs.changes.outputs.desktop != 'true'
       }}
+    permissions:
+      actions: read
+      contents: write
     uses: ./.github/workflows/publish-component.yml
     with:
       ref: ${{ github.sha }}
@@ -286,7 +169,7 @@ jobs:
       component: desktopCore
       publish_renderer: ${{ needs.changes.outputs.renderer == 'true' }}
       automatic: true
-      build_os: all
+      build_os: ${{ needs.changes.outputs.build_os }}
       build_version: ${{ needs.version.outputs.build_version }}
     secrets: inherit
 
@@ -294,6 +177,9 @@ jobs:
     name: Publish Bootstrapper Component
     needs: [changes, tests]
     if: ${{ needs.changes.outputs.bootstrapper == 'true' && needs.changes.outputs.desktop != 'true' }}
+    permissions:
+      actions: read
+      contents: write
     uses: ./.github/workflows/publish-component.yml
     with:
       ref: ${{ github.sha }}
@@ -301,20 +187,38 @@ jobs:
       component: bootstrapper
       publish_renderer: ${{ needs.changes.outputs.renderer == 'true' }}
       automatic: true
-      build_os: all
+      build_os: ${{ needs.changes.outputs.build_os }}
       release_mode: reuse-latest
+    secrets: inherit
+
+  stage_renderer:
+    needs: [changes, tests]
+    if: needs.changes.outputs.desktop == 'true' && needs.changes.outputs.renderer == 'true'
+    uses: ./.github/workflows/publish-renderer.yml
+    with:
+      channel: dev
+      checkout_ref: ${{ github.sha }}
+      stage_only: true
     secrets: inherit
 
   github_prerelease:
     name: Publish Desktop prerelease
-    needs: [changes, version, build, dev_platforms]
-    if: ${{ needs.changes.outputs.desktop == 'true' }}
+    needs: [changes, version, build, stage_renderer]
+    if: >-
+      ${{
+        !cancelled() && needs.build.result == 'success' &&
+        (needs.stage_renderer.result == 'success' ||
+          (needs.changes.outputs.renderer == 'false' && needs.stage_renderer.result == 'skipped'))
+      }}
+    permissions:
+      actions: read
+      contents: write
     uses: ./.github/workflows/publish-release.yml
     with:
       source: ${{ github.sha }}
       channel: dev
       renderer_channel: ${{ needs.changes.outputs.renderer == 'true' && 'dev' || '' }}
-      build_os: ${{ needs.dev_platforms.outputs.build_os }}
+      build_os: ${{ needs.changes.outputs.build_os }}
       build_version: ${{ needs.version.outputs.build_version }}
       tag: ${{ needs.version.outputs.build_version }}
       automatic: true
@@ -354,10 +258,30 @@ jobs:
       checkout_ref: ${{ github.sha }}
     secrets: inherit
 
-  skip-build:
-    needs: changes
-    if: ${{ needs.changes.outputs.bootstrapper != 'true' && needs.changes.outputs.desktop != 'true' && needs.changes.outputs.desktop_core != 'true' && needs.changes.outputs.renderer != 'true' && needs.changes.outputs.retention != 'true' }}
+  sync_macos:
+    name: Queue independent macOS dev release
+    timeout-minutes: 5
+    needs: [changes, github_prerelease, publish_desktop_core, publish_bootstrapper, publish_renderer]
+    if: >-
+      ${{
+        !cancelled() && !failure() &&
+        needs.changes.result == 'success' && needs.changes.outputs.sync_macos == 'true'
+      }}
     runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
     steps:
-      - name: Skip dev build
-        run: echo "Skipping dev workflow because no desktop, renderer, or retention files changed."
+      - name: Dispatch the same revision only while it is current
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          head="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/dev" --jq .object.sha)"
+          if [[ "$head" != "$GITHUB_SHA" ]]; then
+            echo "A newer dev push superseded this macOS build." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          gh workflow run build-manual.yml --repo "$GITHUB_REPOSITORY" --ref dev \
+            -f target="$GITHUB_SHA" -f build_os=macos-26 -f s3_branch=dev \
+            -f upload_to_s3=true -f upload_to_glitchtip=true -f sync_dev_macos=true
+          echo "Queued macOS separately for $GITHUB_SHA." >> "$GITHUB_STEP_SUMMARY"

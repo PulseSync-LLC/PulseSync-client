@@ -21,6 +21,11 @@ permissions:
 
 jobs:
   cleanup:
+    timeout-minutes: 20
+    concurrency:
+      group: client-release-activation
+      queue: max
+      cancel-in-progress: false
     runs-on:
       group: pulsesync
       labels: Linux
@@ -31,25 +36,7 @@ jobs:
         with:
           ref: ${{ inputs.checkout_ref }}
 
-      - name: Set up Node.js for Corepack
-        uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          check-latest: true
-
-      - name: Prepare Yarn with retries
-        shell: bash
-        run: bash .github/scripts/prepare-corepack.sh
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          check-latest: true
-          cache: yarn
-          cache-dependency-path: "**/yarn.lock"
-
-      - name: Install deps
-        run: yarn install --immutable
+      - uses: $/.github/actions/setup-node-yarn
 
       - uses: $/.github/actions/setup-release-runner
         with:

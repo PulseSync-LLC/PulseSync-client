@@ -10,12 +10,16 @@ export const platforms: Record<string, string> = {
     'macos-26': 'darwin-universal',
 }
 
-export function targetDists(os: string): string[] {
-    if (os === 'all') return Object.values(platforms)
-    if (os === 'windows+linux') return [platforms['windows-2025'], platforms['ubuntu-latest']]
-    if (os === 'windows+macos') return [platforms['windows-2025'], platforms['macos-26']]
+export function targetRunners(os: string): string[] {
+    if (os === 'all') return Object.keys(platforms)
+    if (os === 'windows+linux') return ['windows-2025', 'ubuntu-latest']
+    if (os === 'windows+macos') return ['windows-2025', 'macos-26']
     if (!Object.hasOwn(platforms, os)) throw new Error(`Unexpected build OS: ${os}`)
-    return [platforms[os]]
+    return [os]
+}
+
+export function targetDists(os: string): string[] {
+    return targetRunners(os).map(runner => platforms[runner])
 }
 
 export function manifestName(dist: string): string {
