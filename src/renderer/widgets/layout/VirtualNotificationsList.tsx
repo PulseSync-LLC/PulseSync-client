@@ -5,17 +5,31 @@ import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual'
 import * as styles from '@widgets/layout/NotificationsBell.module.scss'
 
 import type { NotificationItem } from '@app/providers/notifications/types'
-import type { Range } from '@tanstack/react-virtual'
+import type { Range, VirtualItem } from '@tanstack/react-virtual'
 import type { ReactNode } from 'react'
+
+export interface NotificationListPosition {
+    offset: number
+    measurements: VirtualItem[]
+}
 
 interface VirtualNotificationsListProps {
     items: NotificationItem[]
+    initialPosition?: NotificationListPosition
+    onSavePosition: (position: NotificationListPosition) => void
     onEndReached?: () => Promise<void>
     footer?: ReactNode
-    children: (item: NotificationItem) => ReactNode
+    children: (item: NotificationItem, index: number) => ReactNode
 }
 
-export default function VirtualNotificationsList({ items, onEndReached, footer, children }: VirtualNotificationsListProps) {
+export default function VirtualNotificationsList({
+    items,
+    initialPosition,
+    onSavePosition,
+    onEndReached,
+    footer,
+    children,
+}: VirtualNotificationsListProps) {
     'use no memo'
 
     const scrollRef = useRef<HTMLDivElement>(null)
@@ -38,12 +52,16 @@ export default function VirtualNotificationsList({ items, onEndReached, footer, 
         count: items.length,
         getScrollElement: () => scrollRef.current,
         getItemKey,
-        estimateSize: () => 160,
+        initialOffset: initialPosition?.offset,
+        initialMeasurementsCache: initialPosition?.measurements,
+        estimateSize: index => {
+            const dayStart = !index || new Date(items[index].createdAt).toDateString() !== new Date(items[index - 1].createdAt).toDateString()
+            return (items[index].type.startsWith('listening.friend.') ? 67 : 57) + (dayStart ? 34 : 0)
+        },
         // Ignore the panel's opening scale when measuring card height.
         measureElement: element => element.offsetHeight,
-        gap: 8,
-        paddingStart: 12,
-        paddingEnd: 12,
+        paddingStart: 3,
+        paddingEnd: 3,
         overscan: 2,
         rangeExtractor,
     })
@@ -68,8 +86,12 @@ export default function VirtualNotificationsList({ items, onEndReached, footer, 
             }
         })
         observer.observe(scrollElement)
-        return () => observer.disconnect()
-    }, [virtualizer])
+        return () => {
+            observer.disconnect()
+            // Restore measured heights too, or multi-line rows above the viewport shift the scroll position.
+            onSavePosition({ offset: scrollElement.scrollTop, measurements: virtualizer.takeSnapshot() })
+        }
+    }, [onSavePosition, virtualizer])
 
     return (
         <div
@@ -89,7 +111,7 @@ export default function VirtualNotificationsList({ items, onEndReached, footer, 
                         style={{ transform: `translateY(${row.start}px)` }}
                         onFocusCapture={() => setFocusedId(items[row.index].id)}
                     >
-                        {children(items[row.index])}
+                        {children(items[row.index], row.index)}
                     </div>
                 ))}
             </div>

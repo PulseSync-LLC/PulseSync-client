@@ -7,10 +7,12 @@ const noop = async (): Promise<void> => undefined
 const defaultNotificationsContextValue: NotificationsContextValue = {
     hasMore: false,
     loadingMore: false,
-    loadMoreError: false,
+    loadMoreError: null,
     loadMore: noop,
     loading: false,
+    loadError: false,
     notifications: [],
+    tabPages: {},
     unreadCount: 0,
     refresh: noop,
     setHistoryOpen: () => undefined,

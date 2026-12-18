@@ -6,9 +6,16 @@ import rendererHttpClient from '@shared/api/http/client'
 import { desktopApi } from '@shared/desktop/desktopApi'
 import toast from '@shared/ui/toast'
 
-import type { NotificationItem, NotificationsContextValue } from '@app/providers/notifications/types'
+import type {
+    NotificationItem,
+    NotificationPage,
+    NotificationsContextValue,
+    NotificationTab,
+    NotificationUnreadCounts,
+} from '@app/providers/notifications/types'
 
 type NotificationsListResponse = {
+    unreadCounts?: NotificationUnreadCounts
     notifications: NotificationItem[]
     hasMore?: boolean
     nextCursor?: string | null
@@ -16,28 +23,27 @@ type NotificationsListResponse = {
 }
 
 type NotificationsUnreadCountResponse = {
+    unreadCounts?: NotificationUnreadCounts
     count: number
     ok: true
 }
 
-type NotificationReadResponse = {
-    count: number
+type NotificationReadResponse = NotificationsUnreadCountResponse & {
     notification: NotificationItem
-    ok: true
 }
 
-type NotificationCreatedPayload = {
+type NotificationCountersPayload = {
+    unreadCount?: number
+    unreadCounts?: NotificationUnreadCounts
+}
+
+type NotificationCreatedPayload = NotificationCountersPayload & {
     notification?: NotificationItem
-    unreadCount?: number
 }
 
-type NotificationReadPayload = {
+type NotificationReadPayload = NotificationCountersPayload & {
     notificationId?: string
-    unreadCount?: number
-}
-
-type NotificationsReadAllPayload = {
-    unreadCount?: number
+    notificationIds?: string[]
 }
 
 type NotificationsControllerResult = {
@@ -47,13 +53,13 @@ type NotificationsControllerResult = {
     handleNotificationsReadAll: (payload: unknown) => void
 }
 
-type NotificationHistory = {
-    notifications: NotificationItem[]
-    nextCursor: string | null
+type NotificationHistory = NotificationPage & {
+    tabPages: NotificationsContextValue['tabPages']
     supportsPagination: boolean
 }
 
 const NOTIFICATIONS_PAGE_SIZE = 20
+const HISTORY_PAGE_SIZE = 50
 
 function dedupeNotifications(items: NotificationItem[]): NotificationItem[] {
     const seen = new Set<string>()
@@ -64,27 +70,40 @@ function dedupeNotifications(items: NotificationItem[]): NotificationItem[] {
     })
 }
 
+function applyRead(history: NotificationHistory, read: (item: NotificationItem) => NotificationItem): NotificationHistory {
+    const tabPages = { ...history.tabPages }
+    for (const [tab, page] of Object.entries(history.tabPages)) {
+        tabPages[tab as NotificationTab] = { ...page, notifications: page.notifications.map(read) }
+    }
+    return { ...history, tabPages, notifications: history.notifications.map(read) }
+}
+
 function limitHistory(history: NotificationHistory, limit: number): NotificationHistory {
-    if (history.notifications.length <= limit) return history
+    if (history.notifications.length <= limit) return { ...history, tabPages: {} }
     const notifications = history.notifications.slice(0, limit)
     return {
         ...history,
+        tabPages: {},
         notifications,
         nextCursor: history.supportsPagination ? notifications[notifications.length - 1].id : null,
     }
 }
 
 export function useNotificationsController(userId: string): NotificationsControllerResult {
-    const [{ notifications, nextCursor }, setHistory] = useState<NotificationHistory>({
+    const [{ notifications, nextCursor, tabPages }, setHistory] = useState<NotificationHistory>({
         notifications: [],
+        tabPages: {},
         nextCursor: null,
         supportsPagination: false,
     })
     const [notificationsLoading, setNotificationsLoading] = useState(false)
-    const [notificationsUnreadCount, setNotificationsUnreadCount] = useState(0)
+    const [loadError, setLoadError] = useState(false)
+    const [{ unreadCount, unreadCounts }, setUnread] = useState<{ unreadCount: number; unreadCounts?: NotificationUnreadCounts }>({ unreadCount: 0 })
     const [loadingMore, setLoadingMore] = useState(false)
-    const [loadMoreError, setLoadMoreError] = useState(false)
+    const [loadMoreError, setLoadMoreError] = useState<NotificationTab | null>(null)
     const generationRef = useRef(0)
+    // Reopening the panel refreshes the list, but should not cancel a tab's pending read operations.
+    const accountVersionRef = useRef(0)
     const historyOpenRef = useRef(false)
     const historyVersionRef = useRef(0)
     const nextPagePendingRef = useRef(false)
@@ -118,17 +137,25 @@ export function useNotificationsController(userId: string): NotificationsControl
         [],
     )
 
+    const updateUnread = useCallback((total?: number, counts?: NotificationUnreadCounts) => {
+        const count = counts?.all ?? total
+        if (typeof count !== 'number') return
+        unreadVersionRef.current += 1
+        setUnread({ unreadCount: count, unreadCounts: counts })
+    }, [])
+
     const resetNotifications = useCallback((): void => {
         generationRef.current += 1
         nextPagePendingRef.current = false
         refreshPendingRef.current = false
         createdDuringRefreshRef.current = []
         readIdsRef.current.clear()
-        setHistory({ notifications: [], nextCursor: null, supportsPagination: false })
-        setNotificationsUnreadCount(0)
+        setHistory({ notifications: [], nextCursor: null, tabPages: {}, supportsPagination: false })
+        setUnread({ unreadCount: 0 })
         setNotificationsLoading(false)
+        setLoadError(false)
         setLoadingMore(false)
-        setLoadMoreError(false)
+        setLoadMoreError(null)
     }, [])
 
     const setHistoryOpen = useCallback((open: boolean) => {
@@ -137,7 +164,7 @@ export function useNotificationsController(userId: string): NotificationsControl
         if (open) return
         historyVersionRef.current += 1
         setHistory(current => limitHistory(current, NOTIFICATIONS_PAGE_SIZE))
-        setLoadMoreError(false)
+        setLoadMoreError(null)
     }, [])
 
     const refreshNotifications = useCallback(async () => {
@@ -155,14 +182,20 @@ export function useNotificationsController(userId: string): NotificationsControl
         refreshOverflowRef.current = false
         readIdsRef.current.clear()
         setNotificationsLoading(true)
+        setLoadError(false)
         setLoadingMore(false)
-        setLoadMoreError(false)
+        setLoadMoreError(null)
         setHistory(current => ({ ...current, nextCursor: null }))
         try {
-            const [listPayload, unreadPayload] = await Promise.all([
-                requestNotifications<NotificationsListResponse>('/notifications?limit=' + NOTIFICATIONS_PAGE_SIZE),
-                requestNotifications<NotificationsUnreadCountResponse>('/notifications/unread-count'),
-            ])
+            const listPayload = await requestNotifications<NotificationsListResponse>(
+                '/notifications?limit=' + (historyOpenRef.current ? HISTORY_PAGE_SIZE : NOTIFICATIONS_PAGE_SIZE),
+            )
+            if (generation !== generationRef.current) return
+            // Older servers only expose the account total through a separate endpoint.
+            const legacy =
+                !listPayload.unreadCounts && unreadVersion === unreadVersionRef.current
+                    ? await requestNotifications<NotificationsUnreadCountResponse>('/notifications/unread-count')
+                    : undefined
             if (generation !== generationRef.current) return
 
             const page = listPayload.notifications.map(item =>
@@ -174,6 +207,7 @@ export function useNotificationsController(userId: string): NotificationsControl
                 : dedupeNotifications([...createdDuringRefreshRef.current, ...page])
             const history: NotificationHistory = {
                 notifications: retained,
+                tabPages: {},
                 supportsPagination,
                 nextCursor:
                     refreshOverflowRef.current && supportsPagination
@@ -183,15 +217,10 @@ export function useNotificationsController(userId: string): NotificationsControl
                           : null,
             }
             setHistory(historyOpenRef.current ? history : limitHistory(history, NOTIFICATIONS_PAGE_SIZE))
-            if (unreadVersion === unreadVersionRef.current) setNotificationsUnreadCount(unreadPayload.count)
+            if (unreadVersion === unreadVersionRef.current) updateUnread(legacy?.count, listPayload.unreadCounts ?? legacy?.unreadCounts)
         } catch {
             if (generation !== generationRef.current) return
-            const retained = createdDuringRefreshRef.current
-            setHistory(current => ({
-                ...current,
-                notifications: retained,
-                nextCursor: current.supportsPagination ? (retained[retained.length - 1]?.id ?? null) : null,
-            }))
+            setLoadError(true)
         } finally {
             if (generation === generationRef.current) {
                 refreshPendingRef.current = false
@@ -200,149 +229,160 @@ export function useNotificationsController(userId: string): NotificationsControl
                 setNotificationsLoading(false)
             }
         }
-    }, [requestNotifications, resetNotifications, userId])
+    }, [requestNotifications, resetNotifications, updateUnread, userId])
 
-    const loadMoreNotifications = useCallback(async () => {
-        if (userId === '-1' || !historyOpenRef.current || !nextCursor || refreshPendingRef.current || nextPagePendingRef.current) return
-        const generation = generationRef.current
-        const historyVersion = historyVersionRef.current
-        const readAllVersion = readAllVersionRef.current
-        readIdsRef.current.clear()
-        nextPagePendingRef.current = true
-        setLoadingMore(true)
-        setLoadMoreError(false)
-        try {
-            const payload = await requestNotifications<NotificationsListResponse>(
-                '/notifications?limit=' + NOTIFICATIONS_PAGE_SIZE + '&cursor=' + encodeURIComponent(nextCursor),
-            )
-            if (generation !== generationRef.current || historyVersion !== historyVersionRef.current) return
-            const page = payload.notifications.map(item =>
-                readIdsRef.current.has(item.id) || readAllVersion !== readAllVersionRef.current ? { ...item, read: true } : item,
-            )
-            setHistory(current =>
-                current.nextCursor !== nextCursor
-                    ? current
-                    : {
-                          ...current,
-                          notifications: dedupeNotifications([...current.notifications, ...page]),
-                          nextCursor: payload.hasMore && payload.nextCursor && payload.nextCursor !== nextCursor ? payload.nextCursor : null,
-                      },
-            )
-        } catch (error) {
-            if (generation !== generationRef.current || historyVersion !== historyVersionRef.current) return
-            if (error instanceof Error && error.message === 'Invalid notification cursor') await refreshNotifications()
-            else setLoadMoreError(true)
-        } finally {
-            if (generation === generationRef.current) {
-                nextPagePendingRef.current = false
-                readIdsRef.current.clear()
-                setLoadingMore(false)
+    const loadMoreNotifications = useCallback(
+        async (tab: NotificationTab) => {
+            const filtered = tab !== 'all' && !!unreadCounts
+            const previous = filtered ? tabPages[tab] : undefined
+            const cursor = previous ? previous.nextCursor : nextCursor
+            if (userId === '-1' || !historyOpenRef.current || !cursor || refreshPendingRef.current || nextPagePendingRef.current) return
+            const generation = generationRef.current
+            const historyVersion = historyVersionRef.current
+            const readAllVersion = readAllVersionRef.current
+            readIdsRef.current.clear()
+            nextPagePendingRef.current = true
+            setLoadingMore(true)
+            setLoadMoreError(null)
+            try {
+                const payload = await requestNotifications<NotificationsListResponse>(
+                    '/notifications?limit=' + HISTORY_PAGE_SIZE + '&cursor=' + encodeURIComponent(cursor) + (filtered ? '&tab=' + tab : ''),
+                )
+                if (generation !== generationRef.current || historyVersion !== historyVersionRef.current) return
+                const page = payload.notifications.map(item =>
+                    readIdsRef.current.has(item.id) || readAllVersion !== readAllVersionRef.current ? { ...item, read: true } : item,
+                )
+                const next = payload.hasMore && payload.nextCursor && payload.nextCursor !== cursor ? payload.nextCursor : null
+                setHistory(current => {
+                    if (current.nextCursor !== nextCursor) return current
+                    if (filtered) {
+                        const extra = {
+                            notifications: dedupeNotifications([...(current.tabPages[tab]?.notifications ?? []), ...page]),
+                            nextCursor: next,
+                        }
+                        return { ...current, tabPages: { ...current.tabPages, [tab]: extra } }
+                    }
+                    // Once the global feed catches up with a tab, it becomes the next starting point for that tab.
+                    const tabPages = { ...current.tabPages }
+                    for (const [key, extra] of Object.entries(tabPages)) {
+                        if (!next || page.some(item => item.id === extra.nextCursor)) delete tabPages[key as NotificationTab]
+                    }
+                    return { ...current, tabPages, notifications: dedupeNotifications([...current.notifications, ...page]), nextCursor: next }
+                })
+            } catch (error) {
+                if (generation !== generationRef.current || historyVersion !== historyVersionRef.current) return
+                if (error instanceof Error && error.message === 'Invalid notification cursor') await refreshNotifications()
+                else setLoadMoreError(tab)
+            } finally {
+                if (generation === generationRef.current) {
+                    nextPagePendingRef.current = false
+                    readIdsRef.current.clear()
+                    setLoadingMore(false)
+                }
             }
+        },
+        [nextCursor, refreshNotifications, requestNotifications, tabPages, unreadCounts, userId],
+    )
+
+    const markItemsLocally = useCallback((ids?: readonly string[], updated?: NotificationItem) => {
+        const selected = ids && new Set(ids)
+        if (!selected) readAllVersionRef.current += 1
+        else if (refreshPendingRef.current || nextPagePendingRef.current) {
+            for (const id of selected) readIdsRef.current.add(id)
         }
-    }, [nextCursor, refreshNotifications, requestNotifications, userId])
+        const read = (item: NotificationItem): NotificationItem => (selected && !selected.has(item.id) ? item : (updated ?? { ...item, read: true }))
+        createdDuringRefreshRef.current = createdDuringRefreshRef.current.map(read)
+        setHistory(current => applyRead(current, read))
+    }, [])
 
     const markNotificationRead = useCallback(
         async (id: string) => {
             if (userId === '-1') return
 
-            const generation = generationRef.current
+            const accountVersion = accountVersionRef.current
             const payload = await requestNotifications<NotificationReadResponse>(`/notifications/${encodeURIComponent(id)}/read`, {
                 method: 'PATCH',
             })
 
-            if (generation !== generationRef.current) return
-            if (refreshPendingRef.current || nextPagePendingRef.current) readIdsRef.current.add(payload.notification.id)
-            unreadVersionRef.current += 1
-            createdDuringRefreshRef.current = createdDuringRefreshRef.current.map(item =>
-                item.id === payload.notification.id ? payload.notification : item,
-            )
-            setHistory(current => ({
-                ...current,
-                notifications: current.notifications.map(item => (item.id === payload.notification.id ? payload.notification : item)),
-            }))
-            setNotificationsUnreadCount(payload.count)
+            if (accountVersion !== accountVersionRef.current) return
+            markItemsLocally([id], payload.notification)
+            updateUnread(payload.count, payload.unreadCounts)
         },
-        [requestNotifications, userId],
+        [markItemsLocally, requestNotifications, updateUnread, userId],
     )
 
-    const markAllNotificationsRead = useCallback(async () => {
-        if (userId === '-1') return
+    const markAllNotificationsRead = useCallback(
+        async (tab: NotificationTab, visibleUnreadIds: readonly string[]) => {
+            if (userId === '-1') return
 
-        const generation = generationRef.current
-        const payload = await requestNotifications<NotificationsUnreadCountResponse>('/notifications/read-all', {
-            method: 'PATCH',
-        })
-
-        if (generation !== generationRef.current) return
-        readAllVersionRef.current += 1
-        unreadVersionRef.current += 1
-        createdDuringRefreshRef.current = createdDuringRefreshRef.current.map(item => ({ ...item, read: true }))
-        setHistory(current => ({ ...current, notifications: current.notifications.map(item => ({ ...item, read: true })) }))
-        setNotificationsUnreadCount(payload.count)
-    }, [requestNotifications, userId])
-
-    const handleNotificationCreated = useCallback((payload: unknown) => {
-        const data = payload as NotificationCreatedPayload | undefined
-        if (!data?.notification) return
-
-        if (refreshPendingRef.current) {
-            const created = dedupeNotifications([data.notification, ...createdDuringRefreshRef.current])
-            if (created.length > NOTIFICATIONS_PAGE_SIZE) refreshOverflowRef.current = true
-            createdDuringRefreshRef.current = created.slice(0, NOTIFICATIONS_PAGE_SIZE)
-        }
-        const historyOpen = historyOpenRef.current
-        setHistory(current =>
-            limitHistory(
-                {
-                    ...current,
-                    notifications: dedupeNotifications([data.notification as NotificationItem, ...current.notifications]),
-                },
-                historyOpen ? Math.max(NOTIFICATIONS_PAGE_SIZE, current.notifications.length) : NOTIFICATIONS_PAGE_SIZE,
-            ),
-        )
-        if (typeof data.unreadCount === 'number') {
-            unreadVersionRef.current += 1
-            setNotificationsUnreadCount(data.unreadCount)
-        }
-
-        if (REALTIME_NOTIFICATION_TYPES.has(data.notification.type) && !data.notification.read) {
-            const presentation = getNotificationPresentation(data.notification)
-            toast.custom(presentation.tone, presentation.title, presentation.body)
-            desktopApi.system.showNotification({
-                title: presentation.title,
-                body: presentation.body,
-            })
-        }
-    }, [])
-
-    const handleNotificationRead = useCallback((payload: unknown) => {
-        const data = payload as NotificationReadPayload | undefined
-        if (data?.notificationId) {
-            if (refreshPendingRef.current || nextPagePendingRef.current) readIdsRef.current.add(data.notificationId)
-            createdDuringRefreshRef.current = createdDuringRefreshRef.current.map(item =>
-                item.id === data.notificationId ? { ...item, read: true } : item,
+            const accountVersion = accountVersionRef.current
+            if (tab !== 'all' && !unreadCounts) {
+                for (const id of visibleUnreadIds) {
+                    if (accountVersion !== accountVersionRef.current) return
+                    await markNotificationRead(id)
+                }
+                return
+            }
+            const readAllVersion = readAllVersionRef.current
+            const result = await requestNotifications<NotificationsUnreadCountResponse & { notificationIds?: string[] }>(
+                tab === 'all' ? '/notifications/read-all' : '/notifications/read-tab/' + tab,
+                { method: 'PATCH' },
             )
-            setHistory(current => ({
-                ...current,
-                notifications: current.notifications.map(item => (item.id === data.notificationId ? { ...item, read: true } : item)),
-            }))
-        }
-        if (typeof data?.unreadCount === 'number') {
-            unreadVersionRef.current += 1
-            setNotificationsUnreadCount(data.unreadCount)
-        }
-    }, [])
+            if (accountVersion !== accountVersionRef.current || readAllVersion !== readAllVersionRef.current) return
+            markItemsLocally(tab === 'all' ? undefined : (result.notificationIds ?? []))
+            updateUnread(result.count, result.unreadCounts)
+        },
+        [markItemsLocally, markNotificationRead, requestNotifications, unreadCounts, updateUnread, userId],
+    )
 
-    const handleNotificationsReadAll = useCallback((payload: unknown) => {
-        const data = payload as NotificationsReadAllPayload | undefined
-        readAllVersionRef.current += 1
-        createdDuringRefreshRef.current = createdDuringRefreshRef.current.map(item => ({ ...item, read: true }))
-        setHistory(current => ({ ...current, notifications: current.notifications.map(item => ({ ...item, read: true })) }))
-        if (typeof data?.unreadCount === 'number') {
-            unreadVersionRef.current += 1
-            setNotificationsUnreadCount(data.unreadCount)
-        }
-    }, [])
+    const handleNotificationCreated = useCallback(
+        (payload: unknown) => {
+            const data = payload as NotificationCreatedPayload | undefined
+            if (!data?.notification) return
+
+            if (refreshPendingRef.current) {
+                const created = dedupeNotifications([data.notification, ...createdDuringRefreshRef.current])
+                if (created.length > NOTIFICATIONS_PAGE_SIZE) refreshOverflowRef.current = true
+                createdDuringRefreshRef.current = created.slice(0, NOTIFICATIONS_PAGE_SIZE)
+            }
+            const historyOpen = historyOpenRef.current
+            const notification = data.notification
+            setHistory(current => {
+                const history = { ...current, notifications: dedupeNotifications([notification, ...current.notifications]) }
+                return historyOpen ? history : limitHistory(history, NOTIFICATIONS_PAGE_SIZE)
+            })
+            updateUnread(data.unreadCount, data.unreadCounts)
+
+            if (REALTIME_NOTIFICATION_TYPES.has(data.notification.type) && !data.notification.read) {
+                const presentation = getNotificationPresentation(data.notification)
+                toast.custom(presentation.tone, presentation.title, presentation.body)
+                desktopApi.system.showNotification({
+                    title: presentation.title,
+                    body: presentation.body,
+                })
+            }
+        },
+        [updateUnread],
+    )
+
+    const handleNotificationRead = useCallback(
+        (payload: unknown) => {
+            const data = payload as NotificationReadPayload | undefined
+            if (data?.notificationId) markItemsLocally([data.notificationId])
+            else if (Array.isArray(data?.notificationIds)) markItemsLocally(data.notificationIds)
+            updateUnread(data?.unreadCount, data?.unreadCounts)
+        },
+        [markItemsLocally, updateUnread],
+    )
+
+    const handleNotificationsReadAll = useCallback(
+        (payload: unknown) => {
+            const data = payload as NotificationCountersPayload | undefined
+            markItemsLocally()
+            updateUnread(data?.unreadCount, data?.unreadCounts)
+        },
+        [markItemsLocally, updateUnread],
+    )
 
     useEffect(() => {
         resetNotifications()
@@ -352,6 +392,7 @@ export function useNotificationsController(userId: string): NotificationsControl
 
         void refreshNotifications()
         return () => {
+            accountVersionRef.current += 1
             generationRef.current += 1
         }
     }, [refreshNotifications, resetNotifications, userId])
@@ -359,18 +400,22 @@ export function useNotificationsController(userId: string): NotificationsControl
     const notificationsValue = useMemo<NotificationsContextValue>(
         () => ({
             loading: notificationsLoading,
+            loadError,
             loadingMore,
             loadMoreError,
             hasMore: nextCursor !== null,
             loadMore: loadMoreNotifications,
             notifications,
-            unreadCount: notificationsUnreadCount,
+            tabPages,
+            unreadCount,
+            unreadCounts,
             refresh: refreshNotifications,
             setHistoryOpen,
             markRead: markNotificationRead,
             markAllRead: markAllNotificationsRead,
         }),
         [
+            loadError,
             loadMoreError,
             loadMoreNotifications,
             loadingMore,
@@ -379,7 +424,9 @@ export function useNotificationsController(userId: string): NotificationsControl
             markNotificationRead,
             notifications,
             notificationsLoading,
-            notificationsUnreadCount,
+            tabPages,
+            unreadCount,
+            unreadCounts,
             refreshNotifications,
             setHistoryOpen,
         ],
