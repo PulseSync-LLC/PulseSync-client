@@ -10,7 +10,7 @@ import { isDeepStrictEqual } from 'node:util'
 import semver from 'semver'
 
 import { DESKTOP_API_VERSION } from '../src/common/desktopApi/version.js'
-import { assertCurrentDevHead, type GithubPlan, resolveExistingId, stageGithub } from './release-github.js'
+import { assertCurrentDevHead, type GithubPlan, resolveExistingId, resolveMacosRelease, stageGithub } from './release-github.js'
 import { restoreBundle, saveBundle, type StagedBundle } from './release-staging.js'
 import { type ChannelState, confirmRelease, manifestName, readObject, required, sourceSha, stateKey, targetDists } from './release-state.js'
 import { prepareRendererManifest, rendererForOrigin, type RendererManifest, requireRendererSupport } from './renderer/manifest.js'
@@ -46,6 +46,7 @@ type Operation = {
     states: Record<string, { before: ChannelState | null; after: ChannelState }>
     hashes: Record<string, string>
     bundle?: StagedBundle
+    syncHead?: string
 }
 const sha256 = (value: string | Buffer) => createHash('sha256').update(value).digest('hex')
 const fingerprint = (value: unknown) => sha256(JSON.stringify(value))
@@ -140,11 +141,34 @@ async function prepareDesktop(op: Operation, state: ChannelState, apis: string[]
     if (!/^[0-9A-Za-z][0-9A-Za-z._-]*$/u.test(op.version) && !semver.valid(op.version)) throw new Error('Invalid artifact version')
     if (tag) {
         const mode = required('RELEASE_MODE') as GithubPlan['mode']
-        if (!['new', 'tag', 'reuse-latest'].includes(mode)) throw new Error(`Invalid release mode: ${mode}`)
+        if (!['new', 'tag', 'reuse-latest', 'append-macos'].includes(mode)) throw new Error(`Invalid release mode: ${mode}`)
         const plan: GithubPlan = { mode, source: op.source, channel: op.channel, tag, run: op.run, previous: {} }
+        const automaticDev = process.env.AUTOMATIC === 'true' && op.channel === 'dev'
+        const macOnly = isDeepStrictEqual(op.targets, ['darwin-universal'])
+        if (mode === 'append-macos' && (!automaticDev || !macOnly || op.component)) throw new Error('Invalid macOS append request')
+        if (automaticDev && macOnly) {
+            const sync = state.macosSync
+            if (
+                !sync ||
+                sync.source !== op.source ||
+                sync.tag !== tag ||
+                tag !== version ||
+                (sync.bootstrapper ? mode !== 'reuse-latest' || op.component !== 'bootstrapper' : mode !== 'append-macos')
+            ) {
+                throw new Error('macOS does not match the confirmed primary release')
+            }
+            plan.existingId = resolveMacosRelease(sync, Number(required('MACOS_RELEASE_ID')))
+            plan.primaryRun = sync.run
+            op.syncHead = required('GITHUB_SHA')
+            delete state.macosSync
+        } else if (automaticDev && isDeepStrictEqual(op.targets, targetDists('windows+linux'))) {
+            state.macosSync = { source: op.source, tag, run: op.run, bootstrapper: op.component === 'bootstrapper' }
+        } else if (op.channel === 'dev') {
+            delete state.macosSync
+        }
         if (mode === 'reuse-latest') {
             if (op.component !== 'bootstrapper') throw new Error('Only bootstrapper can update an existing release')
-            plan.existingId = resolveExistingId(tag, op.channel)
+            plan.existingId ??= resolveExistingId(tag, op.channel)
             for (const name of expected) plan.previous[name] = sha256(fs.readFileSync(path.join('current-release-manifests', name)))
         }
         op.github = plan
@@ -231,7 +255,7 @@ async function preflight(op: Operation): Promise<void> {
         const current = await readObject(`app/${channel}/desktop/manifest.json`)
         assertBaseline('renderer', current, fingerprint(previous), read(rendererFile))
     }
-    if (process.env.AUTOMATIC === 'true') assertCurrentDevHead(op.source)
+    if (process.env.AUTOMATIC === 'true') assertCurrentDevHead(op.syncHead ?? op.source)
 }
 
 function stagePages({ channel, previous }: NonNullable<Operation['renderer']>): void {
@@ -262,11 +286,16 @@ async function activate(): Promise<void> {
     const digest = required('OPERATION_DIGEST')
     if (sha256(fs.readFileSync(operationFile)) !== digest) throw new Error('Operation hash mismatch')
     const op = read<Operation>(operationFile)
-    if (op.source !== sourceSha() || op.run !== required('GITHUB_RUN_ID') || op.channel !== required('CHANNEL')) {
+    if (
+        op.source !== sourceSha() ||
+        op.run !== required('GITHUB_RUN_ID') ||
+        op.channel !== required('CHANNEL') ||
+        (op.syncHead && op.syncHead !== required('GITHUB_SHA'))
+    ) {
         throw new Error('Operation identity changed')
     }
     if (op.bundle) {
-        if (process.env.AUTOMATIC === 'true') assertCurrentDevHead(op.source)
+        if (process.env.AUTOMATIC === 'true') assertCurrentDevHead(op.syncHead ?? op.source)
         const startedAt = performance.now()
         await restoreBundle(op, op.bundle)
         console.log(`Restored ${op.bundle.bytes} archived bytes in ${((performance.now() - startedAt) / 1000).toFixed(1)} s`)

@@ -9,6 +9,9 @@ const lines = [
     `[${op.source.slice(0, 8)}](${repo}/commit/${op.source}) · ${op.component || 'Client'} · S3 confirmed`,
 ]
 if (op.github) lines.push(`[GitHub release ${op.github.tag}](${repo}/releases/tag/${encodeURIComponent(op.github.tag)})`)
+if (op.github?.primaryRun)
+    lines.push(`macOS synced with [Windows and Linux](${repo}/actions/runs/${op.github.primaryRun}) · release ID ${op.github.existingId}`)
+if (op.states.dev?.after.macosSync && op.targets.length) lines.push('macOS will use this release independently after a runner becomes available.')
 if (op.targets.length) {
     lines.push('', '| Platform | Desktop | Host | Bootstrapper | Desktop API |', '|---|---|---|---|---|')
     for (const dist of op.targets) {

@@ -38,6 +38,9 @@ on:
       release_mode:
         type: string
         default: new
+      macos_release_id:
+        type: string
+        default: ''
       automatic:
         type: boolean
         default: false
@@ -166,6 +169,7 @@ jobs:
           BUILD_VERSION: ${{ inputs.build_version }}
           COMPONENT_VERSION: ${{ steps.component.outputs.version }}
           RELEASE_MODE: ${{ inputs.release_mode }}
+          MACOS_RELEASE_ID: ${{ inputs.macos_release_id }}
         run: yarn tsx scripts/release-operation.ts prepare
 
       - name: Save immutable operation for activation and retries

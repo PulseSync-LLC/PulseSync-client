@@ -9,6 +9,7 @@ import { parse } from 'yaml'
 import { classifyCommonPush } from './classify-common-changes.mjs'
 import { classifyCorePackagePush } from './classify-core-package-changes.mjs'
 import { classifyDependencyPush } from './classify-dependency-changes.mjs'
+import { resolveMacosRelease } from './release-github.js'
 import { manifestName, readObject, required, sourceSha, stateKey, targetDists, targetRunners } from './release-state.js'
 import { verifyDesktopApiVersion } from './verify-desktop-api-version.mjs'
 import { isBootstrapperInput, isHostInput, verifyRuntimeVersions } from './verify-runtime-versions.mjs'
@@ -92,18 +93,57 @@ export function planDev(state, head, before, decisions = new Map()) {
         if (os !== 'windows+linux') decisions.set(os, reasons.join(', ') || 'up to date')
         return result
     }
-    const primary = targetRunners('windows+linux').filter(os => pending(route(os)))
-    const buildOs = primary.length === 1 ? primary[0] : 'windows+linux'
-    const current = route(buildOs)
+    const runners = targetRunners('windows+linux')
+    for (const os of runners) route(os)
+    const current = route('windows+linux')
     const mac = route('macos-26')
+    // A missing binding cannot safely be recovered by guessing the latest GitHub tag.
+    // Re-establish one baseline if a legacy sync was missed or a bootstrapper update
+    // arrives while the previous Desktop package for Mac is still missing.
+    if (
+        (!pending(current) && pending(mac) && !state?.macosSync) ||
+        (current.bootstrapper && !current.desktop && state?.macosSync && !state.macosSync.bootstrapper)
+    ) {
+        current.desktop = true
+        decisions.set('windows+linux', 'restore a shared dev release')
+    }
     // Desktop Core is portable. Keep a single Linux job for a shared core-only release.
-    const includeMac = primary.length === 2 && !current.desktop && current.desktop_core && !mac.desktop && mac.desktop_core
+    const includeMac = !current.desktop && current.desktop_core && !mac.desktop && mac.desktop_core
     return {
         ...current,
-        build_os: includeMac ? 'all' : buildOs,
-        matrix: JSON.stringify(primary),
-        sync_macos: pending(mac) && !includeMac,
+        build_os: includeMac ? 'all' : 'windows+linux',
+        matrix: JSON.stringify(pending(current) ? runners : []),
+        sync_macos: !includeMac && (pending(current) || pending(mac) || Boolean(state?.macosSync)),
     }
+}
+
+async function resolveMacosSync(state, head) {
+    const sync = state?.macosSync
+    if (!sync || !commit.test(sync.source)) throw new Error('No confirmed dev release awaiting macOS')
+    if (sync.source !== head) {
+        // A renderer-only push may have superseded the dispatch. Build the original
+        // tagged sources, and only while they are still valid for the current dev HEAD.
+        const changes = compareSources(head)(sync.source)
+        if (changes.host || changes.desktopCore || changes.bootstrapper) throw new Error('Newer desktop changes require a primary dev release')
+    }
+    for (const dist of targetDists('windows+linux')) {
+        const manifest = await readObject(`builds/app/dev/${manifestName(dist)}`)
+        if (
+            !manifest ||
+            manifest.channel !== 'dev' ||
+            manifest.desktopVersion !== sync.tag ||
+            manifest.sourceSha !== sync.source ||
+            String(manifest.metadataVersion) !== sync.run ||
+            state.targets[dist]?.metadataVersion !== manifest.metadataVersion
+        ) {
+            throw new Error(`Primary dev release changed for ${dist}`)
+        }
+    }
+    const id = resolveMacosRelease(sync)
+    output({ mac_source: sync.source, build_version: sync.tag, release_id: id, component: sync.bootstrapper ? 'bootstrapper' : '' })
+    if (process.env.GITHUB_STEP_SUMMARY)
+        fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `macOS · ${sync.tag} · ${sync.source} · GitHub release ${id} · primary run ${sync.run}\n`)
+    return verify('dev', state, sync.source, 'macos-26')
 }
 
 function snapshotVersion(component, ref) {
@@ -188,6 +228,10 @@ async function main() {
     const channel = required('CHANNEL')
     const state = await readObject(stateKey(channel))
     const head = sourceSha()
+    if (process.argv[2] === 'resolve-macos') {
+        if (channel !== 'dev' || process.env.BUILD_OS !== 'macos-26' || head !== required('GITHUB_SHA')) throw new Error('Invalid macOS sync')
+        return resolveMacosSync(state, head)
+    }
     if (process.argv[2] === 'verify-api') return verifyPublishedApi(channel, state, head)
     if (process.argv[2] === 'dev') {
         const decisions = new Map()

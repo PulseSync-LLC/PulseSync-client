@@ -5,15 +5,16 @@ import path from 'node:path'
 import semver from 'semver'
 
 import { retryNetworkOperation } from './network-retry.js'
-import { required } from './release-state.js'
+import { type MacosSync, required } from './release-state.js'
 
 export type GithubPlan = {
-    mode: 'new' | 'tag' | 'reuse-latest'
+    mode: 'new' | 'tag' | 'reuse-latest' | 'append-macos'
     channel: string
     tag: string
     source: string
     run: string
     existingId?: number
+    primaryRun?: string
     previous: Record<string, string>
 }
 type Release = { id: number; tag_name: string; draft: boolean; prerelease: boolean; body: string; target_commitish: string }
@@ -65,9 +66,52 @@ export function resolveExistingId(tag: string, channel: string): number {
     return release.id
 }
 
+export function resolveMacosRelease(sync: MacosSync, expectedId?: number): number {
+    if (!/^\d+\.\d+\.\d+-dev\.\d+$/u.test(sync.tag) || !semver.valid(sync.tag) || !/^\d+$/u.test(sync.run)) {
+        throw new Error('Invalid primary dev release')
+    }
+    const release = releaseForTag(sync.tag)
+    if (!release || !Number.isSafeInteger(release.id)) throw new Error('Missing primary dev release')
+    const plan: GithubPlan = {
+        mode: sync.bootstrapper ? 'reuse-latest' : 'append-macos',
+        channel: 'dev',
+        tag: sync.tag,
+        source: sync.source,
+        run: required('GITHUB_RUN_ID'),
+        existingId: expectedId ?? release.id,
+        primaryRun: sync.run,
+        previous: {},
+    }
+    checkOwnership(plan, release, '')
+    checkTag(plan, release)
+    requirePrimaryManifests(assets(release.id))
+    return release.id
+}
+
+function requirePrimaryManifests(published: Map<string, Asset>): void {
+    for (const dist of ['win32-x64', 'linux-x64']) {
+        if (published.get(`desktop-update-${dist}.json`)?.state !== 'uploaded') throw new Error(`Missing primary manifest for ${dist}`)
+    }
+}
+
 export function checkOwnership(plan: GithubPlan, release: Release | undefined, marker: string): void {
     if (release && release.tag_name !== plan.tag) throw new Error('Release tag changed')
-    if (plan.mode === 'reuse-latest') {
+    if (plan.mode === 'append-macos') {
+        const owner = release?.body?.match(/<!-- pulsesync-release:(\d+):[a-f0-9]{64} -->\s*$/u)?.[1]
+        if (
+            plan.channel !== 'dev' ||
+            !release ||
+            release.draft ||
+            !release.prerelease ||
+            release.id !== plan.existingId ||
+            release.target_commitish !== plan.source ||
+            !owner ||
+            owner !== plan.primaryRun ||
+            Object.keys(plan.previous).length
+        ) {
+            throw new Error(`Cannot append macOS to a foreign or changed dev release: ${plan.tag}`)
+        }
+    } else if (plan.mode === 'reuse-latest') {
         if (!release || release.draft || release.id !== plan.existingId || release.prerelease !== (plan.channel === 'dev')) {
             throw new Error(`Existing release changed: ${plan.tag}`)
         }
@@ -113,6 +157,15 @@ export async function stageGithub(
     files: Map<string, { file: string; hash: string }>,
 ): Promise<() => Promise<void>> {
     const marker = `<!-- pulsesync-release:${plan.run}:${operation} -->`
+    const appendMac = plan.mode === 'append-macos'
+    if (appendMac) {
+        for (const name of files.keys()) {
+            if (!/-darwin-universal(?:\.zip|\.json)?$/u.test(name) && name !== `pulsesync-app-${plan.tag}-x64-arm64.dmg`) {
+                throw new Error(`Unexpected macOS asset: ${name}`)
+            }
+        }
+    }
+    const deferred = (name: string) => (appendMac ? name.startsWith('desktop-update-') : Object.hasOwn(plan.previous, name))
     let release = releaseForTag(plan.tag)
     checkOwnership(plan, release, marker)
     checkTag(plan, release)
@@ -146,21 +199,24 @@ export async function stageGithub(
     const backupName = (name: string) => `${name}.before-${plan.run}`
     const validate = () => {
         const remote = assets(id)
-        if (plan.mode !== 'reuse-latest') {
+        if (plan.primaryRun) {
+            requirePrimaryManifests(remote)
+        } else if (plan.mode !== 'reuse-latest') {
             for (const name of remote.keys()) if (!files.has(name)) throw new Error(`Unexpected asset in release: ${name}`)
         }
         for (const [name, { hash }] of files) {
             const current = remote.get(name)
             const backup = remote.get(backupName(name))
             const status = assetStatus(name, current && digest(current), hash, plan.previous[name], backup && digest(backup))
-            if (plan.mode !== 'reuse-latest' && !release.draft && status !== 'done') throw new Error(`Published release is incomplete: ${name}`)
+            if (!appendMac && plan.mode !== 'reuse-latest' && !release.draft && status !== 'done')
+                throw new Error(`Published release is incomplete: ${name}`)
         }
         return remote
     }
     let remote = validate()
     const upload = async (manifests: boolean) => {
         for (const [name, { file, hash }] of files) {
-            if (Object.hasOwn(plan.previous, name) !== manifests) continue
+            if (deferred(name) !== manifests) continue
             const current = remote.get(name)
             if (current && digest(current) === hash) continue
             if (current) {
@@ -185,7 +241,7 @@ export async function stageGithub(
         }
         remote = validate()
         for (const [name, { hash }] of files) {
-            if (Object.hasOwn(plan.previous, name) !== manifests) continue
+            if (deferred(name) !== manifests) continue
             const uploaded = remote.get(name)
             if (!uploaded || digest(uploaded) !== hash) throw new Error(`Missing or changed GitHub asset: ${name}`)
         }
@@ -198,11 +254,11 @@ export async function stageGithub(
         checkTag(plan, latest)
         remote = validate()
         for (const [name, { hash }] of files) {
-            if (Object.hasOwn(plan.previous, name)) continue
+            if (deferred(name)) continue
             const uploaded = remote.get(name)
             if (!uploaded || digest(uploaded) !== hash) throw new Error(`GitHub asset disappeared before publication: ${name}`)
         }
-        if (plan.mode === 'reuse-latest') {
+        if (plan.mode === 'reuse-latest' || appendMac) {
             await upload(true)
         } else if (latest.draft) {
             api(

@@ -44,10 +44,14 @@ export function stateKey(channel: string): string {
     return `release-state/client/${channel}/confirmed.json`
 }
 
+// Recorded with the primary publication and preserved across renderer-only pushes.
+export type MacosSync = { tag: string; source: string; run: string; bootstrapper: boolean }
+
 export type ChannelState = {
     operation: string
     targets: Record<string, { metadataVersion: number; sources: Record<string, string> }>
     renderer?: { sha: string; buildNumber: string }
+    macosSync?: MacosSync
 }
 
 export async function readObject<T>(key: string): Promise<T | null> {
