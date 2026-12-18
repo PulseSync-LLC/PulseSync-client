@@ -164,13 +164,41 @@ jobs:
     with:
       checkout_ref: ${{ needs.resolve.outputs.sha }}
 
+  # GitHub can skip all downstream jobs when no hosted runner was assigned,
+  # even with always(). Register the check before requesting a runner.
+  queue_check:
+    name: Register macOS capacity check
+    needs: [resolve, tests, macos_version]
+    if: inputs.sync_dev_macos && github.actor == 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - id: head
+        uses: $/.github/actions/current-dev
+      - name: Register a check behind this sync in the same queue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CURRENT: ${{ steps.head.outputs.current }}
+        run: |
+          if [[ "$CURRENT" != true ]]; then exit 1; fi
+          echo "macOS attempt $GITHUB_RUN_ATTEMPT of 3" >> "$GITHUB_STEP_SUMMARY"
+          if (( GITHUB_RUN_ATTEMPT >= 3 )); then exit 0; fi
+          gh workflow run build-manual.yml --repo "$GITHUB_REPOSITORY" --ref dev \
+            -f target="$GITHUB_SHA" -f build_os=macos-26 -f sync_dev_macos=true \
+            -f upload_to_s3=false -f retry_macos="$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT"
+          echo "Registered a capacity check. Build errors and manual cancellations are never retried." >> "$GITHUB_STEP_SUMMARY"
+
   build:
     timeout-minutes: 60
-    needs: [resolve, tests, macos_version]
+    needs: [resolve, tests, macos_version, queue_check]
     if: >-
       ${{
         !cancelled() && needs.tests.result == 'success' &&
-        (!inputs.sync_dev_macos || needs.macos_version.result == 'success')
+        (!inputs.sync_dev_macos || needs.macos_version.result == 'success') &&
+        (needs.queue_check.result == 'success' || needs.queue_check.result == 'skipped')
       }}
     runs-on: ${{ matrix.os }}
     environment: BUILD_PRODUCTION
@@ -272,37 +300,6 @@ jobs:
           fi
 
           yarn publish:api "${VERSION_ARGS[@]}"
-
-  check_capacity:
-    name: Check whether macOS needs another runner
-    needs: [resolve, tests, macos_version, build]
-    if: >-
-      always() && inputs.sync_dev_macos && inputs.retry_macos == '' &&
-      github.ref == 'refs/heads/dev' && github.actor == 'github-actions[bot]' &&
-      needs.resolve.result == 'success' && needs.tests.result == 'success' &&
-      needs.macos_version.result == 'success' &&
-      (needs.build.result == 'cancelled' || needs.build.result == 'failure')
-    runs-on: ubuntu-latest
-    timeout-minutes: 3
-    permissions:
-      actions: write
-      contents: read
-    steps:
-      - id: head
-        uses: $/.github/actions/current-dev
-      - name: Queue a capacity check after this attempt finishes
-        if: steps.head.outputs.current == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if (( GITHUB_RUN_ATTEMPT >= 3 )); then
-            echo 'macOS retry limit reached (3 attempts).' >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          gh workflow run build-manual.yml --repo "$GITHUB_REPOSITORY" --ref dev \
-            -f target="$GITHUB_SHA" -f build_os=macos-26 -f sync_dev_macos=true \
-            -f retry_macos="$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT"
-          echo "Queued capacity check for attempt $GITHUB_RUN_ATTEMPT. Build errors and manual cancellations are never retried." >> "$GITHUB_STEP_SUMMARY"
 
   stage_renderer:
     needs: [resolve, tests]

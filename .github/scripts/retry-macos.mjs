@@ -52,8 +52,12 @@ async function retry() {
     if (inspect) return `Capacity failure confirmed for job ${job.id}. Read-only inspection, no rerun.`
     if ((await api('git/ref/heads/dev')).object.sha !== GITHUB_SHA) return 'Skipped. A newer dev push superseded this build.'
 
-    await api(`actions/jobs/${job.id}/rerun`, 'POST')
-    return `GitHub could not allocate a macOS runner. Requested attempt ${Number(attempt) + 1} of 3 for the same job.`
+    // Rerun the registration job so the next attempt also has a check.
+    // Only the macOS build and its publication depend on registration.
+    const registration = jobs.find(entry => entry.name === 'Register macOS capacity check' && entry.conclusion === 'success')
+    if (!registration) throw new Error('Missing macOS capacity check registration')
+    await api(`actions/jobs/${registration.id}/rerun`, 'POST')
+    return `GitHub could not allocate a macOS runner. Requested macOS attempt ${Number(attempt) + 1} of 3.`
 }
 
 const result = await retry()
