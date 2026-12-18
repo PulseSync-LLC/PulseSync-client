@@ -2,6 +2,11 @@ name: Prepare and activate a client release
 
 on:
   workflow_call:
+    secrets:
+      ENV_FILE:
+        required: true
+      RENDERER_REPO_TOKEN:
+        required: true
     inputs:
       source:
         required: true

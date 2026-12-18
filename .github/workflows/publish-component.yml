@@ -2,6 +2,19 @@ name: Publish Runtime Component
 
 on:
   workflow_call:
+    secrets:
+      ENV_FILE:
+        required: true
+      RENDERER_REPO_TOKEN:
+        required: true
+      PULSESYNC_WINDOWS_PFX_BASE64:
+        required: true
+      PULSESYNC_WINDOWS_PFX_PASSWORD:
+        required: true
+      CLIENT_BUILD_IDENTITY_PRIVATE_KEY:
+        required: true
+      GLITCHTIP_AUTH_TOKEN:
+        required: true
     inputs:
       publish_renderer:
         type: boolean
@@ -316,6 +329,10 @@ jobs:
     needs: prepare
     if: inputs.publish_renderer
     uses: ./.github/workflows/publish-renderer.yml
+    secrets:
+      GLITCHTIP_AUTH_TOKEN: ${{ secrets.GLITCHTIP_AUTH_TOKEN }}
+      ENV_FILE: ${{ secrets.ENV_FILE }}
+      RENDERER_REPO_TOKEN: ${{ secrets.RENDERER_REPO_TOKEN }}
     with:
       channel: ${{ inputs.channel }}
       checkout_ref: ${{ needs.prepare.outputs.sha }}
@@ -334,6 +351,9 @@ jobs:
         (inputs.component == 'desktopCore' && needs.build_linux.result == 'success' || needs.build.result == 'success')
       }}
     uses: ./.github/workflows/publish-release.yml
+    secrets:
+      ENV_FILE: ${{ secrets.ENV_FILE }}
+      RENDERER_REPO_TOKEN: ${{ secrets.RENDERER_REPO_TOKEN }}
     with:
       source: ${{ needs.prepare.outputs.sha }}
       component: ${{ inputs.component }}
@@ -351,5 +371,7 @@ jobs:
     needs: [prepare, release]
     if: ${{ !cancelled() && needs.release.result == 'success' }}
     uses: ./.github/workflows/desktop-s3-cleanup.yml
+    secrets:
+      ENV_FILE: ${{ secrets.ENV_FILE }}
     with:
       checkout_ref: ${{ needs.prepare.outputs.sha }}

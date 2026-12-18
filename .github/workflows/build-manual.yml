@@ -326,6 +326,10 @@ jobs:
     needs: [resolve, tests]
     if: inputs.publish_renderer
     uses: ./.github/workflows/publish-renderer.yml
+    secrets:
+      GLITCHTIP_AUTH_TOKEN: ${{ secrets.GLITCHTIP_AUTH_TOKEN }}
+      ENV_FILE: ${{ secrets.ENV_FILE }}
+      RENDERER_REPO_TOKEN: ${{ secrets.RENDERER_REPO_TOKEN }}
     with:
       channel: ${{ inputs.renderer_channel }}
       checkout_ref: ${{ needs.resolve.outputs.sha }}
@@ -342,6 +346,9 @@ jobs:
           (!inputs.publish_renderer && inputs.upload_to_s3 && needs.stage_renderer.result == 'skipped'))
       }}
     uses: ./.github/workflows/publish-release.yml
+    secrets:
+      ENV_FILE: ${{ secrets.ENV_FILE }}
+      RENDERER_REPO_TOKEN: ${{ secrets.RENDERER_REPO_TOKEN }}
     with:
       source: ${{ needs.resolve.outputs.sha }}
       channel: ${{ inputs.upload_to_s3 && inputs.s3_branch || inputs.renderer_channel }}
@@ -355,6 +362,9 @@ jobs:
       actions: read
       contents: write
     uses: ./.github/workflows/publish-release.yml
+    secrets:
+      ENV_FILE: ${{ secrets.ENV_FILE }}
+      RENDERER_REPO_TOKEN: ${{ secrets.RENDERER_REPO_TOKEN }}
     with:
       source: ${{ needs.resolve.outputs.sha }}
       channel: dev
@@ -368,5 +378,7 @@ jobs:
     needs: [resolve, publish]
     if: ${{ inputs.upload_to_s3 && (inputs.s3_branch == 'dev' || inputs.s3_branch == 'beta') }}
     uses: ./.github/workflows/desktop-s3-cleanup.yml
+    secrets:
+      ENV_FILE: ${{ secrets.ENV_FILE }}
     with:
       checkout_ref: ${{ needs.resolve.outputs.sha }}

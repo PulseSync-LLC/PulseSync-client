@@ -184,6 +184,13 @@ jobs:
       actions: read
       contents: write
     uses: ./.github/workflows/publish-component.yml
+    secrets:
+      ENV_FILE: ${{ secrets.ENV_FILE }}
+      RENDERER_REPO_TOKEN: ${{ secrets.RENDERER_REPO_TOKEN }}
+      PULSESYNC_WINDOWS_PFX_BASE64: ${{ secrets.PULSESYNC_WINDOWS_PFX_BASE64 }}
+      PULSESYNC_WINDOWS_PFX_PASSWORD: ${{ secrets.PULSESYNC_WINDOWS_PFX_PASSWORD }}
+      CLIENT_BUILD_IDENTITY_PRIVATE_KEY: ${{ secrets.CLIENT_BUILD_IDENTITY_PRIVATE_KEY }}
+      GLITCHTIP_AUTH_TOKEN: ${{ secrets.GLITCHTIP_AUTH_TOKEN }}
     with:
       ref: ${{ github.sha }}
       channel: dev
@@ -201,6 +208,13 @@ jobs:
       actions: read
       contents: write
     uses: ./.github/workflows/publish-component.yml
+    secrets:
+      ENV_FILE: ${{ secrets.ENV_FILE }}
+      RENDERER_REPO_TOKEN: ${{ secrets.RENDERER_REPO_TOKEN }}
+      PULSESYNC_WINDOWS_PFX_BASE64: ${{ secrets.PULSESYNC_WINDOWS_PFX_BASE64 }}
+      PULSESYNC_WINDOWS_PFX_PASSWORD: ${{ secrets.PULSESYNC_WINDOWS_PFX_PASSWORD }}
+      CLIENT_BUILD_IDENTITY_PRIVATE_KEY: ${{ secrets.CLIENT_BUILD_IDENTITY_PRIVATE_KEY }}
+      GLITCHTIP_AUTH_TOKEN: ${{ secrets.GLITCHTIP_AUTH_TOKEN }}
     with:
       ref: ${{ github.sha }}
       channel: dev
@@ -214,6 +228,10 @@ jobs:
     needs: [changes, current]
     if: needs.current.outputs.current == 'true' && needs.changes.outputs.desktop == 'true' && needs.changes.outputs.renderer == 'true'
     uses: ./.github/workflows/publish-renderer.yml
+    secrets:
+      GLITCHTIP_AUTH_TOKEN: ${{ secrets.GLITCHTIP_AUTH_TOKEN }}
+      ENV_FILE: ${{ secrets.ENV_FILE }}
+      RENDERER_REPO_TOKEN: ${{ secrets.RENDERER_REPO_TOKEN }}
     with:
       channel: dev
       checkout_ref: ${{ github.sha }}
@@ -232,6 +250,9 @@ jobs:
       actions: read
       contents: write
     uses: ./.github/workflows/publish-release.yml
+    secrets:
+      ENV_FILE: ${{ secrets.ENV_FILE }}
+      RENDERER_REPO_TOKEN: ${{ secrets.RENDERER_REPO_TOKEN }}
     with:
       source: ${{ github.sha }}
       channel: dev
@@ -252,6 +273,10 @@ jobs:
         needs.changes.outputs.bootstrapper != 'true'
       }}
     uses: ./.github/workflows/publish-renderer.yml
+    secrets:
+      GLITCHTIP_AUTH_TOKEN: ${{ secrets.GLITCHTIP_AUTH_TOKEN }}
+      ENV_FILE: ${{ secrets.ENV_FILE }}
+      RENDERER_REPO_TOKEN: ${{ secrets.RENDERER_REPO_TOKEN }}
     with:
       channel: dev
       checkout_ref: ${{ github.sha }}
@@ -270,6 +295,8 @@ jobs:
           needs.publish_renderer.result != 'failure'))
       }}
     uses: ./.github/workflows/desktop-s3-cleanup.yml
+    secrets:
+      ENV_FILE: ${{ secrets.ENV_FILE }}
     with:
       checkout_ref: ${{ github.sha }}
 

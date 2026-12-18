@@ -141,6 +141,10 @@ jobs:
   stage_renderer:
     needs: [tag, tests]
     uses: ./.github/workflows/publish-renderer.yml
+    secrets:
+      GLITCHTIP_AUTH_TOKEN: ${{ secrets.GLITCHTIP_AUTH_TOKEN }}
+      ENV_FILE: ${{ secrets.ENV_FILE }}
+      RENDERER_REPO_TOKEN: ${{ secrets.RENDERER_REPO_TOKEN }}
     with:
       channel: ${{ needs.tag.outputs.channel }}
       checkout_ref: ${{ github.sha }}
@@ -153,6 +157,9 @@ jobs:
       contents: write
     needs: [tag, build, stage_renderer]
     uses: ./.github/workflows/publish-release.yml
+    secrets:
+      ENV_FILE: ${{ secrets.ENV_FILE }}
+      RENDERER_REPO_TOKEN: ${{ secrets.RENDERER_REPO_TOKEN }}
     with:
       source: ${{ github.sha }}
       channel: ${{ needs.tag.outputs.channel }}
@@ -167,6 +174,8 @@ jobs:
     needs: [build, github_release]
     if: ${{ startsWith(github.ref, 'refs/tags/') }}
     uses: ./.github/workflows/publish-aur.yml
+    secrets:
+      AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
     with:
       tag_name: ${{ github.ref_name }}
 
@@ -184,5 +193,7 @@ jobs:
       actions: read
       contents: read
     uses: ./.github/workflows/desktop-s3-cleanup.yml
+    secrets:
+      ENV_FILE: ${{ secrets.ENV_FILE }}
     with:
       checkout_ref: ${{ github.sha }}

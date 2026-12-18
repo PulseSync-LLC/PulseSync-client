@@ -2,6 +2,9 @@ name: Cleanup Desktop S3
 
 on:
   workflow_call:
+    secrets:
+      ENV_FILE:
+        required: true
     inputs:
       checkout_ref:
         description: Git ref containing the retention scripts

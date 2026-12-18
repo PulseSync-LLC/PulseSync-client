@@ -2,6 +2,9 @@ name: Publish AUR Package
 
 on:
   workflow_call:
+    secrets:
+      AUR_SSH_PRIVATE_KEY:
+        required: true
     inputs:
       tag_name:
         description: 'Release tag to publish to AUR'

@@ -17,6 +17,13 @@ on:
         type: string
         default: dev
   workflow_call:
+    secrets:
+      GLITCHTIP_AUTH_TOKEN:
+        required: true
+      ENV_FILE:
+        required: true
+      RENDERER_REPO_TOKEN:
+        required: true
     inputs:
       channel:
         required: true
@@ -120,6 +127,9 @@ jobs:
     needs: stage
     if: ${{ !inputs.stage_only }}
     uses: ./.github/workflows/publish-release.yml
+    secrets:
+      ENV_FILE: ${{ secrets.ENV_FILE }}
+      RENDERER_REPO_TOKEN: ${{ secrets.RENDERER_REPO_TOKEN }}
     with:
       source: ${{ needs.stage.outputs.sha }}
       channel: ${{ inputs.channel }}
