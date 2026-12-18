@@ -3,7 +3,7 @@ import { useState } from 'react'
 import cn from 'clsx'
 import { useTranslation } from 'react-i18next'
 import { HiQuestionMarkCircle } from 'react-icons/hi'
-import { MdFolderOpen, MdVisibility } from 'react-icons/md'
+import { MdClose, MdFolderOpen, MdVisibility } from 'react-icons/md'
 
 import { staticAsset } from '@shared/lib/staticAssets'
 import ButtonV2 from '@shared/ui/buttonV2'
@@ -131,14 +131,23 @@ export default function HomeSecondaryComponentsSection({
                 title={
                     helpItem && (
                         <span className={styles.componentHelpTitle}>
-                            <img src={staticAsset(`assets/${helpItem.iconAsset}`)} width={32} height={32} alt="" />
+                            <img src={staticAsset(`assets/${helpItem.iconAsset}`)} width={88} height={88} alt="" />
                             {helpItem.title}
                         </span>
                     )
                 }
                 text={helpItem && t(`pages.home.componentHelp.${helpItem.id}`)}
-                buttons={[{ text: t('common.ok'), onClick: closeHelp }]}
-            />
+            >
+                <button
+                    type="button"
+                    className={styles.componentHelpClose}
+                    aria-label={t('pages.home.closeComponentHelp')}
+                    onClick={closeHelp}
+                    data-initial-focus
+                >
+                    <MdClose size={20} aria-hidden="true" />
+                </button>
+            </CustomModalPS>
         </section>
     )
 }

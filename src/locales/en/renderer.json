@@ -1181,10 +1181,11 @@
             "mainComponents": "Primary components",
             "auxiliaryComponents": "Secondary components",
             "componentHelpLabel": "About {{name}}",
+            "closeComponentHelp": "Close description",
             "componentHelp": {
-                "ffmpeg": "Adds cover art, the track title and the artist’s name to downloaded files. When you import music from a link, it converts the audio to MP3.",
-                "ytdlp": "Lets you import a single track or an entire playlist into Yandex Music by downloading audio from a YouTube link or another supported site.",
-                "obs-widget": "Shows what’s playing in Yandex Music on your OBS stream. Viewers can see the track title and artist even when the player is hidden."
+                "ffmpeg": "When you download a track, FFmpeg saves the title, artist, album and cover art in the audio file. Other players can display these details even when you’re offline.\n\nWhen you import a link, FFmpeg converts the audio to MP3 for upload to Yandex Music.",
+                "ytdlp": "yt-dlp downloads audio from a YouTube link or another supported site. This lets you import a single track or an entire playlist into Yandex Music.\n\nFor example, paste a link to a concert video and PulseSync adds the audio to your playlist. You can listen to it just like any other track.",
+                "obs-widget": "The widget shows viewers what’s playing in Yandex Music. It displays the track title and artist over the game or video you’re streaming.\n\nAdd the widget to your OBS scene once. It updates automatically whenever the track changes, even when the player window is hidden."
             },
             "news": "News",
             "newsOpenAll": "Open all",

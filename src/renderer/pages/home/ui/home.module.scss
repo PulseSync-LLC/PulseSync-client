@@ -539,15 +539,11 @@
     max-width: 100%;
 }
 
-.componentHelpButton {
+.componentHelpButton,
+.componentHelpClose {
     display: grid;
 
-    flex: none;
-
     place-items: center;
-
-    width: 24px;
-    height: 24px;
 
     padding: 0;
 
@@ -559,7 +555,9 @@
     border: 0;
     border-radius: 50%;
 
-    transition: color 0.16s ease;
+    transition:
+        color 0.16s ease,
+        background-color 0.16s ease;
 
     &:hover,
     &:focus-visible {
@@ -572,16 +570,46 @@
     }
 }
 
+.componentHelpButton {
+    flex: none;
+
+    width: 24px;
+    height: 24px;
+}
+
 .componentHelpModal {
-    max-width: 420px;
+    max-width: 448px;
+
+    padding-inline: 28px;
+
+    text-align: left;
+    text-wrap: pretty;
 }
 
 .componentHelpTitle {
     display: flex;
 
-    gap: 10px;
+    flex-direction: column;
+
+    gap: 8px;
 
     align-items: center;
+
+    text-align: center;
+}
+
+.componentHelpClose {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+
+    width: 32px;
+    height: 32px;
+
+    &:hover,
+    &:focus-visible {
+        background: var(--active);
+    }
 }
 
 .secondaryActionStatusLabel {
