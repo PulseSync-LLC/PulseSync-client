@@ -3,8 +3,6 @@ name: Publish Runtime Component
 on:
   workflow_call:
     secrets:
-      CLIENT_STAGING_KEY:
-        required: true
       ENV_FILE:
         required: true
       RENDERER_REPO_TOKEN:
@@ -354,7 +352,6 @@ jobs:
       }}
     uses: ./.github/workflows/publish-release.yml
     secrets:
-      CLIENT_STAGING_KEY: ${{ secrets.CLIENT_STAGING_KEY }}
       ENV_FILE: ${{ secrets.ENV_FILE }}
       RENDERER_REPO_TOKEN: ${{ secrets.RENDERER_REPO_TOKEN }}
     with:

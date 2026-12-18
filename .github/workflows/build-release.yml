@@ -158,7 +158,6 @@ jobs:
     needs: [tag, build, stage_renderer]
     uses: ./.github/workflows/publish-release.yml
     secrets:
-      CLIENT_STAGING_KEY: ${{ secrets.CLIENT_STAGING_KEY }}
       ENV_FILE: ${{ secrets.ENV_FILE }}
       RENDERER_REPO_TOKEN: ${{ secrets.RENDERER_REPO_TOKEN }}
     with:

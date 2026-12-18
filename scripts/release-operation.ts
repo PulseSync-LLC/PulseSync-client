@@ -269,7 +269,7 @@ async function activate(): Promise<void> {
         if (process.env.AUTOMATIC === 'true') assertCurrentDevHead(op.source)
         const startedAt = performance.now()
         await restoreBundle(op, op.bundle)
-        console.log(`Restored ${op.bundle.bytes} encrypted bytes in ${((performance.now() - startedAt) / 1000).toFixed(1)} s`)
+        console.log(`Restored ${op.bundle.bytes} archived bytes in ${((performance.now() - startedAt) / 1000).toFixed(1)} s`)
     }
     if (!isDeepStrictEqual(op.hashes, await inventory())) throw new Error('Prepared artifact hashes changed')
     await preflight(op)

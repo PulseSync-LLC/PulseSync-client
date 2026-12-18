@@ -3,8 +3,6 @@ name: Prepare and activate a client release
 on:
   workflow_call:
     secrets:
-      CLIENT_STAGING_KEY:
-        required: false
       ENV_FILE:
         required: true
       RENDERER_REPO_TOKEN:
@@ -164,7 +162,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           AUTOMATIC: ${{ inputs.automatic }}
-          CLIENT_STAGING_KEY: ${{ inputs.build_os != '' && secrets.CLIENT_STAGING_KEY || '' }}
           BUILD_OS: ${{ inputs.build_os }}
           BUILD_VERSION: ${{ inputs.build_version }}
           COMPONENT_VERSION: ${{ steps.component.outputs.version }}
@@ -230,7 +227,6 @@ jobs:
       - name: Recheck all baselines, stage immutable files and activate compatible releases
         env:
           GH_TOKEN: ${{ github.token }}
-          CLIENT_STAGING_KEY: ${{ inputs.build_os != '' && secrets.CLIENT_STAGING_KEY || '' }}
           OPERATION_DIGEST: ${{ needs.prepare.outputs.digest }}
           AUTOMATIC: ${{ inputs.automatic }}
         run: yarn tsx scripts/release-operation.ts activate

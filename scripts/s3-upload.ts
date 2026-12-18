@@ -185,7 +185,7 @@ function isLegacyUpdateBridgeMetadata(filePath: string): boolean {
     return fileName === 'download.json' || fileName === 'latest.yml' || fileName === 'latest-linux.yml'
 }
 
-async function hashFileSha256(filePath: string): Promise<string> {
+export async function hashFileSha256(filePath: string): Promise<string> {
     return await new Promise<string>((resolve, reject) => {
         const hash = crypto.createHash('sha256')
         const stream = fs.createReadStream(filePath)
