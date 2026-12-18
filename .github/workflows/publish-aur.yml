@@ -7,9 +7,6 @@ on:
         description: 'Release tag to publish to AUR'
         required: true
         type: string
-    secrets:
-      AUR_SSH_PRIVATE_KEY:
-        required: true
   workflow_dispatch:
     inputs:
       tag_name:
@@ -22,11 +19,10 @@ permissions:
 
 jobs:
   checksum:
-    runs-on:
-      group: pulsesync
-      labels: Linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
-      checkout_ref: ${{ steps.tag.outputs.checkout_ref }}
+      checkout_ref: ${{ steps.source.outputs.sha }}
       should_publish: ${{ steps.tag.outputs.should_publish }}
       asset_version: ${{ steps.tag.outputs.asset_version }}
       branch: ${{ steps.tag.outputs.branch }}
@@ -64,6 +60,12 @@ jobs:
           echo "branch=$channel" >> "$GITHUB_OUTPUT"
           echo "should_publish=true" >> "$GITHUB_OUTPUT"
 
+      - id: source
+        if: steps.tag.outputs.should_publish == 'true'
+        uses: $/.github/actions/trusted-source
+        with:
+          ref: ${{ steps.tag.outputs.checkout_ref }}
+
       - name: Hash the Linux installer from S3
         id: asset
         if: steps.tag.outputs.should_publish == 'true'
@@ -79,14 +81,16 @@ jobs:
           echo "sha256=$sha256" >> "$GITHUB_OUTPUT"
 
   publish:
+    timeout-minutes: 20
     needs: checksum
     if: needs.checksum.outputs.should_publish == 'true'
     runs-on: blacksmith-4vcpu-ubuntu-2204
-    environment: BUILD_PRODUCTION
+    environment: AUR
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.checksum.outputs.checkout_ref }}
+          persist-credentials: false
 
       - name: Prepare AUR SSH key
         shell: bash

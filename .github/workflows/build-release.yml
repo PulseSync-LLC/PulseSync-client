@@ -14,12 +14,23 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: $/.github/actions/trusted-source
+        with:
+          ref: ${{ github.sha }}
+
   tag:
+    needs: source
     timeout-minutes: 15
     runs-on:
       group: pulsesync
       labels: Linux
-    environment: BUILD_PRODUCTION
+    environment: DEPLOY
     outputs:
       bootstrapper_proofs: ${{ steps.verify.outputs.bootstrapper_proofs }}
       channel: ${{ steps.tag.outputs.channel }}
@@ -27,6 +38,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          persist-credentials: false
           ref: ${{ github.sha }}
           fetch-depth: 0
       - uses: $/.github/actions/setup-node-yarn
@@ -60,7 +72,7 @@ jobs:
     timeout-minutes: 60
     needs: [tag, tests]
     runs-on: ${{ matrix.os }}
-    environment: BUILD_PRODUCTION
+    environment: SIGNING
     strategy:
       matrix:
         os: [blacksmith-4vcpu-ubuntu-2204, blacksmith-4vcpu-windows-2025, macos-26]
@@ -68,6 +80,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          persist-credentials: false
           ref: ${{ github.sha }}
 
       - uses: $/.github/actions/setup-node-yarn
@@ -78,15 +91,6 @@ jobs:
 
       - uses: $/.github/actions/cache-build-deps
 
-      - name: Create .env
-        shell: bash
-        env:
-          ENV_FILE: ${{ secrets.ENV_FILE }}
-        run: |
-          if [ -n "$ENV_FILE" ]; then
-            printf '%s' "$ENV_FILE" > .env
-          fi
-
       - name: Install deps
         run: yarn install --immutable
 
@@ -94,8 +98,13 @@ jobs:
         run: yarn exec sentry-cli --version
 
       - name: Build (package)
-        run: yarn build:package --nativeModules
+        shell: bash
+        run: |
+          : "${CLIENT_BUILD_IDENTITY_PRIVATE_KEY:?Missing SIGNING build identity}"
+          yarn build:package --nativeModules
         env:
+          S3_URL: https://s3.pulsesync.dev
+          CLIENT_BUILD_IDENTITY_PRIVATE_KEY: ${{ secrets.CLIENT_BUILD_IDENTITY_PRIVATE_KEY }}
           PULSESYNC_WINDOWS_PFX_BASE64: ${{ runner.os == 'Windows' && secrets.PULSESYNC_WINDOWS_PFX_BASE64 || '' }}
           PULSESYNC_WINDOWS_PFX_PASSWORD: ${{ runner.os == 'Windows' && secrets.PULSESYNC_WINDOWS_PFX_PASSWORD || '' }}
           BUILD_VERSION: ${{ needs.tag.outputs.version }}
@@ -136,7 +145,6 @@ jobs:
       channel: ${{ needs.tag.outputs.channel }}
       checkout_ref: ${{ github.sha }}
       stage_only: true
-    secrets: inherit
 
   github_release:
     name: Publish Desktop and renderer
@@ -153,7 +161,6 @@ jobs:
       build_os: all
       tag: ${{ github.ref_name }}
       release_mode: tag
-    secrets: inherit
 
   publish_aur:
     name: Publish AUR Package
@@ -162,7 +169,6 @@ jobs:
     uses: ./.github/workflows/publish-aur.yml
     with:
       tag_name: ${{ github.ref_name }}
-    secrets: inherit
 
   cleanup_desktop_s3:
     name: Cleanup Desktop S3
@@ -180,4 +186,3 @@ jobs:
     uses: ./.github/workflows/desktop-s3-cleanup.yml
     with:
       checkout_ref: ${{ github.sha }}
-    secrets: inherit

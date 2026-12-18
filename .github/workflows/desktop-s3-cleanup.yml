@@ -20,7 +20,21 @@ permissions:
   contents: read
 
 jobs:
+  source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      sha: ${{ steps.pin.outputs.sha }}
+    steps:
+      - id: pin
+        uses: $/.github/actions/trusted-source
+        with:
+          ref: ${{ inputs.checkout_ref }}
+
   cleanup:
+    needs: source
     timeout-minutes: 20
     concurrency:
       group: client-release-activation
@@ -29,12 +43,13 @@ jobs:
     runs-on:
       group: pulsesync
       labels: Linux
-    environment: BUILD_PRODUCTION
+    environment: DEPLOY
 
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.checkout_ref }}
+          ref: ${{ needs.source.outputs.sha }}
+          persist-credentials: false
 
       - uses: $/.github/actions/setup-node-yarn
 

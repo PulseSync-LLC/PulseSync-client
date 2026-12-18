@@ -42,36 +42,39 @@ permissions:
   contents: read
 
 jobs:
+  source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      sha: ${{ steps.pin.outputs.sha }}
+    steps:
+      - id: pin
+        uses: $/.github/actions/trusted-source
+        with:
+          ref: ${{ inputs.checkout_ref || github.sha }}
+
   stage:
+    needs: source
     timeout-minutes: 20
     concurrency:
       group: client-stage-renderer-${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' && 'dev' || github.run_id }}
       cancel-in-progress: ${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' }}
-    environment: BUILD_PRODUCTION
+    environment: BUILD
     runs-on: ubuntu-latest
     outputs:
-      sha: ${{ steps.source.outputs.sha }}
+      sha: ${{ needs.source.outputs.sha }}
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.checkout_ref || github.sha }}
+          ref: ${{ needs.source.outputs.sha }}
           fetch-depth: 0
-
-      - id: source
-        run: echo "sha=$(git rev-parse HEAD^{commit})" >> "$GITHUB_OUTPUT"
+          persist-credentials: false
 
       - uses: $/.github/actions/setup-node-yarn
         with:
           install-mode: none
-
-      - name: Create .env
-        shell: bash
-        env:
-          ENV_FILE: ${{ secrets.ENV_FILE }}
-        run: |
-          if [ -n "$ENV_FILE" ]; then
-            printf '%s' "$ENV_FILE" > .env
-          fi
 
       - name: Install deps
         run: yarn install --immutable
@@ -80,7 +83,7 @@ jobs:
         if: ${{ !inputs.stage_only }}
         env:
           BASE_SHA: ${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' && github.event.before || '' }}
-          HEAD_SHA: ${{ steps.source.outputs.sha }}
+          HEAD_SHA: ${{ needs.source.outputs.sha }}
         run: |
           node scripts/verify-desktop-api-version.mjs
           yarn typecheck
@@ -93,7 +96,7 @@ jobs:
       - name: Build remote renderer without switching either source
         run: node --import tsx/esm scripts/renderer/remote-renderer.ts stage --channel "$RENDERER_CHANNEL" --out-dir prepared/renderer
         env:
-          SOURCE_SHA: ${{ steps.source.outputs.sha }}
+          SOURCE_SHA: ${{ needs.source.outputs.sha }}
           RENDERER_CHANNEL: ${{ inputs.channel }}
           PULSESYNC_REMOTE_RENDERER_BUILD_NUMBER: ${{ inputs.build_number || github.run_id }}
           GLITCHTIP_SOURCEMAPS: ${{ !inputs.skip_glitchtip && '1' || '0' }}
@@ -123,4 +126,3 @@ jobs:
       renderer_channel: ${{ inputs.channel }}
       renderer_build: ${{ inputs.build_number || '' }}
       automatic: ${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' }}
-    secrets: inherit

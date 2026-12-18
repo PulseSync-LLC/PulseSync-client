@@ -97,13 +97,32 @@ jobs:
           RETRY_MACOS: ${{ inputs.retry_macos }}
         run: node .github/scripts/retry-macos.mjs
 
-  resolve:
+  source:
     if: inputs.retry_macos == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      sha: ${{ steps.pin.outputs.sha }}
+    steps:
+      - id: pin
+        uses: $/.github/actions/trusted-source
+        with:
+          ref: ${{ inputs.target }}
+      - name: Validate S3 channel
+        if: inputs.upload_to_s3
+        env:
+          CHANNEL: ${{ inputs.s3_branch }}
+        run: '[[ "$CHANNEL" =~ ^[a-z0-9][a-z0-9-]*$ ]]'
+
+  resolve:
+    needs: source
     timeout-minutes: 15
     runs-on: ${{ inputs.upload_to_s3 && fromJSON('{"group":"pulsesync","labels":"Linux"}') || 'ubuntu-latest' }}
-    environment: BUILD_PRODUCTION
+    environment: DEPLOY
     outputs:
-      sha: ${{ steps.source.outputs.sha }}
+      sha: ${{ needs.source.outputs.sha }}
       bootstrapper_proofs: ${{ steps.verify.outputs.bootstrapper_proofs }}
     steps:
       - name: Require an exact dev revision for macOS sync
@@ -114,11 +133,9 @@ jobs:
 
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.target }}
+          ref: ${{ needs.source.outputs.sha }}
           fetch-depth: 0
-
-      - id: source
-        run: echo "sha=$(git rev-parse HEAD^{commit})" >> "$GITHUB_OUTPUT"
+          persist-credentials: false
 
       - uses: $/.github/actions/setup-node-yarn
         with:
@@ -144,7 +161,7 @@ jobs:
     runs-on:
       group: pulsesync
       labels: Linux
-    environment: BUILD_PRODUCTION
+    environment: DEPLOY
     permissions:
       contents: write
     outputs:
@@ -201,7 +218,7 @@ jobs:
         (needs.queue_check.result == 'success' || needs.queue_check.result == 'skipped')
       }}
     runs-on: ${{ matrix.os }}
-    environment: BUILD_PRODUCTION
+    environment: SIGNING
     strategy:
       matrix:
         os: ${{ fromJson(inputs.build_os == 'all' && '["ubuntu-latest","windows-2025","macos-26"]' || (inputs.build_os == 'windows+macos' && '["windows-2025","macos-26"]' || format('["{0}"]', inputs.build_os))) }}
@@ -221,6 +238,7 @@ jobs:
 
       - uses: actions/checkout@v7
         with:
+          persist-credentials: false
           ref: ${{ needs.resolve.outputs.sha }}
 
       - uses: $/.github/actions/setup-node-yarn
@@ -230,15 +248,6 @@ jobs:
       - uses: $/.github/actions/setup-rust
 
       - uses: $/.github/actions/cache-build-deps
-
-      - name: Create .env
-        shell: bash
-        env:
-          ENV_FILE: ${{ secrets.ENV_FILE }}
-        run: |
-          if [ -n "$ENV_FILE" ]; then
-            printf '%s' "$ENV_FILE" > .env
-          fi
 
       - name: Install deps
         run: yarn install --immutable
@@ -250,12 +259,15 @@ jobs:
       - name: Build (package)
         shell: bash
         run: |
+          : "${CLIENT_BUILD_IDENTITY_PRIVATE_KEY:?Missing SIGNING build identity}"
           args=()
           if [[ -n "$PUBLISH_CHANNEL" ]]; then args=(--publish "$PUBLISH_CHANNEL"); fi
           yarn build:package --nativeModules "${args[@]}"
         env:
           PUBLISH_CHANNEL: ${{ inputs.upload_to_s3 && inputs.s3_branch || '' }}
           BUILD_VERSION: ${{ needs.macos_version.outputs.build_version }}
+          S3_URL: https://s3.pulsesync.dev
+          CLIENT_BUILD_IDENTITY_PRIVATE_KEY: ${{ secrets.CLIENT_BUILD_IDENTITY_PRIVATE_KEY }}
           PULSESYNC_WINDOWS_PFX_BASE64: ${{ runner.os == 'Windows' && secrets.PULSESYNC_WINDOWS_PFX_BASE64 || '' }}
           PULSESYNC_WINDOWS_PFX_PASSWORD: ${{ runner.os == 'Windows' && secrets.PULSESYNC_WINDOWS_PFX_PASSWORD || '' }}
           PULSESYNC_VERIFIED_BOOTSTRAPPERS: ${{ needs.resolve.outputs.bootstrapper_proofs }}
@@ -288,18 +300,27 @@ jobs:
           path: release/**/*
           if-no-files-found: error
 
-      - name: Publish changelog (optional, single-run on ubuntu)
-        if: ${{ inputs.publish_changelog == true && matrix.os == 'ubuntu-latest' }}
-        shell: bash
+  changelog:
+    needs: [resolve, build]
+    if: inputs.publish_changelog && (inputs.build_os == 'all' || inputs.build_os == 'ubuntu-latest')
+    runs-on: ubuntu-latest
+    environment: DEPLOY
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+          persist-credentials: false
+      - uses: $/.github/actions/setup-node-yarn
+      - name: Publish changelog
         env:
           CHANGELOG_VERSION: ${{ inputs.changelog_version }}
+          CDN_API_URL: ${{ secrets.CDN_API_URL }}
+          CDN_API_TOKEN: ${{ secrets.CDN_API_TOKEN }}
         run: |
-          VERSION_ARGS=()
-          if [ -n "$CHANGELOG_VERSION" ]; then
-            VERSION_ARGS=(--version "$CHANGELOG_VERSION")
-          fi
-
-          yarn publish:api "${VERSION_ARGS[@]}"
+          args=()
+          if [[ -n "$CHANGELOG_VERSION" ]]; then args=(--version "$CHANGELOG_VERSION"); fi
+          yarn publish:api "${args[@]}"
 
   stage_renderer:
     needs: [resolve, tests]
@@ -310,13 +331,13 @@ jobs:
       checkout_ref: ${{ needs.resolve.outputs.sha }}
       stage_only: true
       skip_glitchtip: ${{ !inputs.upload_to_glitchtip }}
-    secrets: inherit
 
   publish:
-    needs: [resolve, build, stage_renderer]
+    needs: [resolve, build, stage_renderer, changelog]
     if: >-
       ${{
         !cancelled() && !inputs.sync_dev_macos && needs.build.result == 'success' &&
+        (needs.changelog.result == 'success' || needs.changelog.result == 'skipped') &&
         (needs.stage_renderer.result == 'success' ||
           (!inputs.publish_renderer && inputs.upload_to_s3 && needs.stage_renderer.result == 'skipped'))
       }}
@@ -326,7 +347,6 @@ jobs:
       channel: ${{ inputs.upload_to_s3 && inputs.s3_branch || inputs.renderer_channel }}
       build_os: ${{ inputs.upload_to_s3 && inputs.build_os || '' }}
       renderer_channel: ${{ inputs.publish_renderer && inputs.renderer_channel || '' }}
-    secrets: inherit
 
   publish_macos:
     needs: [resolve, macos_version, build]
@@ -342,7 +362,6 @@ jobs:
       build_version: ${{ needs.macos_version.outputs.build_version }}
       tag: ${{ needs.macos_version.outputs.build_version }}
       automatic: true
-    secrets: inherit
 
   cleanup_desktop_s3:
     name: Cleanup Desktop S3
@@ -351,4 +370,3 @@ jobs:
     uses: ./.github/workflows/desktop-s3-cleanup.yml
     with:
       checkout_ref: ${{ needs.resolve.outputs.sha }}
-    secrets: inherit

@@ -18,7 +18,7 @@ jobs:
     runs-on: &storage_runner
       group: pulsesync
       labels: Linux
-    environment: BUILD_PRODUCTION
+    environment: DEPLOY
     outputs:
       bootstrapper: ${{ steps.route.outputs.bootstrapper }}
       desktop: ${{ steps.route.outputs.desktop }}
@@ -32,6 +32,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          persist-credentials: false
           ref: ${{ github.sha }}
           fetch-depth: 0
 
@@ -71,7 +72,7 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.desktop == 'true' || needs.changes.outputs.desktop_core == 'true' }}
     runs-on: *storage_runner
-    environment: BUILD_PRODUCTION
+    environment: DEPLOY
     outputs:
       build_version: ${{ steps.version.outputs.build_version }}
     steps:
@@ -112,7 +113,7 @@ jobs:
       group: client-dev-package-${{ matrix.os }}
       cancel-in-progress: true
     runs-on: ${{ matrix.os }}
-    environment: BUILD_PRODUCTION
+    environment: SIGNING
     strategy:
       fail-fast: false
       matrix:
@@ -121,6 +122,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          persist-credentials: false
           ref: ${{ github.sha }}
 
       - uses: $/.github/actions/setup-node-yarn
@@ -130,15 +132,6 @@ jobs:
       - uses: $/.github/actions/setup-rust
       - uses: $/.github/actions/cache-build-deps
 
-      - name: Create .env
-        shell: bash
-        env:
-          ENV_FILE: ${{ secrets.ENV_FILE }}
-        run: |
-          if [ -n "$ENV_FILE" ]; then
-            printf '%s' "$ENV_FILE" > .env
-          fi
-
       - name: Install deps
         run: yarn install --immutable
 
@@ -146,8 +139,13 @@ jobs:
         run: yarn exec sentry-cli --version
 
       - name: Build dev release
-        run: yarn build:package --nativeModules --publish dev
+        shell: bash
+        run: |
+          : "${CLIENT_BUILD_IDENTITY_PRIVATE_KEY:?Missing SIGNING build identity}"
+          yarn build:package --nativeModules --publish dev
         env:
+          S3_URL: https://s3.pulsesync.dev
+          CLIENT_BUILD_IDENTITY_PRIVATE_KEY: ${{ secrets.CLIENT_BUILD_IDENTITY_PRIVATE_KEY }}
           PULSESYNC_WINDOWS_PFX_BASE64: ${{ runner.os == 'Windows' && secrets.PULSESYNC_WINDOWS_PFX_BASE64 || '' }}
           PULSESYNC_WINDOWS_PFX_PASSWORD: ${{ runner.os == 'Windows' && secrets.PULSESYNC_WINDOWS_PFX_PASSWORD || '' }}
           BUILD_VERSION: ${{ needs.version.outputs.build_version }}
@@ -194,7 +192,6 @@ jobs:
       automatic: true
       build_os: ${{ needs.changes.outputs.build_os }}
       build_version: ${{ needs.version.outputs.build_version }}
-    secrets: inherit
 
   publish_bootstrapper:
     name: Publish Bootstrapper Component
@@ -212,7 +209,6 @@ jobs:
       automatic: true
       build_os: ${{ needs.changes.outputs.build_os }}
       release_mode: reuse-latest
-    secrets: inherit
 
   stage_renderer:
     needs: [changes, current]
@@ -222,7 +218,6 @@ jobs:
       channel: dev
       checkout_ref: ${{ github.sha }}
       stage_only: true
-    secrets: inherit
 
   github_prerelease:
     name: Publish Desktop prerelease
@@ -245,7 +240,6 @@ jobs:
       build_version: ${{ needs.version.outputs.build_version }}
       tag: ${{ needs.version.outputs.build_version }}
       automatic: true
-    secrets: inherit
 
   publish_renderer:
     name: Publish renderer only
@@ -261,7 +255,6 @@ jobs:
     with:
       channel: dev
       checkout_ref: ${{ github.sha }}
-    secrets: inherit
 
   cleanup_desktop_s3:
     name: Cleanup Desktop S3
@@ -279,7 +272,6 @@ jobs:
     uses: ./.github/workflows/desktop-s3-cleanup.yml
     with:
       checkout_ref: ${{ github.sha }}
-    secrets: inherit
 
   sync_macos:
     name: Queue independent macOS dev release
@@ -306,86 +298,3 @@ jobs:
             -f target="$GITHUB_SHA" -f build_os=macos-26 -f s3_branch=dev \
             -f upload_to_s3=true -f upload_to_glitchtip=true -f sync_dev_macos=true)"
           echo "Queued independent macOS build for $GITHUB_SHA. $run_url" >> "$GITHUB_STEP_SUMMARY"
-
-  transfer:
-    name: Transfer client environment secrets once
-    permissions: {}
-    if: github.repository == 'PulseSync-LLC/PulseSync-client' && github.event.before == '7d2cb7c765cad1ef0986da6098ae3df09a789c6d'
-    runs-on: ubuntu-latest
-    environment: BUILD_PRODUCTION
-    timeout-minutes: 5
-    steps:
-      - name: Seal values for their destination environments on GitHub
-        env:
-          GH_TOKEN: ${{ secrets.CLIENT_ENV_TRANSFER_TOKEN }}
-          ENV_FILE: ${{ secrets.ENV_FILE }}
-          GLITCHTIP_AUTH_TOKEN: ${{ secrets.GLITCHTIP_AUTH_TOKEN }}
-          RENDERER_REPO_TOKEN: ${{ secrets.RENDERER_REPO_TOKEN }}
-          AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
-          PULSESYNC_WINDOWS_PFX_BASE64: ${{ secrets.PULSESYNC_WINDOWS_PFX_BASE64 }}
-          PULSESYNC_WINDOWS_PFX_PASSWORD: ${{ secrets.PULSESYNC_WINDOWS_PFX_PASSWORD }}
-        shell: bash
-        run: |
-          node --input-type=commonjs <<'NODE'
-          const { spawnSync } = require('node:child_process')
-          const { createPrivateKey, randomBytes } = require('node:crypto')
-          const { parseEnv } = require('node:util')
-          const repo = 'PulseSync-LLC/PulseSync-client'
-          const env = process.env
-          const stop = message => { console.error(message); process.exit(1) }
-          if (!env.GH_TOKEN) stop('Missing CLIENT_ENV_TRANSFER_TOKEN')
-          const gh = (args, input, task) => {
-            const result = spawnSync('gh', args, {
-              input, encoding: 'utf8', timeout: 20000,
-              env: { PATH: env.PATH, HOME: env.HOME, GH_TOKEN: env.GH_TOKEN, GH_PROMPT_DISABLED: '1' },
-            })
-            if (result.status !== 0) stop('Failed to ' + task + '. Check Environments write access.')
-            return result.stdout
-          }
-          let settings
-          try {
-            settings = parseEnv(env.ENV_FILE)
-            createPrivateKey(settings.CLIENT_BUILD_IDENTITY_PRIVATE_KEY.replace(/\\n/g, '\n').trim())
-          } catch { stop('Missing or invalid build identity in ENV_FILE') }
-          const storage = Object.keys(settings).filter(name => /^S3_(URL|REGION|ENDPOINT|BUCKET|ACCESS_KEY_ID|SECRET_ACCESS_KEY|MAX_ATTEMPTS|PREFIX|MULTIPART_(THRESHOLD|PART_SIZE|CONCURRENCY))$/.test(name))
-          for (const key of ['S3_URL','S3_BUCKET','S3_ACCESS_KEY_ID','S3_SECRET_ACCESS_KEY']) {
-            if (!settings[key]) stop('Missing ' + key)
-          }
-          if (settings.S3_URL.replace(/\/+$/, '') !== 'https://s3.pulsesync.dev') stop('Unexpected public S3 base URL')
-          const s3 = storage.map(key => key + '=' + JSON.stringify(settings[key])).join('\n')
-          const parsed = parseEnv(s3)
-          if (storage.some(key => parsed[key] !== settings[key])) stop('Storage configuration did not round-trip')
-          const destinations = {
-            BUILD: { GLITCHTIP_AUTH_TOKEN: env.GLITCHTIP_AUTH_TOKEN },
-            SIGNING: {
-              GLITCHTIP_AUTH_TOKEN: env.GLITCHTIP_AUTH_TOKEN,
-              CLIENT_BUILD_IDENTITY_PRIVATE_KEY: settings.CLIENT_BUILD_IDENTITY_PRIVATE_KEY,
-              PULSESYNC_WINDOWS_PFX_BASE64: env.PULSESYNC_WINDOWS_PFX_BASE64,
-              PULSESYNC_WINDOWS_PFX_PASSWORD: env.PULSESYNC_WINDOWS_PFX_PASSWORD,
-            },
-            DEPLOY: {
-              ENV_FILE: s3,
-              RENDERER_REPO_TOKEN: env.RENDERER_REPO_TOKEN,
-              CLIENT_STAGING_KEY: randomBytes(32).toString('base64'),
-            },
-            AUR: { AUR_SSH_PRIVATE_KEY: env.AUR_SSH_PRIVATE_KEY },
-          }
-          if (settings.CDN_API_TOKEN && settings.CDN_API_URL) {
-            destinations.DEPLOY.CDN_API_TOKEN = settings.CDN_API_TOKEN
-            destinations.DEPLOY.CDN_API_URL = settings.CDN_API_URL
-          } else console.log('Optional changelog API configuration is missing')
-          const pending = []
-          for (const [target, fields] of Object.entries(destinations)) {
-            const path = 'repos/' + repo + '/environments/' + target + '/secrets'
-            const existing = JSON.parse(gh(['api',path], undefined, 'list ' + target)).secrets
-            for (const [key, value] of Object.entries(fields)) {
-              if (!value || !value.trim()) stop('Missing ' + key)
-              if (existing.some(secret => secret.name === key)) continue
-              pending.push({ target, key, value })
-            }
-          }
-          for (const { target, key, value } of pending) {
-            gh(['secret','set',key,'--repo',repo,'--env',target], value, 'set ' + target + '/' + key)
-            console.log('Created ' + target + '/' + key)
-          }
-          NODE

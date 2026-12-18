@@ -71,7 +71,7 @@ jobs:
     runs-on: &storage_runner
       group: pulsesync
       labels: Linux
-    environment: BUILD_PRODUCTION
+    environment: DEPLOY
     outputs:
       digest: ${{ steps.seal.outputs.digest }}
     steps:
@@ -79,6 +79,7 @@ jobs:
         with:
           ref: ${{ inputs.source }}
           fetch-depth: 0
+          persist-credentials: false
 
       - uses: $/.github/actions/setup-node-yarn
 
@@ -182,7 +183,7 @@ jobs:
     timeout-minutes: 60
     needs: prepare
     if: ${{ !cancelled() && needs.prepare.result == 'success' }}
-    environment: BUILD_PRODUCTION
+    environment: DEPLOY
     runs-on: *storage_runner
     # Both channels share one Pages repository. Never cancel a writer halfway through.
     concurrency:
@@ -193,6 +194,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.source }}
+          persist-credentials: false
 
       - uses: $/.github/actions/setup-node-yarn
 
