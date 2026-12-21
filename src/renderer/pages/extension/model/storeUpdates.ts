@@ -1,32 +1,19 @@
 import { useSyncExternalStore } from 'react'
 
+import { selectStoreAddonUpdates } from '@common/addons/storeUpdates'
 import { isRestrictedLegacyAddon } from '@entities/addon/lib/legacyAddonRestrictions'
 import { desktopApi } from '@shared/desktop/desktopApi'
-import { compareVersions } from '@shared/lib/utils'
 
 import type Addon from '@entities/addon/model/addon.interface'
 import type { StoreAddon } from '@entities/addon/model/storeAddon.interface'
 
 export function getStoreUpdates(addons: Addon[], publications: StoreAddon[], restrictLegacy: boolean) {
-    const releases = { stable: new Map<string, StoreAddon>(), dev: new Map<string, StoreAddon>() }
-    for (const publication of publications) {
-        const release = publication.currentRelease
-        if (release?.status !== 'accepted' || !release.downloadUrl) continue
-        if (release.releaseChannels?.includes('stable') !== false) releases.stable.set(publication.id, publication)
-        if (release.releaseChannels?.includes('dev') !== false) releases.dev.set(publication.id, publication)
-    }
-
     const updates = new Map<Addon, StoreAddon>()
     const available = new Map<string, Addon>()
-    for (const addon of addons) {
-        const id = addon.storeAddonId?.trim()
-        if (addon.installSource !== 'store' || !id || !addon.version) continue
-        const update = releases[addon.storeReleaseChannel === 'dev' ? 'dev' : 'stable'].get(id)
-        if (!update?.currentRelease || compareVersions(update.currentRelease.version, addon.version) <= 0) continue
-
-        updates.set(addon, update)
-        if (isRestrictedLegacyAddon(addon, restrictLegacy) && update.type === 'script') continue
-        available.set(id, addon)
+    for (const { addon, publication, channel } of selectStoreAddonUpdates(addons, publications)) {
+        updates.set(addon, publication)
+        if (isRestrictedLegacyAddon(addon, restrictLegacy) && publication.type === 'script') continue
+        available.set(`${channel}:${publication.id.toLowerCase()}`, addon)
     }
     return { updates, available: new Set(available.values()) }
 }

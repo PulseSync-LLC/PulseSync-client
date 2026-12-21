@@ -615,6 +615,7 @@ export default function ExtensionPage() {
             })) as {
                 addons?: Addon[]
                 reason?: string
+                resolvedDirectory?: string
                 scripts?: unknown[]
                 success?: boolean
                 theme?: string
@@ -626,6 +627,8 @@ export default function ExtensionPage() {
             const refreshedAddons = Array.isArray(result.addons)
                 ? (result.addons as Addon[]).filter(a => a.name !== 'Default')
                 : await loadAddons(true)
+            const resolvedDirectory = result.resolvedDirectory ?? addon.directoryName
+            const resolvedAddon = refreshedAddons.find(item => item.directoryName === resolvedDirectory) ?? addon
             setAddons(refreshedAddons)
 
             const enabledStateSnapshot =
@@ -637,15 +640,16 @@ export default function ExtensionPage() {
             setCurrentTheme(nextTheme)
             setEnabledScripts(nextEnabledScripts)
             const nextEnabledKeys = buildEnabledAddonKeys(nextTheme, nextEnabledScripts)
-            const resolvedEnabled = addon.type === 'theme' ? nextTheme === addon.directoryName : nextEnabledScripts.includes(addon.directoryName)
+            const resolvedEnabled = resolvedAddon.type === 'theme' ? nextTheme === resolvedDirectory : nextEnabledScripts.includes(resolvedDirectory)
 
             sendStoreAddonMetrics(nextTheme, nextEnabledScripts)
 
             if (showToast) {
-                const autoEnabled = Array.from(nextEnabledKeys).filter(key => !previousEnabledKeys.has(key) && key !== addon.directoryName)
-                const autoDisabled = Array.from(previousEnabledKeys).filter(key => !nextEnabledKeys.has(key) && key !== addon.directoryName)
+                const targetKeys = new Set([addon.directoryName, resolvedDirectory])
+                const autoEnabled = Array.from(nextEnabledKeys).filter(key => !previousEnabledKeys.has(key) && !targetKeys.has(key))
+                const autoDisabled = Array.from(previousEnabledKeys).filter(key => !nextEnabledKeys.has(key) && !targetKeys.has(key))
                 const disabledAddonIdentifiers = new Set(
-                    [addon.directoryName, addon.name, addon.id, addon.storeAddonId]
+                    [...targetKeys, addon.name, addon.id, resolvedAddon.id, resolvedAddon.storeAddonId]
                         .map(value => String(value || '').trim())
                         .filter(Boolean)
                         .flatMap(value => [value, value.toLowerCase()]),
@@ -689,8 +693,8 @@ export default function ExtensionPage() {
                 const toastId = `addon-toggle:${addon.directoryName}:${newChecked ? 'enable' : 'disable'}`
 
                 if (newChecked && !resolvedEnabled) {
-                    const missingDependencyLabels = addonRelationsEnabled ? getMissingDependencyLabels(addon) : []
-                    const activeConflictLabels = addonRelationsEnabled ? getActiveConflictLabels(addon, refreshedAddons) : []
+                    const missingDependencyLabels = addonRelationsEnabled ? getMissingDependencyLabels(resolvedAddon) : []
+                    const activeConflictLabels = addonRelationsEnabled ? getActiveConflictLabels(resolvedAddon, refreshedAddons) : []
                     const blockingMessages = [
                         missingDependencyLabels.length
                             ? t('extensions.relations.blockedByDependencies', {
@@ -711,7 +715,7 @@ export default function ExtensionPage() {
                         { id: toastId },
                     )
                 } else if (!newChecked && resolvedEnabled) {
-                    const dependentAddonLabels = addonRelationsEnabled ? getDependentAddonLabels(addon, refreshedAddons) : []
+                    const dependentAddonLabels = addonRelationsEnabled ? getDependentAddonLabels(resolvedAddon, refreshedAddons) : []
                     const blockingMessages = [
                         dependentAddonLabels.length
                             ? t('extensions.relations.disableBlockedByDependents', {
@@ -722,7 +726,7 @@ export default function ExtensionPage() {
                     ].filter(Boolean)
 
                     toast.custom('error', t('common.errorTitle'), blockingMessages.join('\n'), { id: toastId })
-                } else if (addon.type === 'theme') {
+                } else if (resolvedAddon.type === 'theme') {
                     toast.custom(
                         newChecked ? 'success' : 'info',
                         newChecked ? t('extensions.themeActivated') : t('extensions.themeDeactivated'),

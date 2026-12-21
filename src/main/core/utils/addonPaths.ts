@@ -5,6 +5,18 @@ import path from 'path'
 
 export const getAddonsRoot = (): string => path.join(app.getPath('appData'), 'PulseSync', 'addons')
 
+const addonWorkDirectory = '.pulsesync-work'
+const ignoredAddonEntries = new Set([addonWorkDirectory, '.ds_store', '.git', '.idea', 'node_modules', '__macosx'])
+
+export const prepareAddonWorkRoot = (): string => {
+    const workRoot = path.join(getAddonsRoot(), addonWorkDirectory)
+    fs.mkdirSync(workRoot, { recursive: true })
+    if (!fs.lstatSync(workRoot).isDirectory()) throw new Error('Invalid addon work directory')
+    return workRoot
+}
+
+export const isAddonInventoryEntry = (name: string): boolean => !ignoredAddonEntries.has(name.toLowerCase()) && !/^\..+\.backup-\d+-\d+$/.test(name)
+
 export const isPathInsideBase = (baseDir: string, targetPath: string): boolean => {
     const resolvedBase = path.resolve(baseDir)
     const resolvedTarget = path.resolve(targetPath)

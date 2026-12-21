@@ -8,7 +8,7 @@ import RendererEvents from '../../../common/types/rendererEvents'
 import { createModuleManifest, type ModuleManifest } from '../addonModules'
 import { readLocalModules } from '../addonModules/local'
 import { type Descriptor, sha256, throwModuleError } from '../addonModules/protocol'
-import { getAddonsRoot, resolveExistingFileInsideBase } from '../utils/addonPaths'
+import { getAddonsRoot, isAddonInventoryEntry, resolveExistingFileInsideBase } from '../utils/addonPaths'
 import { resolveAddonDirectory, resolveAddonIdentity } from '../utils/addonRegistry'
 import { sanitizeLegacyScript } from '../utils/legacyScriptSanitizer'
 import { recoverWebHostStoreAddonIdentity } from '../utils/storeAddonIdentity'
@@ -210,7 +210,7 @@ export const createAddonService = ({ state, logger, getIo, getAuthorized, getSel
 
         let folders: string[] = []
         try {
-            folders = fs.readdirSync(addonsFolder)
+            folders = fs.readdirSync(addonsFolder).filter(isAddonInventoryEntry)
         } catch {
             return []
         }
@@ -299,7 +299,7 @@ export const createAddonService = ({ state, logger, getIo, getAuthorized, getSel
         const addonsFolder = getAddonsRoot()
         let dirs: string[] = []
         try {
-            dirs = fs.readdirSync(addonsFolder)
+            dirs = fs.readdirSync(addonsFolder).filter(isAddonInventoryEntry)
         } catch {
             return []
         }
@@ -348,7 +348,7 @@ export const createAddonService = ({ state, logger, getIo, getAuthorized, getSel
         const addonsFolder = getAddonsRoot()
         let dirs: string[] = []
         try {
-            dirs = fs.readdirSync(addonsFolder)
+            dirs = fs.readdirSync(addonsFolder).filter(isAddonInventoryEntry)
         } catch {
             return []
         }

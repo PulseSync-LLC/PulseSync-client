@@ -1,5 +1,6 @@
 import path from 'path'
 
+import { getInstalledStoreAddonIds, storeReleaseChannels } from '@common/addons/storeUpdates'
 import rendererHttpClient from '@shared/api/http/client'
 import { desktopApi } from '@shared/desktop/desktopApi'
 import { getUserTokenAsync } from '@shared/lib/auth/getUserToken'
@@ -245,16 +246,10 @@ export function getInstalledStoreAddonUpdatesKey(addons: Addon[]): string {
 export async function fetchInstalledStoreAddonUpdates(addons: Addon[], options?: StoreAddonReadOptions): Promise<StoreAddon[]> {
     return (
         await Promise.all(
-            (['stable', 'dev'] as const).map(channel =>
-                fetchStoreAddonUpdates(
-                    addons
-                        .filter(addon => addon.installSource === 'store' && (addon.storeReleaseChannel === 'dev' ? 'dev' : 'stable') === channel)
-                        .map(addon => addon.storeAddonId || ''),
-                    channel,
-                    false,
-                    options,
-                ),
-            ),
+            storeReleaseChannels.map(async channel => {
+                const publications = await fetchStoreAddonUpdates(getInstalledStoreAddonIds(addons, channel), channel, false, options)
+                return publications.map(publication => ({ ...publication, requestedChannel: channel }))
+            }),
         )
     ).flat()
 }

@@ -1,14 +1,28 @@
 import * as fs from 'original-fs'
 import path from 'path'
 
+import { resolveInstalledAddonVersion } from '@common/addons/addonVersion'
 import { HANDLE_EVENTS_SETTINGS_FILENAME } from '@common/addons/handleEvents'
 
 import logger from '../../shared/logger'
 import { getState } from '../state'
-import { resolveAddonCanonicalId, resolveAddonDirectoryKey, resolveAddonPublicationFingerprint, resolveAddonStableId } from './addonIdentity'
+import {
+    resolveAddonCanonicalId,
+    resolveAddonDirectoryKey,
+    resolveAddonInstallSource,
+    resolveAddonPublicationFingerprint,
+    resolveAddonStableId,
+} from './addonIdentity'
 import { getAddonsRoot, resolveExistingFileInsideBase } from './addonPaths'
 import { classifyAddonRuntime } from './addonRuntime'
 import { formatSizeUnits, getFolderSize } from './appUtils'
+import {
+    backgroundAddonWatchRevision,
+    listBackgroundAddonEntries,
+    readAddonFolderDisplayStamp,
+    readAddonFolderSize,
+    readBackgroundAddonDocument,
+} from './backgroundAddonFiles'
 import { recoverStoreAddonIdentities, recoverWebHostStoreAddonIdentity } from './storeAddonIdentity'
 
 import type Addon from '@entities/addon/model/addon.interface'
@@ -33,13 +47,35 @@ const defaultAddon: Partial<Addon> = {
 const defaultCssContent = `{}`
 type AddonInventory = { addons: Addon[]; resolveStoredAddonKey(value: unknown): string }
 type AddonSelection = { theme: string; scripts: string[] }
-let inventoryInFlight: Promise<AddonInventory> | null = null
-let listInFlight: Promise<Addon[]> | null = null
+type AddonDocument = NonNullable<ReturnType<typeof readBackgroundAddonDocument>>
+type AddonDirectory = { addon: Addon; document: AddonDocument; aliases: string[] }
+type AddonDisplayDetails = { stamp: string; values: Pick<Addon, 'runtime' | 'rootFiles' | 'size'> }
+type MigratedDirectory = { name: string; fileId: string }
+const migratedDirectories = new Map<string, MigratedDirectory>()
+const displayDetails = new WeakMap<AddonDocument, AddonDisplayDetails>()
+let detailsInFlight: Promise<void> | undefined
 
 const normalizeRelationValues = (value: unknown): string[] => {
     if (!Array.isArray(value)) return []
 
     return value.map(entry => String(entry || '').trim()).filter(Boolean)
+}
+
+const getDirectoryFileId = (directory: string): string | undefined => {
+    const stat = fs.statSync(directory, { bigint: true, throwIfNoEntry: false })
+    if (stat) return `${stat.dev}:${stat.ino}`
+}
+
+const readStoredScripts = (scripts: unknown): string[] => normalizeRelationValues(typeof scripts === 'string' ? scripts.split(',') : scripts)
+
+function updateMigratedSelection(directory: string, destination: string): void {
+    const replace = (value: string): string => (value.trim().toLowerCase() === directory.toLowerCase() ? destination : value)
+    const theme = State.get('addons.theme')
+    if (typeof theme === 'string' && replace(theme) !== theme) State.set('addons.theme', destination)
+
+    const keys = readStoredScripts(State.get('addons.scripts'))
+    const migrated = keys.map(replace)
+    if (migrated.some((key, index) => key !== keys[index])) State.set('addons.scripts', migrated)
 }
 
 export function createDefaultAddonIfNotExists(themesFolderPath: string) {
@@ -91,38 +127,121 @@ export function createDefaultAddonIfNotExists(themesFolderPath: string) {
     }
 }
 
-async function readAddonInventory(): Promise<AddonInventory> {
-    const addonsFolderPath = getAddonsRoot()
-
-    createDefaultAddonIfNotExists(addonsFolderPath)
-
-    const ignoredFolders = ['.DS_Store', '.git', '.idea', 'node_modules', '__MACOSX']
-
-    const allFolders = await fs.promises.readdir(addonsFolderPath)
-    const folders: string[] = []
-    for (const folder of allFolders) {
-        if (ignoredFolders.includes(folder)) continue
-        const fullPath = path.join(addonsFolderPath, folder)
+function readAddonDirectories() {
+    const root = getAddonsRoot()
+    const entries = listBackgroundAddonEntries()
+    const directories: AddonDirectory[] = []
+    const unavailable = new Set<string>()
+    for (const directoryName of [...entries].sort((left, right) => left.localeCompare(right))) {
+        const addonPath = path.join(root, directoryName)
         try {
-            const stat = await fs.promises.stat(fullPath)
-            if (stat.isDirectory()) {
-                folders.push(folder)
+            const document = readBackgroundAddonDocument(path.join(addonPath, 'metadata.json'))
+            const addon = document?.value as Addon | undefined
+            if (!document || !addon || typeof addon !== 'object' || Array.isArray(addon)) {
+                unavailable.add(directoryName.toLowerCase())
+                continue
             }
-        } catch (err) {
-            logger.main.error(`Addons: error stating ${fullPath}:`, err)
+            const aliases = [directoryName, addon.name, addon.id, addon.storeAddonId].filter(
+                (alias): alias is string => typeof alias === 'string' && !!alias.trim(),
+            )
+            directories.push({ addon: { ...addon, path: addonPath, directoryName }, document, aliases })
+        } catch (error) {
+            unavailable.add(directoryName.toLowerCase())
+            const code = (error as NodeJS.ErrnoException).code
+            if (code === 'ENOENT' || code === 'ENOTDIR') continue
+            logger.main.error(`Addons: error reading metadata.json in ${directoryName}:`, error)
         }
     }
-    folders.sort((left, right) => left.localeCompare(right))
-    const discoveredAddons: Array<{
-        addon: Addon
-        aliases: string[]
-        metadataPath: string
-        metadataStats: fs.Stats
-        folderSize: number
-        refreshMetadataStats: boolean
-    }> = []
-    const aliasMap = new Map<string, string>()
+    // Install and delete can replace a directory while its metadata is being read.
+    return { directories, unavailable, complete: entries === listBackgroundAddonEntries() }
+}
 
+async function migrateAddonDirectories(directories: AddonDirectory[]): Promise<void> {
+    for (const { addon, document } of directories) {
+        const directory = addon.directoryName!
+        const source = resolveAddonInstallSource(addon, directory)
+        const id = resolveAddonStableId(addon, addon.id)
+        const version = resolveInstalledAddonVersion(addon.version, source)
+        const desiredDirectory = addon.name === 'Default' ? 'Default' : resolveAddonDirectoryKey(addon, id, { preferStoreId: source === 'store' })
+        const scriptPath =
+            addon.type === 'theme' && typeof addon.script === 'string' && addon.script.trim()
+                ? resolveExistingFileInsideBase(addon.path, addon.script)
+                : null
+        const metadataPath = path.join(addon.path, 'metadata.json')
+        try {
+            const emptyScript = scriptPath && !(await fs.promises.readFile(scriptPath, 'utf8')).trim()
+            // Keep unknown store versions on disk so an automatic update never treats a fallback as the installed version.
+            const writeVersion = version !== '' && version !== addon.version
+            const metadataChanged = addon.id !== id || addon.installSource !== source || writeVersion || emptyScript
+            if (!metadataChanged && desiredDirectory === directory) continue
+            if (readBackgroundAddonDocument(metadataPath) !== document) continue
+
+            if (desiredDirectory !== directory) {
+                const destination = path.join(path.dirname(addon.path), desiredDirectory)
+                if (fs.existsSync(destination)) {
+                    logger.main.warn(`Addons: skipped directory migration from ${directory} to ${desiredDirectory} because target already exists.`)
+                } else {
+                    const fileId = getDirectoryFileId(addon.path)
+                    fs.renameSync(addon.path, destination)
+                    if (fileId) {
+                        const migrated = { name: desiredDirectory, fileId }
+                        for (const [alias, target] of migratedDirectories) {
+                            if (target.fileId === fileId) migratedDirectories.set(alias, migrated)
+                        }
+                        migratedDirectories.set(directory.toLowerCase(), migrated)
+                    }
+                    addon.path = destination
+                    addon.directoryName = desiredDirectory
+                    updateMigratedSelection(directory, desiredDirectory)
+                }
+            }
+
+            if (metadataChanged) {
+                const metadata = { ...(document.value as Addon) }
+                metadata.id = id
+                metadata.installSource = source
+                if (writeVersion) metadata.version = version
+                if (emptyScript) delete metadata.script
+                fs.writeFileSync(path.join(addon.path, 'metadata.json'), JSON.stringify(metadata, null, 4), 'utf8')
+                if (emptyScript) delete addon.script
+            }
+        } catch (error) {
+            logger.main.warn(`Addons: could not migrate ${directory}:`, error)
+        }
+    }
+}
+
+function normalizeAddonMetadata(directories: AddonDirectory[]): void {
+    for (const { addon } of directories) {
+        addon.installSource = resolveAddonInstallSource(addon, addon.directoryName!)
+        addon.id = resolveAddonStableId(addon, addon.id)
+        addon.version = resolveInstalledAddonVersion(addon.version, addon.installSource)
+        addon.dependencies = normalizeRelationValues(addon.dependencies)
+        addon.conflictsWith = normalizeRelationValues(addon.conflictsWith)
+        addon.allowedUrls = normalizeRelationValues(addon.allowedUrls)
+        addon.supportedVersions = normalizeRelationValues(addon.supportedVersions)
+    }
+}
+
+async function readAddonRuntimeDetails(addon: Addon): Promise<void> {
+    addon.runtime = await classifyAddonRuntime(addon.path, addon)
+    try {
+        const rootEntries = await fs.promises.readdir(addon.path, { withFileTypes: true })
+        addon.rootFiles = rootEntries.filter(entry => entry.isFile() && entry.name !== HANDLE_EVENTS_SETTINGS_FILENAME).map(entry => entry.name)
+    } catch (error) {
+        logger.main.warn(`Addons: error reading root files for ${addon.directoryName}:`, error)
+        addon.rootFiles = []
+    }
+}
+
+function saveAddonDisplayDetails(addon: Addon, document: AddonDocument, stamp: string | undefined, size: string): void {
+    if (!stamp || stamp !== readAddonFolderDisplayStamp(addon.path)) return
+    displayDetails.set(document, { stamp, values: { runtime: addon.runtime, rootFiles: addon.rootFiles, size } })
+}
+
+function buildAddonInventory(discoveredAddons: AddonDirectory[], unavailable?: ReadonlySet<string>): AddonInventory {
+    const aliasMap = new Map<string, string>()
+    const installedDirectories = new Set(discoveredAddons.map(({ addon }) => addon.directoryName.toLowerCase()))
     const setAlias = (alias: string | undefined, target: string) => {
         const normalizedAlias = String(alias || '').trim()
         const normalizedTarget = String(target || '').trim()
@@ -132,140 +251,22 @@ async function readAddonInventory(): Promise<AddonInventory> {
         aliasMap.set(normalizedAlias.toLowerCase(), normalizedTarget)
     }
 
-    for (const folder of folders) {
-        let currentFolder = folder
-        let addonFolderPath = path.join(addonsFolderPath, currentFolder)
-        let metadataFilePath = path.join(addonFolderPath, 'metadata.json')
-
-        if (fs.existsSync(metadataFilePath)) {
-            try {
-                const data = await fs.promises.readFile(metadataFilePath, 'utf-8')
-                const metadataStats = await fs.promises.stat(metadataFilePath)
-                const folderSize = await getFolderSize(addonFolderPath)
-                const versionRegex = /^\d+(\.\d+){0,2}$/
-                const metadata = JSON.parse(data) as Addon
-                const previousAliases = [
-                    folder,
-                    typeof metadata.name === 'string' ? metadata.name.trim() : '',
-                    typeof metadata.id === 'string' ? metadata.id.trim() : '',
-                    typeof metadata.storeAddonId === 'string' ? metadata.storeAddonId.trim() : '',
-                ].filter(Boolean)
-                let metadataChanged = false
-
-                const normalizedInstallSource =
-                    metadata.installSource === 'store' || metadata.installSource === 'local' ? metadata.installSource : null
-                const inferredLegacyStoreInstall =
-                    !!metadata.storeAddonId &&
-                    (currentFolder === String(metadata.storeAddonId).trim() ||
-                        String(metadata.id || '').trim() === String(metadata.storeAddonId).trim())
-                const resolvedInstallSource = normalizedInstallSource || inferredLegacyStoreInstall ? normalizedInstallSource || 'store' : 'local'
-                if (metadata.installSource !== resolvedInstallSource) {
-                    metadata.installSource = resolvedInstallSource
-                    metadataChanged = true
-                }
-
-                const resolvedId = resolveAddonStableId(metadata, metadata.id)
-                if (metadata.id !== resolvedId) {
-                    metadata.id = resolvedId
-                    metadataChanged = true
-                }
-
-                const desiredFolder =
-                    metadata.name === 'Default'
-                        ? 'Default'
-                        : resolveAddonDirectoryKey(metadata, resolvedId, {
-                              preferStoreId: resolvedInstallSource === 'store',
-                          })
-                if (desiredFolder && desiredFolder !== currentFolder) {
-                    const desiredFolderPath = path.join(addonsFolderPath, desiredFolder)
-                    if (!fs.existsSync(desiredFolderPath)) {
-                        try {
-                            await fs.promises.rename(addonFolderPath, desiredFolderPath)
-                            currentFolder = desiredFolder
-                            addonFolderPath = desiredFolderPath
-                            metadataFilePath = path.join(addonFolderPath, 'metadata.json')
-                        } catch (error: any) {
-                            const sourceMissing = error?.code === 'ENOENT'
-                            const destinationReady = fs.existsSync(desiredFolderPath)
-
-                            if (sourceMissing && destinationReady) {
-                                currentFolder = desiredFolder
-                                addonFolderPath = desiredFolderPath
-                                metadataFilePath = path.join(addonFolderPath, 'metadata.json')
-                            } else {
-                                throw error
-                            }
-                        }
-                    } else {
-                        logger.main.warn(
-                            `Addons: skipped directory migration from ${currentFolder} to ${desiredFolder} because target already exists.`,
-                        )
-                    }
-                }
-
-                const versionMatch = metadata.version.match(versionRegex)
-                if (!versionMatch) {
-                    logger.main.log(`Addons: No valid version found in theme ${metadataFilePath}. Setting version to 1.0.0`)
-                    metadata.version = '1.0.0'
-                    metadataChanged = true
-                } else {
-                    metadata.version = versionMatch[0]
-                }
-
-                if (metadata.type === 'theme' && typeof metadata.script === 'string' && metadata.script.trim()) {
-                    const scriptPath = resolveExistingFileInsideBase(addonFolderPath, metadata.script)
-                    if (scriptPath && fs.existsSync(scriptPath) && fs.statSync(scriptPath).isFile()) {
-                        const script = await fs.promises.readFile(scriptPath, 'utf8')
-                        if (!script.trim()) {
-                            delete metadata.script
-                            metadataChanged = true
-                        }
-                    }
-                }
-
-                if (metadataChanged) {
-                    await fs.promises.writeFile(metadataFilePath, JSON.stringify(metadata, null, 4), 'utf-8').catch(err => {
-                        logger.main.error(`Addons: error writing metadata.json in theme ${currentFolder}:`, err)
-                    })
-                }
-
-                metadata.path = addonFolderPath
-                metadata.directoryName = currentFolder
-                metadata.dependencies = normalizeRelationValues(metadata.dependencies)
-                metadata.conflictsWith = normalizeRelationValues(metadata.conflictsWith)
-                metadata.allowedUrls = normalizeRelationValues(metadata.allowedUrls)
-                metadata.supportedVersions = normalizeRelationValues(metadata.supportedVersions)
-                metadata.runtime = await classifyAddonRuntime(addonFolderPath, metadata)
-                try {
-                    const rootEntries = await fs.promises.readdir(addonFolderPath, { withFileTypes: true })
-                    metadata.rootFiles = rootEntries
-                        .filter(entry => entry.isFile() && entry.name !== HANDLE_EVENTS_SETTINGS_FILENAME)
-                        .map(entry => entry.name)
-                } catch (err) {
-                    logger.main.error(`Addons: error reading addon root files in theme ${currentFolder}:`, err)
-                    metadata.rootFiles = []
-                }
-
-                discoveredAddons.push({
-                    addon: metadata,
-                    aliases: [...previousAliases, currentFolder, metadata.id],
-                    metadataPath: metadataFilePath,
-                    metadataStats,
-                    folderSize,
-                    refreshMetadataStats: metadataChanged || resolvedInstallSource === 'store',
-                })
-            } catch (err) {
-                logger.main.error(`Addons: error reading or parsing metadata.json in theme ${folder}:`, err)
-            }
-        } else {
-            logger.main.error(`Addons: metadata.json not found in theme ${folder}`)
-        }
-    }
-
     const resolveStoredAddonKey = (value: unknown): string => {
         const raw = String(value || '').trim()
         if (!raw) return ''
-        return aliasMap.get(raw) || aliasMap.get(raw.toLowerCase()) || raw
+        const key = raw.toLowerCase()
+        const migrated = migratedDirectories.get(key)
+        if (migrated && !installedDirectories.has(key) && !unavailable?.has(key) && installedDirectories.has(migrated.name.toLowerCase())) {
+            try {
+                if (getDirectoryFileId(path.join(getAddonsRoot(), migrated.name)) === migrated.fileId) {
+                    return aliasMap.get(migrated.name.toLowerCase()) || migrated.name
+                }
+                migratedDirectories.delete(key)
+            } catch {
+                // A concurrent replacement can make the old alias temporarily unavailable.
+            }
+        }
+        return aliasMap.get(raw) || aliasMap.get(key) || raw
     }
 
     const choosePreferredAddon = (left: Addon, right: Addon): Addon => {
@@ -294,32 +295,11 @@ async function readAddonInventory(): Promise<AddonInventory> {
         duplicates.delete(shadowed)
     }
 
-    const discovered = discoveredAddons.map(({ addon }) => addon)
-    await Promise.all([
-        recoverStoreAddonIdentities(discovered),
-        ...discovered
-            .filter(addon => addon.runtime === 'isolated')
-            .map(async addon => {
-                addon.id = await recoverWebHostStoreAddonIdentity(addon.path, addon)
-            }),
-    ])
-
-    const availableAddons: Addon[] = []
-    for (const { addon, aliases, metadataPath, metadataStats, folderSize, refreshMetadataStats } of discoveredAddons) {
-        let currentMetadata = metadataStats
-        try {
-            if (refreshMetadataStats) currentMetadata = await fs.promises.stat(metadataPath)
-        } catch (error) {
-            logger.main.error(`Addons: error stating metadata for ${addon.directoryName}:`, error)
-            continue
-        }
-        addon.size = formatSizeUnits(folderSize + currentMetadata.size - metadataStats.size)
-        addon.lastModifiedAt = currentMetadata.mtime.getTime()
-        addon.lastModified = formatAddonModifiedTime(addon.lastModifiedAt)
-        aliases.forEach(alias => setAlias(alias, addon.directoryName))
-        availableAddons.push(addon)
-    }
-    availableAddons.forEach(addon => setAlias(addon.id, addon.directoryName))
+    const availableAddons = discoveredAddons.map(({ addon, aliases }) => {
+        for (const alias of [...aliases, addon.directoryName, addon.id]) setAlias(alias, addon.directoryName!)
+        return addon
+    })
+    for (const addon of availableAddons) setAlias(addon.directoryName, addon.directoryName)
 
     const dedupedByCanonicalId = new Map<string, Addon>()
     for (const addon of availableAddons) {
@@ -397,7 +377,7 @@ function normalizeAddonSelection({ addons, resolveStoredAddonKey }: AddonInvento
     let selectedTheme = resolveStoredAddonKey(theme) || 'Default'
     if (!addons.some(addon => addon.type === 'theme' && addon.directoryName === selectedTheme)) selectedTheme = 'Default'
 
-    const scriptKeys = typeof scripts === 'string' ? scripts.split(',') : Array.isArray(scripts) ? scripts : []
+    const scriptKeys = readStoredScripts(scripts)
     const resolvedScriptKeys = new Set(scriptKeys.map(resolveStoredAddonKey).filter(Boolean))
     const selectedScripts = addons
         .filter(addon => addon.type !== 'theme' && resolvedScriptKeys.has(addon.directoryName))
@@ -534,19 +514,99 @@ function normalizeAddonSelection({ addons, resolveStoredAddonKey }: AddonInvento
     return { theme: selectedTheme, scripts: [...enabledScriptsSet] }
 }
 
-function loadAddonInventory(): Promise<AddonInventory> {
-    inventoryInFlight ??= readAddonInventory().finally(() => {
-        inventoryInFlight = null
+function loadAddonDisplayDetails(): Promise<void> {
+    if (detailsInFlight) return detailsInFlight
+    detailsInFlight = (async () => {
+        createDefaultAddonIfNotExists(getAddonsRoot())
+        await migrateAddonDirectories(readAddonDirectories().directories)
+        const { directories } = readAddonDirectories()
+        normalizeAddonMetadata(directories)
+        const stamps = new Map<Addon, string | undefined>()
+        for (const { addon } of directories) {
+            stamps.set(addon, readAddonFolderDisplayStamp(addon.path))
+            await readAddonRuntimeDetails(addon)
+        }
+        const addons = directories.map(({ addon }) => addon)
+        await Promise.all([
+            recoverStoreAddonIdentities(addons),
+            ...addons
+                .filter(addon => addon.runtime === 'isolated')
+                .map(async addon => {
+                    addon.id = await recoverWebHostStoreAddonIdentity(addon.path, addon)
+                }),
+        ])
+
+        const displayed = new Set(buildAddonInventory(directories).addons)
+        for (const { addon } of directories) {
+            if (!displayed.has(addon)) continue
+            try {
+                const document = readBackgroundAddonDocument(path.join(addon.path, 'metadata.json'))
+                const metadata = document?.value as Addon | undefined
+                // Identity recovery can rewrite metadata while leaving the runtime inputs unchanged.
+                if (!document || !metadata || metadata.type !== addon.type || metadata.css !== addon.css || metadata.script !== addon.script) continue
+                const stamp = stamps.get(addon)
+                if (displayDetails.get(document)?.stamp !== stamp) saveAddonDisplayDetails(addon, document, stamp, '')
+                const size = formatSizeUnits(await readAddonFolderSize(addon.path, getFolderSize))
+                saveAddonDisplayDetails(addon, document, stamp, size)
+            } catch (error) {
+                logger.main.warn(`Addons: could not read display details for ${addon.directoryName}:`, error)
+            }
+        }
+    })().finally(() => {
+        detailsInFlight = undefined
     })
-    return inventoryInFlight
+    return detailsInFlight
+}
+
+function readCurrentAddonInventory() {
+    const { directories, complete, unavailable } = readAddonDirectories()
+    normalizeAddonMetadata(directories)
+    for (const { addon, document } of directories) {
+        addon.lastModifiedAt = document.mtimeMs
+        addon.lastModified = formatAddonModifiedTime(document.mtimeMs)
+        const details = displayDetails.get(document)
+        if (details && details.stamp === readAddonFolderDisplayStamp(addon.path)) Object.assign(addon, details.values)
+        else Object.assign(addon, { runtime: undefined, rootFiles: undefined, size: '' })
+    }
+    return { inventory: buildAddonInventory(directories, unavailable), directories, complete, unavailable }
+}
+
+function refreshChangedAddonDetails({ directories, inventory }: ReturnType<typeof readCurrentAddonInventory>): Promise<void[]> | undefined {
+    const displayed = new Set(inventory.addons)
+    const watchActive = backgroundAddonWatchRevision() !== undefined
+    const pending: Promise<void>[] = []
+    for (const { addon, document } of directories) {
+        if (!displayed.has(addon)) continue
+        const stamp = readAddonFolderDisplayStamp(addon.path)
+        if (!stamp || (watchActive && displayDetails.get(document)?.stamp === stamp)) continue
+        pending.push(
+            readAddonRuntimeDetails(addon)
+                .then(() => {
+                    // Size is measured on the full catalog load, off the selection path.
+                    const current = displayDetails.get(document)
+                    if (!watchActive || current?.stamp !== stamp) {
+                        saveAddonDisplayDetails(addon, document, stamp, current?.stamp === stamp ? current.values.size : '')
+                    }
+                })
+                .catch(error => logger.main.warn(`Addons: could not refresh display details for ${addon.directoryName}:`, error)),
+        )
+    }
+    if (pending.length) return Promise.all(pending)
 }
 
 const readAddonSelection = (inventory: AddonInventory): AddonSelection =>
     normalizeAddonSelection(inventory, State.get('addons.theme'), State.get('addons.scripts'))
 
-function saveAddonSelection({ theme, scripts }: AddonSelection): void {
-    State.set('addons.theme', theme)
-    State.set('addons.scripts', scripts)
+function saveAddonSelection(selection: AddonSelection, unavailable: ReadonlySet<string>, changeTheme = false): AddonSelection {
+    const storedTheme = State.get('addons.theme')
+    const storedScripts = State.get('addons.scripts')
+    const preserve = (key: string) => unavailable.has(key.trim().toLowerCase())
+    const theme = !changeTheme && typeof storedTheme === 'string' && preserve(storedTheme) ? storedTheme : selection.theme
+    const scripts = [...new Set([...selection.scripts, ...readStoredScripts(storedScripts).filter(preserve)])]
+    if (theme !== storedTheme) State.set('addons.theme', theme)
+    if (!Array.isArray(storedScripts) || scripts.length !== storedScripts.length || scripts.some((script, index) => script !== storedScripts[index]))
+        State.set('addons.scripts', scripts)
+    return { theme, scripts }
 }
 
 function listAddonsWithSelection({ addons }: AddonInventory, { theme, scripts }: AddonSelection): Addon[] {
@@ -557,33 +617,32 @@ function listAddonsWithSelection({ addons }: AddonInventory, { theme, scripts }:
     }))
 }
 
-export function loadAddons(): Promise<Addon[]> {
-    listInFlight ??= loadAddonInventory()
-        .then(inventory => {
-            const selection = readAddonSelection(inventory)
-            saveAddonSelection(selection)
-            return listAddonsWithSelection(inventory, selection)
-        })
-        .finally(() => {
-            listInFlight = null
-        })
-    return listInFlight
+export async function loadAddons(): Promise<Addon[]> {
+    await loadAddonDisplayDetails()
+    const { inventory, complete, unavailable } = readCurrentAddonInventory()
+    const selection = readAddonSelection(inventory)
+    if (complete) saveAddonSelection(selection, unavailable)
+    return listAddonsWithSelection(inventory, selection)
 }
 
-export async function setInstalledAddonEnabled(directoryName: string, enabled: boolean): Promise<(AddonSelection & { addons: Addon[] }) | undefined> {
-    const inventory = await loadAddonInventory()
-    const current = readAddonSelection(inventory)
-    const addon = inventory.addons.find(item => item.directoryName === directoryName)
-    if (!addon) {
-        saveAddonSelection(current)
-        return
+export async function setInstalledAddonEnabled(directoryName: string, enabled: boolean) {
+    let snapshot = readCurrentAddonInventory()
+    const refresh = refreshChangedAddonDetails(snapshot)
+    if (refresh) {
+        await refresh
+        snapshot = readCurrentAddonInventory()
     }
+    const { inventory, complete, unavailable } = snapshot
+    const current = readAddonSelection(inventory)
+    const resolvedDirectory = inventory.resolveStoredAddonKey(directoryName)
+    const addon = inventory.addons.find(item => item.directoryName === resolvedDirectory)
+    if (!addon || !complete) return
 
-    if (addon.type === 'theme') current.theme = enabled ? directoryName : 'Default'
-    else if (enabled) current.scripts.push(directoryName)
-    else current.scripts = current.scripts.filter(script => script !== directoryName)
+    if (addon.type === 'theme') current.theme = enabled ? resolvedDirectory : 'Default'
+    else if (enabled) current.scripts.push(resolvedDirectory)
+    else current.scripts = current.scripts.filter(script => script !== resolvedDirectory)
 
     const selection = normalizeAddonSelection(inventory, current.theme, current.scripts)
-    saveAddonSelection(selection)
-    return { addons: listAddonsWithSelection(inventory, selection), ...selection }
+    const saved = saveAddonSelection(selection, unavailable, addon.type === 'theme')
+    return { addons: listAddonsWithSelection(inventory, selection), ...saved, resolvedDirectory }
 }

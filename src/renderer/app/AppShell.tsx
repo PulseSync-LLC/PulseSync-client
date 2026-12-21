@@ -2,6 +2,7 @@ import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } fro
 
 import { useTranslation } from 'react-i18next'
 
+import { selectStoreAddonUpdates } from '@common/addons/storeUpdates'
 import { MOD_INTEGRITY_RECHECK_MS } from '@common/types/modIntegrity'
 import { STABLE_MOD_SOURCE } from '@common/types/modSource'
 import { normalizeSupportedLanguage, rememberLanguage } from '@app/i18n'
@@ -24,7 +25,6 @@ import userInitials from '@entities/user/model/user.initials'
 import client from '@shared/api/apolloClient'
 import { desktopApi } from '@shared/desktop/desktopApi'
 import { usePextDnDImport } from '@shared/lib/usePextDnDImport'
-import { compareVersions } from '@shared/lib/utils'
 import toast from '@shared/ui/toast'
 
 import type { LegacyAddonRestrictionsState } from '@app/AppShell.types'
@@ -270,15 +270,7 @@ function App() {
 
             try {
                 const updates = await fetchInstalledStoreAddonUpdates(storeInstalledAddons)
-                const installedByStoreId = new Map(storeInstalledAddons.map(addon => [addon.storeAddonId!, addon]))
-                const outdatedAddons = updates.filter(publishedAddon => {
-                    const installedAddon = installedByStoreId.get(publishedAddon.id)
-                    return (
-                        !!installedAddon &&
-                        !!publishedAddon.currentRelease?.downloadUrl &&
-                        compareVersions(publishedAddon.currentRelease.version, installedAddon.version) > 0
-                    )
-                })
+                const outdatedAddons = selectStoreAddonUpdates(storeInstalledAddons, updates)
 
                 if (!outdatedAddons.length) {
                     return
@@ -289,27 +281,22 @@ function App() {
 
                 let hasInstalledUpdates = false
 
-                for (const publishedAddon of outdatedAddons) {
-                    const release = publishedAddon.currentRelease
-                    const installedAddon = installedByStoreId.get(publishedAddon.id)
-                    if (!release?.downloadUrl || !installedAddon) {
-                        continue
-                    }
-
-                    const notificationKey = `lastNotifiedStoreAddonVersion:${publishedAddon.id}`
+                for (const { addon: installedAddon, publication: publishedAddon, channel, downloadUrl, version } of outdatedAddons) {
+                    const updateKey = channel === 'dev' ? `dev:${publishedAddon.id}` : publishedAddon.id
+                    const notificationKey = `lastNotifiedStoreAddonVersion:${updateKey}`
 
                     if (!musicRunning && canAutoUpdate) {
-                        if (autoUpdatingStoreAddonIdsRef.current.has(publishedAddon.id)) {
+                        if (autoUpdatingStoreAddonIdsRef.current.has(updateKey)) {
                             continue
                         }
 
-                        autoUpdatingStoreAddonIdsRef.current.add(publishedAddon.id)
+                        autoUpdatingStoreAddonIdsRef.current.add(updateKey)
                         try {
                             const result = (await desktopApi.addons.installStore({
                                 id: publishedAddon.id,
                                 updateOnly: true,
-                                downloadUrl: release.downloadUrl,
-                                releaseChannel: installedAddon.storeReleaseChannel ?? 'stable',
+                                downloadUrl,
+                                releaseChannel: channel,
                                 title: publishedAddon.name,
                                 legacyAddonRestrictionsOverrideGroup: legacyAddonRestrictions.overrideGroup,
                             })) as { reason?: string; success?: boolean } | null | undefined
@@ -322,12 +309,12 @@ function App() {
                             const body = tRef.current('extensions.storeUpdateComplete', { name: publishedAddon.name })
                             desktopApi.system.showNotification({ title, body })
                             toast.custom('success', title, body)
-                            localStorage.setItem(notificationKey, release.version)
+                            localStorage.setItem(notificationKey, version)
                             hasInstalledUpdates = true
                         } catch (error) {
                             console.error(`Failed to auto-update store addon "${publishedAddon.name}":`, error)
                         } finally {
-                            autoUpdatingStoreAddonIdsRef.current.delete(publishedAddon.id)
+                            autoUpdatingStoreAddonIdsRef.current.delete(updateKey)
                         }
 
                         continue
@@ -335,19 +322,19 @@ function App() {
 
                     if (isRestrictedLegacyAddon(installedAddon, legacyAddonRestrictions.enabled) && publishedAddon.type === 'script') continue
 
-                    if (localStorage.getItem(notificationKey) === release.version) {
+                    if (localStorage.getItem(notificationKey) === version) {
                         continue
                     }
 
                     const title = tRef.current('extensions.storeUpdateAvailableTitle')
                     const body = tRef.current('extensions.storeUpdateAvailableMessage', {
                         name: publishedAddon.name,
-                        version: release.version,
+                        version,
                     })
 
                     desktopApi.system.showNotification({ title, body })
                     toast.custom('info', title, body)
-                    localStorage.setItem(notificationKey, release.version)
+                    localStorage.setItem(notificationKey, version)
                 }
 
                 if (hasInstalledUpdates) {

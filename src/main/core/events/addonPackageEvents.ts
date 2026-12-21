@@ -247,6 +247,7 @@ export async function installStoreAddon(
         }
 
         let downloadUrl: string | null | undefined
+        let storeReleaseVersion: string | undefined
         const reviewReleaseId = payload.reviewReleaseId?.trim().toLowerCase()
         if (reviewReleaseId) {
             const descriptor = await mainHttpClient.get<{
@@ -263,7 +264,7 @@ export async function installStoreAddon(
         } else {
             const descriptor = await mainHttpClient.post<{
                 ok?: boolean
-                addons?: { id: string; currentRelease?: { downloadUrl?: string | null; status?: string } | null }[]
+                addons?: { id: string; currentRelease?: { downloadUrl?: string | null; status?: string; version?: string } | null }[]
             }>('/extensions/updates', {
                 authToken,
                 headers: { 'x-pulsesync-channel': branch === 'dev' ? 'dev' : 'beta' },
@@ -277,6 +278,7 @@ export async function installStoreAddon(
             const addon = descriptor.data.addons.find(candidate => candidate.id === addonId)
             if (addon?.currentRelease?.status === 'accepted') {
                 downloadUrl = addon.currentRelease.downloadUrl
+                storeReleaseVersion = addon.currentRelease.version
             }
         }
         if (!downloadUrl) {
@@ -307,6 +309,7 @@ export async function installStoreAddon(
             installSource: 'store',
             storeAddonId: addonId,
             releaseChannel,
+            storeReleaseVersion,
             updateOnly: payload.updateOnly,
             preserveLocalAddons: !!payload.cloudSession || preserveLocalAddons,
             validateLegacyStoreUpdate: reviewReleaseId
