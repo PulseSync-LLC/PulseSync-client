@@ -253,17 +253,19 @@ const loadMainWindowRenderer = async (
     window: BrowserWindow,
     {
         source: resolvedSource,
+        update,
         onSourceError,
         restoreHash,
         setStartupOverlayVisible,
     }: {
         source?: MainRendererSource
+        update?: MainRendererSource
         onSourceError?: (error: unknown) => void
         restoreHash?: string
         setStartupOverlayVisible?: (visible: boolean) => void
     } = {},
 ): Promise<MainRendererSource> => {
-    const sources = resolvedSource ? [resolvedSource] : resolveMainRendererSources(onSourceError)
+    const sources = resolvedSource ? [resolvedSource] : resolveMainRendererSources(onSourceError, update)
     let lastError: unknown
     let sourceIndex = 0
 
@@ -335,6 +337,7 @@ const loadMainWindowRenderer = async (
             return source
         } catch (error) {
             setStartupOverlayVisible?.(false)
+            if (window.isDestroyed()) throw error
             lastError = error
             onSourceError?.(error)
             logger.main.warn('Failed to load remote renderer candidate', {
@@ -503,9 +506,9 @@ export async function createWindow(
         }
         const previousSource = mainRendererSource
         try {
-            mainRendererSource = await loadMainWindowRenderer(rendererWindow, { source })
+            mainRendererSource = await loadMainWindowRenderer(rendererWindow, { update: source })
         } catch (error) {
-            if (previousSource) {
+            if (previousSource && !rendererWindow.isDestroyed()) {
                 logger.main.warn('Restoring previous renderer after update failure', { buildNumber: previousSource.manifest.buildNumber })
                 mainRendererSource = await loadMainWindowRenderer(rendererWindow, { source: previousSource })
             }

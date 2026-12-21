@@ -9,6 +9,7 @@ import { canInstallIdleUpdate } from './updater/idleUpdate'
 import type { BrowserWindow } from 'electron'
 
 const RENDERER_UPDATE_INTERVAL_MS = 60 * 60 * 1000
+const INITIAL_RETRY_DELAY_MS = 2 * 60 * 1000
 
 type RendererUpdateControllerOptions = {
     activate(source: MainRendererSource): Promise<boolean | void>
@@ -23,6 +24,7 @@ function isSameRendererSource(left: MainRendererSource | null, right: MainRender
 class RendererUpdateController {
     private options: RendererUpdateControllerOptions | null = null
     private pendingSource: MainRendererSource | null = null
+    private retry: { delay: number; after: number } | null = null
     private timer: NodeJS.Timeout | null = null
     private checkInFlight = false
     private installInFlight = false
@@ -37,6 +39,7 @@ class RendererUpdateController {
         if (this.timer) clearTimeout(this.timer)
         this.timer = null
         this.pendingSource = null
+        this.retry = null
         this.options = null
         this.checkInFlight = false
     }
@@ -57,6 +60,7 @@ class RendererUpdateController {
             }
 
             const alreadyNotified = isSameRendererSource(this.pendingSource, nextSource)
+            if (!alreadyNotified || this.pendingSource?.url !== nextSource.url) this.retry = null
             this.pendingSource = nextSource
             if (!alreadyNotified || manual) {
                 this.notifyAvailable(nextSource)
@@ -77,6 +81,7 @@ class RendererUpdateController {
     public async install(automatic = false): Promise<boolean> {
         const options = this.options
         if (!options || options.window.isDestroyed() || !this.pendingSource || this.installInFlight || isRendererSuspended()) return false
+        if (automatic && this.retry && Date.now() < this.retry.after) return false
 
         this.installInFlight = true
         try {
@@ -90,6 +95,7 @@ class RendererUpdateController {
 
             if (automatic && !(await canInstallIdleUpdate())) return false
             if (this.options !== options || options.window.isDestroyed() || (automatic && isInstalledModMutationInProgress())) return false
+            if (!isSameRendererSource(this.pendingSource, latestSource) || this.pendingSource.url !== latestSource.url) this.retry = null
             this.pendingSource = latestSource
             if ((await options.activate(latestSource)) === false) {
                 if (this.options === options) this.notifyAvailable(latestSource)
@@ -102,7 +108,11 @@ class RendererUpdateController {
         } catch (error) {
             if (this.options !== options || options.window.isDestroyed()) return false
             logger.main.error('Failed to apply renderer update', error)
-            if (this.pendingSource) this.notifyAvailable(this.pendingSource)
+            if (this.pendingSource) {
+                const delay = this.retry ? Math.min(this.retry.delay * 2, RENDERER_UPDATE_INTERVAL_MS) : INITIAL_RETRY_DELAY_MS
+                this.retry = { delay, after: Date.now() + delay }
+                this.notifyAvailable(this.pendingSource)
+            }
             return false
         } finally {
             this.installInFlight = false
@@ -116,6 +126,7 @@ class RendererUpdateController {
 
     private clearPending(options: RendererUpdateControllerOptions): void {
         this.pendingSource = null
+        this.retry = null
         options.window.flashFrame(false)
         options.window.webContents.send(RendererEvents.CHECK_UPDATE, { kind: 'renderer', updateAvailable: false })
     }

@@ -142,14 +142,21 @@ async function requestBuffer(options: ElectronRequestOptions): Promise<ElectronB
     }
 }
 
-async function requestStream(options: ElectronRequestOptions): Promise<ElectronStreamResponse> {
+async function requestStream(options: ElectronRequestOptions, idleTimeout = false): Promise<ElectronStreamResponse> {
     const controller = new AbortController()
-    const abort = () => controller.abort(new Error('Request aborted'))
-    const cleanup = () => options.signal?.removeEventListener?.('abort', abort)
+    let responseStream: Readable | undefined
+    const cancel = (reason: Error) => {
+        responseStream?.destroy(reason)
+        controller.abort(reason)
+    }
+    const abort = () => cancel(new Error('Request aborted'))
+    const timeout = options.timeoutMs && options.timeoutMs > 0 ? setTimeout(() => cancel(new Error('Request timeout')), options.timeoutMs) : undefined
+    const cleanup = () => {
+        clearTimeout(timeout)
+        options.signal?.removeEventListener?.('abort', abort)
+    }
     if (options.signal?.aborted) abort()
     else options.signal?.addEventListener?.('abort', abort, { once: true })
-    const timeout =
-        options.timeoutMs && options.timeoutMs > 0 ? setTimeout(() => controller.abort(new Error('Request timeout')), options.timeoutMs) : undefined
 
     try {
         const response = await net.fetch(options.url, {
@@ -159,8 +166,24 @@ async function requestStream(options: ElectronRequestOptions): Promise<ElectronS
             redirect: 'follow',
             signal: controller.signal,
         })
-        const stream = response.body ? Readable.fromWeb(response.body as ReadableStream<Uint8Array>) : Readable.from([])
+        controller.signal.throwIfAborted()
+        let body = response.body
+        // Buffered requests have one deadline. Large downloads can keep going while bytes arrive.
+        if (body && idleTimeout && timeout) {
+            timeout.refresh()
+            body = body.pipeThrough(
+                new TransformStream<Uint8Array<ArrayBuffer>, Uint8Array<ArrayBuffer>>({
+                    transform(chunk, output) {
+                        if (chunk.byteLength) timeout.refresh()
+                        output.enqueue(chunk)
+                    },
+                }),
+            )
+        }
+        const stream = body ? Readable.fromWeb(body as ReadableStream<Uint8Array>) : Readable.from([])
+        responseStream = stream
         stream.once('end', cleanup)
+        stream.once('error', cleanup)
         stream.once('close', () => {
             cleanup()
             if (!stream.readableEnded) controller.abort()
@@ -173,8 +196,6 @@ async function requestStream(options: ElectronRequestOptions): Promise<ElectronS
         cleanup()
         if (controller.signal.aborted) throw controller.signal.reason
         throw error
-    } finally {
-        clearTimeout(timeout)
     }
 }
 
@@ -203,7 +224,7 @@ const electronNetAxiosAdapter: AxiosAdapter = async config => {
         }
 
         if (config.responseType === 'stream') {
-            const response = await requestStream(requestOptions)
+            const response = await requestStream(requestOptions, true)
             try {
                 return rejectForStatus(
                     {

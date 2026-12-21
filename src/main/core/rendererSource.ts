@@ -125,7 +125,7 @@ function parseManifest(value: unknown): RemoteRendererManifest | null {
     }
 }
 
-async function fetchRemoteManifest(manifestUrl: string): Promise<RemoteRendererManifest | null> {
+async function fetchRemoteManifest(manifestUrl: string, offeredBuild?: string): Promise<RemoteRendererManifest | null> {
     const requestUrl = new URL(manifestUrl)
     requestUrl.searchParams.set('_', String(Date.now()))
     const response = await axios.get(requestUrl.toString(), {
@@ -133,18 +133,22 @@ async function fetchRemoteManifest(manifestUrl: string): Promise<RemoteRendererM
         responseType: 'json',
         validateStatus: status => status >= 200 && status < 300,
     })
-    // Older clients only understand the top-level entry. Newer clients can
-    // select a compatible build before applying the same origin and URL checks.
+    // A mirror can already advertise a newer compatible build while retaining the offered one for rollback.
     if (Array.isArray(response.data?.versions)) {
         for (const entry of response.data.versions) {
             const candidate = parseManifest(entry)
+            if (offeredBuild !== undefined && candidate?.buildNumber !== offeredBuild) continue
             if (candidate && isDesktopApiCompatible(candidate.requiresDesktopApi)) return candidate
         }
     }
     return parseManifest(response.data)
 }
 
-async function resolveRendererSourceFromManifest(manifestUrl: string, allowDevRemoteRenderer: boolean): Promise<MainRendererSource> {
+async function resolveRendererSourceFromManifest(
+    manifestUrl: string,
+    allowDevRemoteRenderer: boolean,
+    offeredBuild?: string,
+): Promise<MainRendererSource> {
     if (!isAllowedRemoteRendererUrl(manifestUrl, allowDevRemoteRenderer)) {
         rejectRemoteRenderer('Remote renderer manifest URL is not allowlisted', { manifestUrl })
     }
@@ -153,7 +157,7 @@ async function resolveRendererSourceFromManifest(manifestUrl: string, allowDevRe
         rejectRemoteRenderer('Remote renderer manifest origin is invalid', { manifestUrl })
     }
 
-    const manifest = await fetchRemoteManifest(manifestUrl)
+    const manifest = await fetchRemoteManifest(manifestUrl, offeredBuild)
     if (!manifest) {
         rejectRemoteRenderer('Remote renderer manifest is invalid', { manifestUrl })
     }
@@ -198,15 +202,22 @@ async function resolveRendererSourceFromManifest(manifestUrl: string, allowDevRe
     }
 }
 
-export async function* resolveMainRendererSources(onSourceError?: (error: unknown) => void): AsyncGenerator<MainRendererSource, void, void> {
+export async function* resolveMainRendererSources(
+    onSourceError?: (error: unknown) => void,
+    update?: MainRendererSource,
+): AsyncGenerator<MainRendererSource, void, void> {
+    if (update) yield update
     const manifestUrls = getRemoteManifestUrls()
     const allowDevRemoteRenderer = shouldAllowDevRemoteRenderer(isAppDev, isDevmark)
     let sourceResolved = false
     let lastError: unknown
 
     for (const [index, manifestUrl] of manifestUrls.entries()) {
+        if (update && getUrlOrigin(manifestUrl) === update.origin) continue
         try {
-            const source = await resolveRendererSourceFromManifest(manifestUrl, allowDevRemoteRenderer)
+            const source = await resolveRendererSourceFromManifest(manifestUrl, allowDevRemoteRenderer, update?.manifest.buildNumber)
+            // Legacy manifests only have a top-level entry and may lag behind the offered release.
+            if (update && source.manifest.buildNumber !== update.manifest.buildNumber) continue
             sourceResolved = true
             yield source
         } catch (error) {
@@ -227,7 +238,7 @@ export async function* resolveMainRendererSources(onSourceError?: (error: unknow
         }
     }
 
-    if (sourceResolved) return
+    if (sourceResolved || update) return
 
     logger.main.error('Failed to resolve all remote renderer sources', lastError)
     throw lastError instanceof Error ? lastError : new Error('Failed to resolve all remote renderer sources')
