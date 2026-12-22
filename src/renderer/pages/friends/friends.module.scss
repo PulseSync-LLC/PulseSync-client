@@ -47,7 +47,7 @@
 }
 
 .tabs > .addFriend {
-    margin-inline-start: 4px;
+    margin-inline-start: auto;
 }
 
 .workspace {
@@ -56,7 +56,7 @@
     flex: 1 1 0;
 
     grid-template-rows: minmax(0, 1fr);
-    grid-template-columns: 320px minmax(0, 1fr);
+    grid-template-columns: clamp(216px, 24%, 284px) minmax(0, 1fr);
 
     width: 100%;
     min-width: 0;
@@ -135,7 +135,7 @@
 
     min-height: 100%;
 
-    padding: 10px;
+    padding: 12px;
 }
 
 .list,
@@ -192,8 +192,8 @@
     }
 
     &[data-selected='true'] {
-        background: var(--surface-tertiary);
-        border-color: var(--border);
+        background: var(--surface-elevated);
+        border-color: var(--border-hover);
     }
 
     &:has(> .person:focus-visible) {
@@ -346,28 +346,42 @@
     min-width: 0;
     min-height: 0;
 
+    container: friends-profile / inline-size;
+
     background: var(--surface-primary);
 }
 
 .summary {
-    --profile-avatar-size: 104px;
-    --profile-identity-gap: 16px;
-
     box-sizing: border-box;
+    display: grid;
 
-    width: 100%;
+    gap: 12px;
 
-    padding: 20px 24px;
+    width: min(100%, 912px);
+
+    padding: clamp(12px, 3cqi, 24px);
+    margin-inline: auto;
+}
+
+.profileCard {
+    --profile-avatar-size: clamp(62px, 11cqi, 80px);
+    --profile-inset: clamp(12px, 3cqi, 20px);
+
+    min-width: 0;
+
+    background: var(--surface-secondary);
+    border: 1px solid var(--border);
+    border-radius: 14px;
 }
 
 .cover {
     width: 100%;
-    height: clamp(144px, 21cqi, 272px);
+    height: clamp(96px, 22cqi, 176px);
 
     overflow: hidden;
 
     background: var(--surface-elevated);
-    border-radius: 12px;
+    border-radius: 13px 13px 0 0;
 }
 
 .coverImage {
@@ -380,17 +394,15 @@
 }
 
 .identityRow {
-    position: relative;
+    display: grid;
 
-    display: flex;
+    grid-template-columns: var(--profile-avatar-size) minmax(0, 1fr);
 
-    flex-wrap: wrap;
+    gap: 12px;
 
-    gap: 10px var(--profile-identity-gap);
+    align-items: start;
 
-    align-items: center;
-
-    padding: 8px 12px 0;
+    padding-inline: var(--profile-inset);
 }
 
 .profileAvatarFrame {
@@ -398,15 +410,14 @@
 
     box-sizing: border-box;
 
-    flex: 0 0 var(--profile-avatar-size);
-
     width: var(--profile-avatar-size);
     height: var(--profile-avatar-size);
 
-    margin-block-start: -36px;
+    margin-block-start: -22px;
 
-    border: 5px solid var(--surface-primary);
-    border-radius: 17px;
+    background: var(--surface-secondary);
+    border: 4px solid var(--surface-secondary);
+    border-radius: 14px;
 }
 
 .profileAvatarFrame .profileAvatar {
@@ -415,7 +426,7 @@
     width: 100%;
     height: 100%;
 
-    border-radius: 12px;
+    border-radius: 10px;
 }
 
 .profilePresenceTarget {
@@ -432,7 +443,7 @@
     height: 16px;
 
     background: var(--text-muted);
-    border: 3px solid var(--surface-primary);
+    border: 3px solid var(--surface-secondary);
     border-radius: 50%;
 
     &[data-online='true'] {
@@ -449,25 +460,17 @@
 
     align-items: flex-start;
 
-    max-width: 100%;
-
-    padding-block: 4px;
-
-    &[data-loading='true'] button {
-        color: transparent;
-
-        outline-color: transparent;
-
-        background: var(--skeleton-base);
-
-        transition: none;
-    }
+    padding: 14px var(--profile-inset) 16px;
 }
 
 .profileCopy {
-    flex: 1 1 180px;
+    display: grid;
+
+    gap: 2px;
 
     min-width: 0;
+
+    padding-block-start: 9px;
 
     overflow-wrap: anywhere;
 }
@@ -483,12 +486,19 @@
 .profileDetails {
     display: grid;
 
-    gap: 16px;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
 
-    margin-block-start: 14px;
-    margin-inline: calc(12px + var(--profile-avatar-size) + var(--profile-identity-gap)) 12px;
+    gap: 12px;
 
     overflow-wrap: anywhere;
+
+    &:empty {
+        display: none;
+    }
+
+    > .notice {
+        grid-column: 1 / -1;
+    }
 }
 
 .track {
@@ -502,11 +512,11 @@
 
     min-width: 0;
 
-    padding: 10px;
+    padding: 12px 14px;
 
     background: var(--surface-secondary);
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: 12px;
 }
 
 .trackIcon {
@@ -540,9 +550,24 @@
 
     flex-wrap: wrap;
 
-    gap: 12px 28px;
+    gap: 10px 16px;
 
+    align-content: center;
+
+    min-width: 0;
+
+    padding: 12px 14px;
     margin: 0;
+
+    background: var(--surface-secondary);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+
+    > div {
+        flex: 1 1 120px;
+
+        min-width: 0;
+    }
 
     dd {
         margin: 2px 0 0;
@@ -566,13 +591,6 @@
     .metadata:not([aria-hidden='true']) {
         animation: friends-reveal 180ms ease-out both;
     }
-
-    .identityActions[data-loading='true'] button {
-        background: linear-gradient(90deg, var(--skeleton-base) 25%, var(--skeleton-highlight) 50%, var(--skeleton-base) 75%);
-        background-size: 200% 100%;
-
-        animation: friends-control-shimmer 1.5s ease-in-out infinite;
-    }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -581,16 +599,6 @@
         background: var(--skeleton-base);
 
         animation: none;
-    }
-}
-
-@keyframes friends-control-shimmer {
-    from {
-        background-position: 200% 0;
-    }
-
-    to {
-        background-position: -200% 0;
     }
 }
 
@@ -604,25 +612,9 @@
     }
 }
 
-@container friends-page (width < 1020px) {
+@container friends-page (width < 730px) {
     .workspace {
-        grid-template-columns: 275px minmax(0, 1fr);
-    }
-}
-
-@container friends-page (width < 975px) {
-    .identityActions {
-        box-sizing: border-box;
-
-        flex-basis: 100%;
-
-        padding-inline-start: calc(var(--profile-avatar-size) + var(--profile-identity-gap));
-    }
-}
-
-@container friends-page (width < 760px) {
-    .workspace {
-        grid-template-rows: minmax(0, 42%) minmax(0, 1fr);
+        grid-template-rows: minmax(0, 34%) minmax(0, 1fr);
         grid-template-columns: minmax(0, 1fr);
     }
 
@@ -634,23 +626,10 @@
     .workspace[data-has-profile='false'] {
         grid-template-rows: minmax(0, 1fr);
     }
+}
 
-    .summary {
-        --profile-avatar-size: 76px;
-        --profile-identity-gap: 10px;
-
-        padding-inline: 12px;
-    }
-
-    .identityRow {
-        padding-inline: 0;
-    }
-
-    .identityActions {
-        padding-inline-start: 0;
-    }
-
-    .profileDetails {
-        margin-inline: 0;
+@container friends-page (width < 410px) {
+    .tabs > .addFriend {
+        margin-inline-start: 0;
     }
 }

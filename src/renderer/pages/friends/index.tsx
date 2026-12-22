@@ -284,6 +284,7 @@ export default function FriendsPage() {
                     size="compact"
                     variant="primary"
                     className={styles.addFriend}
+                    icon={<MdPersonAdd />}
                     uppercase={false}
                     aria-current={tab === 'search' ? 'page' : undefined}
                     onClick={() => switchSection('search')}

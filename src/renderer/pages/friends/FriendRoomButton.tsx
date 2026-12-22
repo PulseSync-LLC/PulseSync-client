@@ -92,7 +92,7 @@ export default function FriendRoomButton({ userId }: { userId: string }) {
     if (!roomId || !state.available) return null
     const label = invite ? (sent ? 'inviteSent' : 'invite') : sent ? 'requestSent' : 'request'
     return (
-        <Button size="sm" variant="secondary" uppercase={false} icon={<MdHeadphones />} disabled={busy || sent} onClick={() => void send()}>
+        <Button size="sm" variant="primary" uppercase={false} icon={<MdHeadphones />} disabled={busy || sent} onClick={() => void send()}>
             {t(`pages.friends.rooms.${label}`)}
         </Button>
     )

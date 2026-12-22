@@ -63,96 +63,107 @@ export default function FriendProfile({ person, viewer }: { person?: FriendCandi
     return (
         <Scrollbar ref={scrollRef} className={styles.profileScroll} classNameInner={styles.scrollContent}>
             <section className={styles.summary} aria-label={name} aria-busy={pending}>
-                <div className={styles.cover}>
-                    {pending ? (
-                        <Skeleton width="100%" height="100%" borderRadius={12} className={styles.skeletonShape} />
-                    ) : (
-                        <Banner
-                            key={person?.id}
-                            hash={profile?.bannerHash}
-                            ext={profile?.bannerType}
-                            className={styles.coverImage}
-                            alt=""
-                            sizes="(min-width: 1075px) calc(100vw - 420px), (min-width: 675px) calc(100vw - 375px), calc(100vw - 48px)"
-                        />
-                    )}
-                </div>
-                <div className={styles.identityRow}>
-                    <div className={styles.profileAvatarFrame}>
+                <header className={styles.profileCard}>
+                    <div className={styles.cover}>
                         {pending ? (
                             <Skeleton width="100%" height="100%" borderRadius={12} className={styles.skeletonShape} />
                         ) : (
-                            <Avatar
-                                src={avatar?.src}
-                                srcSet={avatar?.srcSet}
-                                sizes="98px"
-                                size="xl"
-                                shape="rounded"
-                                className={styles.profileAvatar}
-                                fallback={Array.from(name)[0]}
+                            <Banner
+                                key={person?.id}
+                                hash={profile?.bannerHash}
+                                ext={profile?.bannerType}
+                                className={styles.coverImage}
+                                alt=""
+                                sizes="(min-width: 1280px) 864px, (min-width: 804px) calc(100vw - 320px), calc(100vw - 80px)"
                             />
                         )}
-                        {pending ? (
-                            <span className={styles.profilePresenceTarget} aria-hidden="true">
-                                <span className={styles.profilePresence}>
-                                    <Skeleton width="100%" height="100%" variant="circular" className={styles.skeletonShape} />
+                    </div>
+                    <div className={styles.identityRow}>
+                        <div className={styles.profileAvatarFrame}>
+                            {pending ? (
+                                <Skeleton width="100%" height="100%" borderRadius={12} className={styles.skeletonShape} />
+                            ) : (
+                                <Avatar
+                                    src={avatar?.src}
+                                    srcSet={avatar?.srcSet}
+                                    sizes="72px"
+                                    size="xl"
+                                    shape="rounded"
+                                    className={styles.profileAvatar}
+                                    fallback={Array.from(name)[0]}
+                                />
+                            )}
+                            {pending ? (
+                                <span className={styles.profilePresenceTarget} aria-hidden="true">
+                                    <span className={styles.profilePresence}>
+                                        <Skeleton width="100%" height="100%" variant="circular" className={styles.skeletonShape} />
+                                    </span>
                                 </span>
-                            </span>
+                            ) : (
+                                presenceLabel && (
+                                    <TooltipButton as="span" side="top" tooltipText={presenceLabel} className={styles.profilePresenceTarget}>
+                                        <span
+                                            className={styles.profilePresence}
+                                            data-online={isOnline}
+                                            role="img"
+                                            aria-label={presenceLabel}
+                                            tabIndex={0}
+                                        />
+                                    </TooltipButton>
+                                )
+                            )}
+                        </div>
+                        <div className={styles.profileCopy} aria-hidden={pending}>
+                            {pending ? (
+                                <>
+                                    <Typography as="div" variant="heading2" className={styles.profileTextSkeleton}>
+                                        <Skeleton width="min(100%, 172px)" height={19} borderRadius={5} className={styles.skeletonShape} />
+                                    </Typography>
+                                    <Typography as="div" variant="bodySmall" className={styles.profileTextSkeleton}>
+                                        <Skeleton width="min(100%, 88px)" height={10} borderRadius={4} className={styles.skeletonShape} />
+                                    </Typography>
+                                </>
+                            ) : (
+                                <>
+                                    <Typography as="h2" variant="heading2">
+                                        {name}
+                                    </Typography>
+                                    <Typography as="div" variant="bodySmall" tone="secondary">
+                                        @{profile?.username || person?.username}
+                                    </Typography>
+                                </>
+                            )}
+                        </div>
+                    </div>
+                    <div className={styles.identityActions} aria-hidden={pending}>
+                        {pending ? (
+                            <Skeleton width={152} height={40} borderRadius={10} className={styles.skeletonShape} />
                         ) : (
-                            presenceLabel && (
-                                <TooltipButton as="span" side="top" tooltipText={presenceLabel} className={styles.profilePresenceTarget}>
-                                    <span
-                                        className={styles.profilePresence}
-                                        data-online={isOnline}
-                                        role="img"
-                                        aria-label={presenceLabel}
-                                        tabIndex={0}
-                                    />
-                                </TooltipButton>
+                            person && (
+                                <>
+                                    {person.friendship?.kind === 'FRIENDS' && <FriendRoomButton key={person.id} userId={person.id} />}
+                                    <Button
+                                        size="sm"
+                                        variant="secondary"
+                                        icon={<MdPersonOutline />}
+                                        uppercase={false}
+                                        onClick={() => openModal(Modals.USER_PROFILE, { profileName })}
+                                    >
+                                        {t('pages.friends.openProfile')}
+                                    </Button>
+                                    {person.friendship?.kind !== 'FRIENDS' && (
+                                        <FriendButton
+                                            userProfile={person}
+                                            user={viewer}
+                                            profileName={profileName}
+                                            initialFriendship={person.friendship}
+                                        />
+                                    )}
+                                </>
                             )
                         )}
                     </div>
-                    <div className={styles.profileCopy} aria-hidden={pending}>
-                        {pending ? (
-                            <>
-                                <Typography as="div" variant="heading2" className={styles.profileTextSkeleton}>
-                                    <Skeleton width="min(100%, 172px)" height={19} borderRadius={5} className={styles.skeletonShape} />
-                                </Typography>
-                                <Typography as="div" variant="bodySmall" className={styles.profileTextSkeleton}>
-                                    <Skeleton width="min(100%, 88px)" height={10} borderRadius={4} className={styles.skeletonShape} />
-                                </Typography>
-                            </>
-                        ) : (
-                            <>
-                                <Typography as="h2" variant="heading2">
-                                    {name}
-                                </Typography>
-                                <Typography as="div" variant="bodySmall" tone="secondary">
-                                    @{profile?.username || person?.username}
-                                </Typography>
-                            </>
-                        )}
-                    </div>
-                    <div className={styles.identityActions} data-loading={pending} inert={pending}>
-                        {!pending && person?.friendship?.kind === 'FRIENDS' && <FriendRoomButton key={person.id} userId={person.id} />}
-                        <Button
-                            size="sm"
-                            variant="secondary"
-                            icon={<MdPersonOutline />}
-                            uppercase={false}
-                            onClick={() => openModal(Modals.USER_PROFILE, { profileName })}
-                        >
-                            {t('pages.friends.openProfile')}
-                        </Button>
-                        {person ? (
-                            <FriendButton userProfile={person} user={viewer} profileName={profileName} initialFriendship={person.friendship} />
-                        ) : (
-                            <Button size="sm" variant="secondary" uppercase={false}>
-                                {t('pages.friends.remove')}
-                            </Button>
-                        )}
-                    </div>
-                </div>
+                </header>
                 <div className={styles.profileDetails}>
                     {track && (
                         <div className={styles.track}>
