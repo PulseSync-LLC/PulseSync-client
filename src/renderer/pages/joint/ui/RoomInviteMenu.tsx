@@ -1,13 +1,14 @@
 import { useDeferredValue, useEffect, useId, useRef, useState } from 'react'
 
-import { useApolloClient } from '@apollo/client/react'
+import { useApolloClient, useReactiveVar } from '@apollo/client/react'
 import { Button } from '@pulsesync/uikit/actions'
 import { Avatar } from '@pulsesync/uikit/data-display'
+import { Skeleton } from '@pulsesync/uikit/feedback'
 import { Input } from '@pulsesync/uikit/inputs'
 import { useTranslation } from 'react-i18next'
 import { MdCheck, MdExpandMore, MdSearch, MdSend } from 'react-icons/md'
 
-import { MY_FRIENDSHIPS } from '@features/friendships/api'
+import { friendshipListsRevision, MY_FRIENDSHIPS, readCachedFriends, refreshExpiredFriendshipLists } from '@features/friendships/api'
 import { getAvatarMediaUrls } from '@shared/lib/mediaVariants'
 
 import * as styles from '../joint.module.scss'
@@ -26,9 +27,12 @@ type FriendsList = { state: 'loading' | 'error' } | { state: 'ready'; users: Fri
 export default function RoomInviteMenu({ disabled, participants, onInviteFriend }: Props) {
     const { t } = useTranslation()
     const client = useApolloClient()
+    const revision = useReactiveVar(friendshipListsRevision)
     const panelId = useId()
     const searchInput = useRef<HTMLInputElement>(null)
     const friendsList = useRef<HTMLUListElement>(null)
+    const pending = useRef<{ revision: number; work: Promise<FriendshipUser[]> } | null>(null)
+    const failure = useRef<{ revision: number; retryAfter: number } | null>(null)
     const [open, setOpen] = useState(false)
     const [search, setSearch] = useState('')
     const query = useDeferredValue(search.trim().replace(/^@/u, '').toLocaleLowerCase())
@@ -43,30 +47,53 @@ export default function RoomInviteMenu({ disabled, participants, onInviteFriend 
 
     useEffect(() => {
         if (!open) return
-        const controller = new AbortController()
-        const { signal } = controller
-        const load = async () => {
-            const users = new Map<string, FriendshipUser>()
-            let hasMore = true
-            for (let page = 1; hasMore; page++) {
-                signal.throwIfAborted()
-                const { data } = await client.query({
-                    query: MY_FRIENDSHIPS,
-                    variables: { kind: 'FRIENDS', page },
-                    fetchPolicy: 'no-cache',
-                    context: { fetchOptions: { signal }, queryDeduplication: false },
-                })
-                if (!data) throw new Error('Missing friends list')
-                for (const { user } of data.myFriendships.items) users.set(user.id, user)
-                hasMore = data.myFriendships.hasMore
-            }
-            if (!signal.aborted) setList({ state: 'ready', users: [...users.values()] })
+        const cached = readCachedFriends(client)
+        if (cached) {
+            setList({ state: 'ready', users: cached })
+            return
         }
-        void load().catch(() => {
-            if (!signal.aborted) setList({ state: 'error' })
-        })
-        return () => controller.abort()
-    }, [client, open, retry])
+        if (failure.current?.revision === revision && Date.now() < failure.current.retryAfter) {
+            setList({ state: 'error' })
+            return
+        }
+        setList({ state: 'loading' })
+        if (pending.current?.revision !== revision) {
+            const load = async () => {
+                const users = new Map<string, FriendshipUser>()
+                for (let page = 1; ; page++) {
+                    const { data } = await client.query({
+                        query: MY_FRIENDSHIPS,
+                        variables: { kind: 'FRIENDS', page },
+                        fetchPolicy: 'cache-first',
+                    })
+                    if (!data || revision !== friendshipListsRevision()) throw new Error('Friends list changed')
+                    for (const { user } of data.myFriendships.items) users.set(user.id, user)
+                    if (!data.myFriendships.hasMore) return [...users.values()]
+                }
+            }
+            const work = load()
+                .catch(error => {
+                    if (revision === friendshipListsRevision()) failure.current = { revision, retryAfter: Date.now() + 5000 }
+                    throw error
+                })
+                .finally(() => {
+                    if (pending.current?.work === work) pending.current = null
+                })
+            pending.current = { revision, work }
+        }
+        let openForResult = true
+        void pending.current.work.then(
+            users => {
+                if (openForResult) setList({ state: 'ready', users })
+            },
+            () => {
+                if (openForResult) setList({ state: 'error' })
+            },
+        )
+        return () => {
+            openForResult = false
+        }
+    }, [client, open, retry, revision])
 
     useEffect(() => {
         const nextExpiry = Math.min(...Object.values(sentUntil))
@@ -112,7 +139,12 @@ export default function RoomInviteMenu({ disabled, participants, onInviteFriend 
                 onBeforeToggle={event => {
                     if (event.newState === 'open') {
                         setSearch('')
-                        setList({ state: 'loading' })
+                        refreshExpiredFriendshipLists(client)
+                        const cached = readCachedFriends(client)
+                        if (cached) setList({ state: 'ready', users: cached })
+                        else if (failure.current?.revision === friendshipListsRevision() && Date.now() < failure.current.retryAfter)
+                            setList({ state: 'error' })
+                        else setList({ state: 'loading' })
                     }
                 }}
                 onToggle={event => setOpen(event.newState === 'open')}
@@ -132,7 +164,16 @@ export default function RoomInviteMenu({ disabled, participants, onInviteFriend 
                         }}
                     />
                 </div>
-                {list.state === 'error' ? (
+                {list.state === 'loading' ? (
+                    <div className={styles.inviteSkeletons} role="status" aria-label={t('pages.friends.loading')}>
+                        {[104, 78, 118].map(width => (
+                            <div key={width} className={styles.inviteSkeletonRow} aria-hidden="true">
+                                <Skeleton width={32} height={32} borderRadius={10} className={styles.inviteSkeletonShape} />
+                                <Skeleton width={width} height={11} borderRadius={4} className={styles.inviteSkeletonShape} />
+                            </div>
+                        ))}
+                    </div>
+                ) : list.state === 'error' ? (
                     <div className={styles.inviteNotice}>
                         <span role="alert">{t('pages.friends.loadError')}</span>
                         <Button
@@ -141,6 +182,7 @@ export default function RoomInviteMenu({ disabled, participants, onInviteFriend 
                             size="compact"
                             uppercase={false}
                             onClick={() => {
+                                failure.current = null
                                 setList({ state: 'loading' })
                                 setRetry(current => current + 1)
                             }}
@@ -190,13 +232,7 @@ export default function RoomInviteMenu({ disabled, participants, onInviteFriend 
                     </ul>
                 ) : (
                     <p className={styles.inviteNotice} role="status">
-                        {t(
-                            list.state === 'loading'
-                                ? 'pages.friends.loading'
-                                : query
-                                  ? 'pages.joint.ui.inviteSearchEmpty'
-                                  : 'pages.joint.ui.inviteFriendsEmpty',
-                        )}
+                        {t(query ? 'pages.joint.ui.inviteSearchEmpty' : 'pages.joint.ui.inviteFriendsEmpty')}
                     </p>
                 )}
             </div>

@@ -454,6 +454,10 @@
     .inviteChevron {
         transition: transform 160ms ease-out;
     }
+
+    .inviteRecipient {
+        transition: background-color 160ms ease-out;
+    }
 }
 
 .inviteSearch {
@@ -488,7 +492,7 @@
 
     cursor: pointer;
 
-    background: transparent;
+    background-color: transparent;
     border: 0;
     border-radius: 8px;
 
@@ -498,7 +502,7 @@
     }
 
     &:hover:not(:disabled) {
-        background: var(--hover);
+        background-color: var(--surface-tertiary);
     }
 
     > svg {
@@ -549,6 +553,34 @@
 
     scrollbar-color: var(--border-hover) transparent;
     scrollbar-width: thin;
+}
+
+.inviteSkeletons {
+    display: grid;
+
+    flex-shrink: 0;
+
+    padding-inline: 8px;
+}
+
+.inviteSkeletonRow {
+    display: grid;
+
+    grid-template-columns: 32px minmax(0, 1fr);
+
+    gap: 10px;
+
+    align-items: center;
+
+    min-height: 48px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .inviteSkeletons .inviteSkeletonShape {
+        background: var(--skeleton-base);
+
+        animation: none;
+    }
 }
 
 .inviteRecipientName {

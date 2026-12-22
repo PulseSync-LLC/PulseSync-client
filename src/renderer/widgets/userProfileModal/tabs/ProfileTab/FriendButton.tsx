@@ -1,6 +1,6 @@
 import { useState } from 'react'
 
-import { useMutation, useQuery } from '@apollo/client/react'
+import { useApolloClient, useMutation, useQuery } from '@apollo/client/react'
 import { Button } from '@pulsesync/uikit/actions'
 import { useTranslation } from 'react-i18next'
 import { MdPersonAdd, MdSettings } from 'react-icons/md'
@@ -10,7 +10,7 @@ import { useFriends } from '@app/providers/FriendsProvider'
 import {
     FRIENDSHIP,
     getFriendshipErrorKey,
-    MY_FRIENDSHIPS,
+    invalidateFriendshipLists,
     SEARCH_FRIEND_CANDIDATES,
     SEND_FRIEND_REQUEST,
     UPDATE_FRIENDSHIP,
@@ -26,10 +26,11 @@ import type { Friendship, FriendshipAction } from '@features/friendships/api'
 
 function ProfileRelationship({ userId, initialFriendship }: { userId: string; initialFriendship?: Friendship | null }) {
     const { t } = useTranslation()
+    const client = useApolloClient()
     const variables = { userId }
     const { data, loading, error: loadError, refetch } = useQuery(FRIENDSHIP, { variables, fetchPolicy: 'network-only' })
-    const [send] = useMutation(SEND_FRIEND_REQUEST, { refetchQueries: [MY_FRIENDSHIPS, SEARCH_FRIEND_CANDIDATES] })
-    const [update] = useMutation(UPDATE_FRIENDSHIP, { refetchQueries: [MY_FRIENDSHIPS, SEARCH_FRIEND_CANDIDATES] })
+    const [send] = useMutation(SEND_FRIEND_REQUEST, { refetchQueries: [SEARCH_FRIEND_CANDIDATES] })
+    const [update] = useMutation(UPDATE_FRIENDSHIP, { refetchQueries: [SEARCH_FRIEND_CANDIDATES] })
     const [busy, setBusy] = useState(false)
     const [actionError, setActionError] = useState<string>()
     const friendship = data ? data.friendship : initialFriendship
@@ -45,6 +46,7 @@ function ProfileRelationship({ userId, initialFriendship }: { userId: string; in
             } else if (friendship) {
                 await update({ variables: { friendshipId: friendship.id, action } })
             }
+            invalidateFriendshipLists(client)
             await refetch()
         } catch (error) {
             setActionError(getFriendshipErrorKey(error))

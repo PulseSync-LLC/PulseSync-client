@@ -1,4 +1,4 @@
-import { gql } from '@apollo/client'
+import { gql, makeVar } from '@apollo/client'
 import { CombinedGraphQLErrors } from '@apollo/client/errors'
 
 import type { ApolloClient, TypedDocumentNode } from '@apollo/client'
@@ -16,6 +16,22 @@ export type FriendshipUser = {
 }
 export type FriendshipEntry = Friendship & { user: FriendshipUser }
 export type FriendCandidate = FriendshipUser & { friendship: Friendship | null }
+
+const FRIENDSHIPS_CACHE_MS = 60000
+const cacheExpiresAt = new WeakMap<ApolloClient, number>()
+export const friendshipListsRevision = makeVar(0)
+
+export function invalidateFriendshipLists(client: ApolloClient): void {
+    cacheExpiresAt.set(client, Date.now() + FRIENDSHIPS_CACHE_MS)
+    client.cache.evict({ fieldName: 'myFriendships' })
+    friendshipListsRevision(friendshipListsRevision() + 1)
+}
+
+export function refreshExpiredFriendshipLists(client: ApolloClient): void {
+    const expiresAt = cacheExpiresAt.get(client)
+    if (expiresAt === undefined) cacheExpiresAt.set(client, Date.now() + FRIENDSHIPS_CACHE_MS)
+    else if (Date.now() >= expiresAt) invalidateFriendshipLists(client)
+}
 
 export function getFriendshipErrorKey(error: unknown) {
     if (CombinedGraphQLErrors.is(error)) {
@@ -65,6 +81,16 @@ export const MY_FRIENDSHIPS: TypedDocumentNode<
     }
 `
 
+export function readCachedFriends(client: ApolloClient): FriendshipUser[] | null {
+    const users = new Map<string, FriendshipUser>()
+    for (let page = 1; ; page++) {
+        const data = client.readQuery({ query: MY_FRIENDSHIPS, variables: { kind: 'FRIENDS', page } })
+        if (!data) return null
+        for (const { user } of data.myFriendships.items) users.set(user.id, user)
+        if (!data.myFriendships.hasMore) return [...users.values()]
+    }
+}
+
 export const SEND_FRIEND_REQUEST: TypedDocumentNode<{ sendFriendRequest: Friendship }, { userId: string }> = gql`
     mutation SendFriendRequest($userId: ID!) {
         sendFriendRequest(userId: $userId) {
@@ -103,7 +129,7 @@ export async function getOnlineFriends(client: ApolloClient, signal: AbortSignal
         const { data } = await client.query({
             query: MY_FRIENDSHIPS,
             variables: { kind: 'FRIENDS', page },
-            fetchPolicy: 'no-cache',
+            fetchPolicy: 'cache-first',
             context,
         })
         if (!data) throw new Error('Missing friends list')

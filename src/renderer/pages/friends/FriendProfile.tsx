@@ -134,16 +134,13 @@ export default function FriendProfile({ person, viewer }: { person?: FriendCandi
                                 </>
                             )}
                         </div>
-                    </div>
-                    <div className={styles.identityActions} aria-hidden={pending}>
-                        {pending ? (
-                            <Skeleton width={152} height={40} borderRadius={10} className={styles.skeletonShape} />
-                        ) : (
-                            person && (
-                                <>
-                                    {person.friendship?.kind === 'FRIENDS' && <FriendRoomRequestButton key={person.id} userId={person.id} />}
+                        <div className={styles.openProfileAction} aria-hidden={pending}>
+                            {pending ? (
+                                <Skeleton width={152} height={35} borderRadius={8} className={styles.skeletonShape} />
+                            ) : (
+                                person && (
                                     <Button
-                                        size="sm"
+                                        size="compact"
                                         variant="secondary"
                                         icon={<MdPersonOutline />}
                                         uppercase={false}
@@ -151,18 +148,23 @@ export default function FriendProfile({ person, viewer }: { person?: FriendCandi
                                     >
                                         {t('pages.friends.openProfile')}
                                     </Button>
-                                    {person.friendship?.kind !== 'FRIENDS' && (
-                                        <FriendButton
-                                            userProfile={person}
-                                            user={viewer}
-                                            profileName={profileName}
-                                            initialFriendship={person.friendship}
-                                        />
-                                    )}
-                                </>
-                            )
-                        )}
+                                )
+                            )}
+                        </div>
                     </div>
+                    {!pending && person && (
+                        <div
+                            className={styles.identityActions}
+                            role={person.friendship?.kind === 'INCOMING' ? 'group' : undefined}
+                            aria-label={person.friendship?.kind === 'INCOMING' ? t('pages.friends.actionsFor', { name }) : undefined}
+                        >
+                            {person.friendship?.kind === 'FRIENDS' ? (
+                                <FriendRoomRequestButton key={person.id} userId={person.id} />
+                            ) : (
+                                <FriendButton userProfile={person} user={viewer} profileName={profileName} initialFriendship={person.friendship} />
+                            )}
+                        </div>
+                    )}
                 </header>
                 <div className={styles.profileDetails}>
                     {track && (

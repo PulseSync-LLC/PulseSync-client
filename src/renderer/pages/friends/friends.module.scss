@@ -396,13 +396,19 @@
 .identityRow {
     display: grid;
 
-    grid-template-columns: var(--profile-avatar-size) minmax(0, 1fr);
+    grid-template-columns: var(--profile-avatar-size) minmax(0, 1fr) auto;
 
     gap: 12px;
 
     align-items: start;
 
-    padding-inline: var(--profile-inset);
+    padding: 0 var(--profile-inset) 14px;
+}
+
+.openProfileAction {
+    justify-self: end;
+
+    padding-block-start: 10px;
 }
 
 .profileAvatarFrame {
@@ -460,7 +466,27 @@
 
     align-items: flex-start;
 
-    padding: 14px var(--profile-inset) 16px;
+    padding: 12px var(--profile-inset);
+
+    border-block-start: 1px solid var(--border);
+
+    &:empty {
+        display: none;
+    }
+}
+
+@container friends-profile (width < 490px) {
+    .identityRow {
+        grid-template-columns: var(--profile-avatar-size) minmax(0, 1fr);
+    }
+
+    .openProfileAction {
+        grid-column: 1 / -1;
+
+        justify-self: start;
+
+        padding-block-start: 0;
+    }
 }
 
 .profileCopy {

@@ -27,7 +27,9 @@ import {
     FRIENDSHIP,
     getFriendshipErrorKey,
     getOnlineFriends,
+    invalidateFriendshipLists,
     MY_FRIENDSHIPS,
+    refreshExpiredFriendshipLists,
     SEARCH_FRIEND_CANDIDATES,
     SEND_FRIEND_REQUEST,
     UPDATE_FRIENDSHIP,
@@ -120,7 +122,7 @@ export default function FriendsPage() {
 
     const list = useQuery(
         MY_FRIENDSHIPS,
-        tab === 'search' || viewingOnline ? skipToken : { variables: { kind: sections[tab].kind, page }, fetchPolicy: 'network-only' },
+        tab === 'search' || viewingOnline ? skipToken : { variables: { kind: sections[tab].kind, page }, fetchPolicy: 'cache-first' },
     )
     const search = useQuery(
         SEARCH_FRIEND_CANDIDATES,
@@ -140,6 +142,10 @@ export default function FriendsPage() {
             : entries.map(({ user: person, id, kind }) => ({ ...person, friendship: { id, kind } }))
     const selected = people.find(person => person.id === selectedId) ?? people[0]
     const showProfilePane = Boolean(selected) || loading
+
+    useEffect(() => {
+        refreshExpiredFriendshipLists(client)
+    }, [client, tab, page])
 
     useEffect(() => {
         if (!viewingOnline) return
@@ -166,7 +172,9 @@ export default function FriendsPage() {
             await currentQuery.refetch()
         }
     }
-    useFriendshipUpdates(refresh)
+    useFriendshipUpdates(async () => {
+        if (tab === 'search' || viewingOnline) await refresh()
+    })
 
     const switchSection = (next: Section) => {
         setSelectedId(undefined)
@@ -190,6 +198,7 @@ export default function FriendsPage() {
         try {
             if (action === 'SEND') await send({ variables: { userId: person.id } })
             else if (person.friendship) await update({ variables: { friendshipId: person.friendship.id, action } })
+            invalidateFriendshipLists(client)
             if (tab === 'search' || viewingOnline) await refresh()
             else {
                 const { data } = await list.refetch()
