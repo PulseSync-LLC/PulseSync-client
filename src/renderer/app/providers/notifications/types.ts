@@ -17,6 +17,8 @@ export type NotificationsContextValue = {
     loading: boolean
     loadError: boolean
     notifications: NotificationItem[]
+    liveRoomNotifications: NotificationItem[]
+    getRecentRoomNotifications: () => Promise<NotificationItem[]>
     tabPages: Partial<Record<NotificationTab, NotificationPage>>
     unreadCount: number
     unreadCounts?: NotificationUnreadCounts

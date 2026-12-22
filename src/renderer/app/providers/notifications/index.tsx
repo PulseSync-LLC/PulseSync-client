@@ -12,6 +12,8 @@ const defaultNotificationsContextValue: NotificationsContextValue = {
     loading: false,
     loadError: false,
     notifications: [],
+    liveRoomNotifications: [],
+    getRecentRoomNotifications: async () => [],
     tabPages: {},
     unreadCount: 0,
     refresh: noop,

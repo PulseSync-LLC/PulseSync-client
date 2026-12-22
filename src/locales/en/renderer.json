@@ -1255,7 +1255,8 @@
         "friends": {
             "rooms": {
                 "request": "Request to join",
-                "requestSent": "Request sent"
+                "requestSent": "Request sent",
+                "noOpenRoom": "Your friend does not have an open room right now."
             },
             "title": "Friends",
             "online": "Online",
@@ -1350,6 +1351,7 @@
                 "ALREADY_IN_ROOM": "You are already in a room.",
                 "MOD_UNAVAILABLE": "Connect one Music app with a current mod.",
                 "RATE_LIMITED": "Too many requests. Please wait a moment.",
+                "LIMIT_EXCEEDED": "The operation or invitation limit has been reached. Try again later.",
                 "ACCESS_UNAVAILABLE": "Room access is currently unavailable.",
                 "CONNECTION_LOST": "Connection lost. Restoring the room.",
                 "FORBIDDEN": "This action is not available to you.",
@@ -1433,6 +1435,12 @@
                 "roomTitle": "Room",
                 "waitingForHostMusic": "Waiting for the host’s music to load",
                 "participantsTitle": "Participants",
+                "requestsTitle": "Join requests",
+                "requestHint": "Wants to join",
+                "hideRequest": "Hide request",
+                "requestHidden": "Hidden",
+                "requestsLoadError": "Could not load join requests.",
+                "openRequests": "Open room",
                 "overCapacity": "Current participants can stay. New participants can join when space becomes available.",
                 "kickParticipant": "Remove from room",
                 "participantActions": "Participant actions",

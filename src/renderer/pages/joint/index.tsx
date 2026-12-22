@@ -10,6 +10,7 @@ import config from '@common/appConfig'
 import { hostIsLoading } from '@common/listening/playback'
 import { CLIENT_EXPERIMENTS, useExperiments } from '@app/providers/experiments'
 import { useFriends } from '@app/providers/FriendsProvider'
+import { useListeningNotifications } from '@app/providers/ListeningNotificationsProvider'
 import { useListening } from '@app/providers/ListeningProvider'
 import PageLayout from '@widgets/layout/PageLayout'
 import { desktopApi } from '@shared/desktop/desktopApi'
@@ -21,6 +22,7 @@ import ParticipantActions from './ui/ParticipantActions'
 import ParticipantProfile from './ui/ParticipantProfile'
 import ParticipantStatus from './ui/ParticipantStatus'
 import RoomInviteMenu from './ui/RoomInviteMenu'
+import RoomRequests from './ui/RoomRequests'
 
 import * as styles from './joint.module.scss'
 
@@ -33,8 +35,10 @@ export default function JointPage() {
     const { available: friendsEnabled } = useFriends()
     const { isExperimentEnabled } = useExperiments()
     const state = useListening()
+    const roomNotifications = useListeningNotifications()
     const [invitation, setInvitation] = useState('')
-    const [busy, setBusy] = useState(false)
+    const [operationBusy, setBusy] = useState(false)
+    const busy = operationBusy || roomNotifications.pending
     const [error, setError] = useState('')
     const [inviteCode, setInviteCode] = useState<{
         roomId: string
@@ -268,6 +272,7 @@ export default function JointPage() {
                                             ))}
                                         </ul>
                                     </section>
+                                    {owner && friendsEnabled && <RoomRequests disabled={busy || !connected} />}
                                 </>
                             )}
                         </div>

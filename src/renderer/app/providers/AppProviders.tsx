@@ -8,6 +8,7 @@ import { ClientUpdateChannelProvider } from '@app/providers/ClientUpdateChannelP
 import { CLIENT_EXPERIMENTS, ExperimentsProvider, useExperiments } from '@app/providers/experiments'
 import LegacyAddonRestrictionsController from '@app/providers/experiments/LegacyAddonRestrictionsController'
 import FriendsProvider from '@app/providers/FriendsProvider'
+import ListeningNotificationsProvider from '@app/providers/ListeningNotificationsProvider'
 import ListeningProvider from '@app/providers/ListeningProvider'
 import { useModalContext } from '@app/providers/modal'
 import { NewsProvider } from '@app/providers/news'
@@ -277,7 +278,13 @@ export default function AppProviders({
                                             )}
                                             <LayoutInstallersContext.Provider value={modInstallers}>
                                                 <FriendsProvider>
-                                                    {localSettingsReady ? <RouterProvider router={router} /> : <Preloader />}
+                                                    <ListeningNotificationsProvider
+                                                        key={user.id}
+                                                        userId={user.id}
+                                                        onNavigate={() => void router.navigate('/joint')}
+                                                    >
+                                                        {localSettingsReady ? <RouterProvider router={router} /> : <Preloader />}
+                                                    </ListeningNotificationsProvider>
                                                 </FriendsProvider>
                                             </LayoutInstallersContext.Provider>
                                         </CssVarsProvider>

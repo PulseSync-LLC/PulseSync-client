@@ -65,7 +65,8 @@ export type ListeningOperation =
     | { type: 'offer'; userId: string }
     | { type: 'transfer' | 'kick'; userId: string }
     | { type: 'friendRoomStatus'; userId: string }
-    | { type: 'inviteFriendToRoom' | 'requestFriendRoom'; userId: string; roomId: string }
+    | { type: 'inviteFriendToRoom'; userId: string; roomId: string }
+    | { type: 'requestFriendRoom'; userId: string; roomId?: string }
     | { type: 'control'; action: ListeningAction }
 
 export type ListeningOperationResult = { ok: boolean; error?: string; invitation?: string; friendRoomId?: string | null }

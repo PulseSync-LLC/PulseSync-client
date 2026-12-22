@@ -25,6 +25,17 @@ export async function performRoomOperation(
         }
         if (operation.type === 'inviteFriendToRoom' && room?.roomId !== operation.roomId) throw new Error('ROOM_CLOSED')
         if (operation.type === 'requestFriendRoom' && room) throw new Error('ALREADY_IN_ROOM')
+        if (operation.type === 'requestFriendRoom' && !operation.roomId) {
+            try {
+                await connection.request('room:friend:request', { friendId })
+            } catch (error) {
+                if (!(error instanceof Error) || error.message !== 'INVALID_PAYLOAD') throw error
+                const result = record(await connection.request('room:friend:status', { friendId }))
+                if (!listeningUuid(result.friendRoomId)) throw new Error('ROOM_CLOSED')
+                await connection.request('room:friend:request', { friendId, roomId: result.friendRoomId })
+            }
+            return { ok: true }
+        }
         await connection.request(operation.type === 'inviteFriendToRoom' ? 'room:friend:invite' : 'room:friend:request', {
             friendId,
             roomId: operation.roomId,

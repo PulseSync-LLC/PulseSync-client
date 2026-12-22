@@ -223,6 +223,25 @@
     }
 }
 
+.requestName {
+    overflow: hidden;
+    text-overflow: ellipsis;
+
+    font-weight: 700;
+
+    white-space: nowrap;
+}
+
+.requestActions {
+    display: flex;
+
+    flex-shrink: 0;
+
+    gap: 8px;
+
+    align-items: center;
+}
+
 .participantInfo {
     display: flex;
 

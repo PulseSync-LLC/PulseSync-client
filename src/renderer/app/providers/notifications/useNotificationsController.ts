@@ -53,6 +53,7 @@ type NotificationHistory = NotificationPage & {
 
 const NOTIFICATIONS_PAGE_SIZE = 20
 const HISTORY_PAGE_SIZE = 50
+const ROOM_NOTIFICATION_WINDOW_MS = 11 * 60 * 1000
 
 // A read receipt can arrive before the corresponding creation event. Keep it across page loads
 // for the backend's notification retention window, scoped to the current account.
@@ -113,6 +114,7 @@ export function useNotificationsController(userId: string): NotificationsControl
     })
     const [notificationsLoading, setNotificationsLoading] = useState(false)
     const [loadError, setLoadError] = useState(false)
+    const [liveRoomNotifications, setLiveRoomNotifications] = useState<NotificationItem[]>([])
     const [{ unreadCount, unreadCounts }, setUnread] = useState<{ unreadCount: number; unreadCounts?: NotificationUnreadCounts }>({ unreadCount: 0 })
     const [loadingMore, setLoadingMore] = useState(false)
     const [loadMoreError, setLoadMoreError] = useState<NotificationTab | null>(null)
@@ -176,6 +178,7 @@ export function useNotificationsController(userId: string): NotificationsControl
         readIdsRef.current.clear()
         unreadAfterReadAllRef.current = undefined
         setHistory({ notifications: [], nextCursor: null, tabPages: {}, supportsPagination: false })
+        setLiveRoomNotifications([])
         setUnread({ unreadCount: 0 })
         setNotificationsLoading(false)
         setLoadError(false)
@@ -191,6 +194,25 @@ export function useNotificationsController(userId: string): NotificationsControl
         setHistory(current => limitHistory(current, NOTIFICATIONS_PAGE_SIZE))
         setLoadMoreError(null)
     }, [])
+
+    const getRecentRoomNotifications = useCallback(async () => {
+        if (userId === '-1') return []
+        const account = accountVersionRef.current
+        const cutoff = Date.now() - ROOM_NOTIFICATION_WINDOW_MS
+        const items: NotificationItem[] = []
+        let cursor: string | null = null
+        do {
+            const payload: NotificationsListResponse = await requestNotifications<NotificationsListResponse>(
+                '/notifications?tab=rooms&limit=' + HISTORY_PAGE_SIZE + (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''),
+            )
+            if (account !== accountVersionRef.current) return []
+            items.push(...payload.notifications.filter(item => new Date(item.createdAt).getTime() >= cutoff))
+            const oldest = payload.notifications.at(-1)
+            if (!oldest || new Date(oldest.createdAt).getTime() < cutoff || !payload.hasMore || payload.nextCursor === cursor) break
+            cursor = payload.nextCursor ?? null
+        } while (cursor)
+        return dedupeNotifications(items)
+    }, [requestNotifications, userId])
 
     const refreshNotifications = useCallback(async () => {
         if (userId === '-1') {
@@ -444,11 +466,21 @@ export function useNotificationsController(userId: string): NotificationsControl
 
             if (REALTIME_NOTIFICATION_TYPES.has(notification.type) && !historyItemsRef.current.some(row => row.id === notification.id)) {
                 const presentation = getNotificationPresentation(notification)
-                toast.custom(presentation.tone, presentation.title, presentation.body)
-                desktopApi.system.showNotification({
-                    title: presentation.title,
-                    body: presentation.body,
-                })
+                const roomNotification = notification.type === 'listening.friend.invite' || notification.type === 'listening.friend.request'
+                if (roomNotification) {
+                    setLiveRoomNotifications(current =>
+                        mergeCreated(
+                            current.filter(item => new Date(item.createdAt).getTime() >= Date.now() - ROOM_NOTIFICATION_WINDOW_MS),
+                            [notification],
+                        ),
+                    )
+                } else toast.custom(presentation.tone, presentation.title, presentation.body)
+                if (!roomNotification || !document.hasFocus()) {
+                    desktopApi.system.showNotification({
+                        title: presentation.title,
+                        body: presentation.body,
+                    })
+                }
             }
         },
         [markItemsLocally, reconcileSocketCounters, userId],
@@ -523,6 +555,8 @@ export function useNotificationsController(userId: string): NotificationsControl
             hasMore: nextCursor !== null,
             loadMore: loadMoreNotifications,
             notifications,
+            liveRoomNotifications,
+            getRecentRoomNotifications,
             tabPages,
             unreadCount,
             unreadCounts,
@@ -533,6 +567,8 @@ export function useNotificationsController(userId: string): NotificationsControl
         }),
         [
             loadError,
+            liveRoomNotifications,
+            getRecentRoomNotifications,
             loadMoreError,
             loadMoreNotifications,
             loadingMore,
