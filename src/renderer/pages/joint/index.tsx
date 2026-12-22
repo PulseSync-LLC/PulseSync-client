@@ -4,8 +4,7 @@ import { Button } from '@pulsesync/uikit/actions'
 import { Badge } from '@pulsesync/uikit/data-display'
 import { Input } from '@pulsesync/uikit/inputs'
 import { useTranslation } from 'react-i18next'
-import { MdAdd, MdContentCopy, MdLogin, MdLogout, MdOpenInNew, MdPersonAddAlt, MdRefresh, MdWarningAmber } from 'react-icons/md'
-import { useNavigate } from 'react-router'
+import { MdAdd, MdContentCopy, MdLink, MdLogin, MdLogout, MdOpenInNew, MdRefresh, MdWarningAmber } from 'react-icons/md'
 
 import config from '@common/appConfig'
 import { hostIsLoading } from '@common/listening/playback'
@@ -15,19 +14,22 @@ import { useListening } from '@app/providers/ListeningProvider'
 import PageLayout from '@widgets/layout/PageLayout'
 import { desktopApi } from '@shared/desktop/desktopApi'
 import Scrollbar from '@shared/ui/PSUI/Scrollbar'
+import toast from '@shared/ui/toast'
 
 import ListeningDiagnostics from './ui/ListeningDiagnostics'
 import ParticipantActions from './ui/ParticipantActions'
 import ParticipantProfile from './ui/ParticipantProfile'
 import ParticipantStatus from './ui/ParticipantStatus'
+import RoomInviteMenu from './ui/RoomInviteMenu'
 
 import * as styles from './joint.module.scss'
 
 import type { ListeningOperation } from '@common/listening/types'
 
+const INVITE_LIFETIME_MS = 600000
+
 export default function JointPage() {
     const { t } = useTranslation()
-    const navigate = useNavigate()
     const { available: friendsEnabled } = useFriends()
     const { isExperimentEnabled } = useExperiments()
     const state = useListening()
@@ -47,12 +49,19 @@ export default function JointPage() {
         owner && state.ownerSuccessionAvailable && room?.participants.length === 2
             ? room.participants.find(participant => participant.userId !== state.userId && participant.connection === 'online')
             : undefined
-    const canInviteFriends = friendsEnabled && state.friendRoomsAvailable
     const offered = room?.hostOffer?.targetUserId === state.userId
     useEffect(() => setError(''), [state.connection, room?.roomId])
     useEffect(() => {
         if (state.modReady) setError(current => (current === 'MOD_UNAVAILABLE' ? '' : current))
     }, [state.modReady])
+    useEffect(() => {
+        if (!inviteCode) return
+        const timer = window.setTimeout(
+            () => setInviteCode(current => (current === inviteCode ? null : current)),
+            Math.max(0, INVITE_LIFETIME_MS - (performance.now() - inviteCode.createdAt)),
+        )
+        return () => window.clearTimeout(timer)
+    }, [inviteCode])
     const retry = async () => {
         setBusy(true)
         setError('')
@@ -67,9 +76,20 @@ export default function JointPage() {
     const run = async (operation: ListeningOperation) => {
         setBusy(true)
         setError('')
+        const friendInvite = operation.type === 'inviteFriendToRoom'
+        const failed = (code: string) => {
+            if (friendInvite) {
+                const message =
+                    code === 'ALREADY_IN_ROOM'
+                        ? t('pages.joint.ui.inviteFriendAlreadyInRoom')
+                        : t(`pages.joint.errors.${code}`, { defaultValue: t('pages.joint.errors.UNAVAILABLE') })
+                toast.custom('error', t('common.errorTitle'), message)
+            } else setError(code)
+            return false
+        }
         try {
             const result = await desktopApi.listening.run(operation)
-            if (!result.ok) setError(result.error ?? 'UNAVAILABLE')
+            if (!result.ok) return failed(result.error ?? 'UNAVAILABLE')
             if (result.invitation) {
                 if (room)
                     setInviteCode({
@@ -79,8 +99,10 @@ export default function JointPage() {
                     })
                 await desktopApi.system.writeClipboardText(result.invitation)
             }
+            if (friendInvite) toast.custom('success', t('pages.joint.ui.inviteSent'))
+            return true
         } catch {
-            setError('UNAVAILABLE')
+            return failed('UNAVAILABLE')
         } finally {
             setBusy(false)
         }
@@ -90,9 +112,11 @@ export default function JointPage() {
     const showIssue = issue && !(issue === 'MOD_UNAVAILABLE' && showMusicWarning)
     const participationEnded = issue === 'ROOM_ENDED' || issue === 'ROOM_REMOVED'
     const activeCode =
-        inviteCode && room && inviteCode.roomId === room.roomId && performance.now() - inviteCode.createdAt < 600000 ? inviteCode.code : null
+        inviteCode && room && inviteCode.roomId === room.roomId && performance.now() - inviteCode.createdAt < INVITE_LIFETIME_MS
+            ? inviteCode.code
+            : null
     const copyCode = async () => {
-        if (!activeCode) return run({ type: 'invite' })
+        if (!activeCode || !inviteCode || performance.now() - inviteCode.createdAt >= INVITE_LIFETIME_MS) return run({ type: 'invite' })
         try {
             await desktopApi.system.writeClipboardText(activeCode)
         } catch {
@@ -297,36 +321,33 @@ export default function JointPage() {
                                     </div>
                                     {owner && (
                                         <>
+                                            <div className={styles.actions}>
+                                                <Button
+                                                    type="button"
+                                                    variant="primary"
+                                                    size="sm"
+                                                    uppercase={false}
+                                                    icon={activeCode ? <MdContentCopy /> : <MdLink />}
+                                                    disabled={busy || !connected}
+                                                    onClick={() => void copyCode()}
+                                                >
+                                                    {t(activeCode ? 'pages.joint.copyInvite' : 'pages.joint.ui.createInvite')}
+                                                </Button>
+                                                {friendsEnabled && state.friendRoomsAvailable && room.status === 'open' && (
+                                                    <RoomInviteMenu
+                                                        key={room.roomId}
+                                                        disabled={busy || !connected}
+                                                        participants={room.participants}
+                                                        onInviteFriend={userId => run({ type: 'inviteFriendToRoom', roomId: room.roomId, userId })}
+                                                    />
+                                                )}
+                                            </div>
                                             {activeCode && (
                                                 <div className={styles.field}>
                                                     <Input size="sm" value={activeCode} readOnly aria-label={t('pages.joint.invitation')} />
                                                     <p className={styles.hint}>{t('pages.joint.ui.inviteLifetime')}</p>
                                                 </div>
                                             )}
-                                            <div className={styles.actions}>
-                                                {canInviteFriends && (
-                                                    <Button
-                                                        variant="primary"
-                                                        size="sm"
-                                                        uppercase={false}
-                                                        icon={<MdPersonAddAlt />}
-                                                        disabled={!connected || room.status !== 'open'}
-                                                        onClick={() => void navigate('/friends')}
-                                                    >
-                                                        {t('pages.joint.ui.inviteFriend')}
-                                                    </Button>
-                                                )}
-                                                <Button
-                                                    variant={canInviteFriends ? 'secondary' : 'primary'}
-                                                    size="sm"
-                                                    uppercase={false}
-                                                    icon={activeCode ? <MdContentCopy /> : <MdAdd />}
-                                                    disabled={busy || !connected}
-                                                    onClick={() => void copyCode()}
-                                                >
-                                                    {t(activeCode ? 'pages.joint.copyInvite' : 'pages.joint.ui.createInvite')}
-                                                </Button>
-                                            </div>
                                         </>
                                     )}
                                     <div className={styles.roomFooter}>
@@ -345,10 +366,11 @@ export default function JointPage() {
                                         )}
                                         <Button
                                             variant="ghost"
-                                            fullWidth
-                                            size="sm"
+                                            fullWidth={!owner}
+                                            size={owner ? 'compact' : 'sm'}
                                             uppercase={false}
                                             className={styles.leaveButton}
+                                            data-room-owner={owner}
                                             icon={<MdLogout />}
                                             disabled={busy || !connected}
                                             onClick={() => void run({ type: owner ? 'close' : 'leave' })}

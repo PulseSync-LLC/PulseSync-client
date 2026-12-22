@@ -1254,11 +1254,8 @@
         },
         "friends": {
             "rooms": {
-                "invite": "Invite to room",
                 "request": "Request to join",
-                "inviteSent": "Invitation sent",
-                "requestSent": "Request sent",
-                "friendAlreadyInRoom": "Your friend is already in a room."
+                "requestSent": "Request sent"
             },
             "title": "Friends",
             "online": "Online",
@@ -1439,9 +1436,14 @@
                 "overCapacity": "Current participants can stay. New participants can join when space becomes available.",
                 "kickParticipant": "Remove from room",
                 "participantActions": "Participant actions",
-                "inviteTitle": "Invite friends",
+                "inviteTitle": "Invitations",
                 "createInvite": "Create code",
-                "inviteFriend": "Invite a friend",
+                "inviteMenu": "Invite a friend",
+                "inviteSent": "Invitation sent",
+                "inviteInRoom": "Already in the room",
+                "inviteFriendsEmpty": "No friends in your list yet",
+                "inviteSearchEmpty": "No friends match your search",
+                "inviteFriendAlreadyInRoom": "Your friend is already in a room.",
                 "inviteLifetime": "The code expires 10 minutes after creation",
                 "connectionTitle": "Connection",
                 "service": "Service",

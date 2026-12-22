@@ -1256,11 +1256,8 @@
         },
         "friends": {
             "rooms": {
-                "invite": "Пригласить в комнату",
                 "request": "Попроситься в комнату",
-                "inviteSent": "Приглашение отправлено",
-                "requestSent": "Заявка отправлена",
-                "friendAlreadyInRoom": "Друг уже находится в комнате."
+                "requestSent": "Заявка отправлена"
             },
             "title": "Друзья",
             "online": "В сети",
@@ -1441,9 +1438,14 @@
                 "overCapacity": "Текущие участники остаются. Новые смогут войти, когда освободятся места.",
                 "kickParticipant": "Исключить из комнаты",
                 "participantActions": "Действия с участником",
-                "inviteTitle": "Пригласить друзей",
+                "inviteTitle": "Приглашения",
                 "createInvite": "Создать код",
-                "inviteFriend": "Пригласить друга",
+                "inviteMenu": "Пригласить друга",
+                "inviteSent": "Приглашение отправлено",
+                "inviteInRoom": "Уже в комнате",
+                "inviteFriendsEmpty": "В списке пока нет друзей",
+                "inviteSearchEmpty": "Друзья не найдены",
+                "inviteFriendAlreadyInRoom": "Друг уже находится в комнате.",
                 "inviteLifetime": "Код действует 10 минут с момента создания",
                 "connectionTitle": "Подключение",
                 "service": "Сервис",

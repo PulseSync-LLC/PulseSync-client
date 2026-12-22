@@ -19,7 +19,7 @@ import { Banner } from '@shared/ui/PSUI/Image'
 import Scrollbar from '@shared/ui/PSUI/Scrollbar'
 import TooltipButton from '@shared/ui/tooltip_button'
 
-import FriendRoomButton from './FriendRoomButton'
+import FriendRoomRequestButton from './FriendRoomRequestButton'
 
 import * as styles from './friends.module.scss'
 
@@ -141,7 +141,7 @@ export default function FriendProfile({ person, viewer }: { person?: FriendCandi
                         ) : (
                             person && (
                                 <>
-                                    {person.friendship?.kind === 'FRIENDS' && <FriendRoomButton key={person.id} userId={person.id} />}
+                                    {person.friendship?.kind === 'FRIENDS' && <FriendRoomRequestButton key={person.id} userId={person.id} />}
                                     <Button
                                         size="sm"
                                         variant="secondary"

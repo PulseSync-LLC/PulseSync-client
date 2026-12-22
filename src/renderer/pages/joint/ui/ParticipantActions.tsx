@@ -16,7 +16,7 @@ interface Props {
     busy: boolean
     moderationAvailable: boolean
     rttMs: number | null
-    run: (operation: ListeningOperation) => Promise<void>
+    run: (operation: ListeningOperation) => Promise<boolean>
 }
 
 export default function ParticipantActions({ participant, room, userId, connected, busy, moderationAvailable, rttMs, run }: Props) {

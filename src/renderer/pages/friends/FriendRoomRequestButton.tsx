@@ -8,20 +8,14 @@ import { useListening } from '@app/providers/ListeningProvider'
 import { desktopApi } from '@shared/desktop/desktopApi'
 import toast from '@shared/ui/toast'
 
-export default function FriendRoomButton({ userId }: { userId: string }) {
+export default function FriendRoomRequestButton({ userId }: { userId: string }) {
     const { t } = useTranslation()
     const state = useListening()
     const [friendRoomId, setFriendRoomId] = useState<string | null>(null)
     const [busy, setBusy] = useState(false)
     const [sentRoomId, setSentRoomId] = useState<string | null>(null)
     const inRoom = state.room !== null
-    const ownRoomId =
-        state.friendRoomsAvailable && state.connection === 'connected' && state.room?.status === 'open' && state.room.ownerUserId === state.userId
-            ? state.room.roomId
-            : null
-    const roomId = inRoom ? ownRoomId : friendRoomId
-    const invite = ownRoomId !== null
-    const sent = sentRoomId !== null && sentRoomId === roomId
+    const sent = sentRoomId !== null && sentRoomId === friendRoomId
 
     useEffect(() => {
         setFriendRoomId(null)
@@ -69,31 +63,27 @@ export default function FriendRoomButton({ userId }: { userId: string }) {
     }, [sentRoomId])
 
     const send = async () => {
-        if (!roomId || busy || sent) return
+        if (inRoom || !friendRoomId || busy || sent) return
         setBusy(true)
         try {
-            const result = await desktopApi.listening.run({ type: invite ? 'inviteFriendToRoom' : 'requestFriendRoom', roomId, userId })
+            const result = await desktopApi.listening.run({ type: 'requestFriendRoom', roomId: friendRoomId, userId })
             if (!result.ok) throw new Error(result.error ?? 'UNAVAILABLE')
-            setSentRoomId(roomId)
-            toast.custom('success', t(invite ? 'pages.friends.rooms.inviteSent' : 'pages.friends.rooms.requestSent'))
+            setSentRoomId(friendRoomId)
+            toast.custom('success', t('pages.friends.rooms.requestSent'))
         } catch (error) {
             const code = error instanceof Error ? error.message : 'UNAVAILABLE'
-            if (!invite && (code === 'ROOM_CLOSED' || code === 'FORBIDDEN')) setFriendRoomId(null)
-            const message =
-                invite && code === 'ALREADY_IN_ROOM'
-                    ? t('pages.friends.rooms.friendAlreadyInRoom')
-                    : t(`pages.joint.errors.${code}`, { defaultValue: t('pages.joint.errors.UNAVAILABLE') })
+            if (code === 'ROOM_CLOSED' || code === 'FORBIDDEN') setFriendRoomId(null)
+            const message = t(`pages.joint.errors.${code}`, { defaultValue: t('pages.joint.errors.UNAVAILABLE') })
             toast.custom('error', t('common.errorTitle'), message)
         } finally {
             setBusy(false)
         }
     }
 
-    if (!roomId || !state.available) return null
-    const label = invite ? (sent ? 'inviteSent' : 'invite') : sent ? 'requestSent' : 'request'
+    if (inRoom || !friendRoomId || !state.available) return null
     return (
         <Button size="sm" variant="primary" uppercase={false} icon={<MdHeadphones />} disabled={busy || sent} onClick={() => void send()}>
-            {t(`pages.friends.rooms.${label}`)}
+            {t(sent ? 'pages.friends.rooms.requestSent' : 'pages.friends.rooms.request')}
         </Button>
     )
 }
