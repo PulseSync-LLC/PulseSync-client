@@ -6,13 +6,14 @@ import { listeningAction, listeningOperation, listeningSuggestedTrack, listening
 import { ensureRendererLoaded } from '../rendererMemory'
 import { ListeningConnection } from './connection'
 import { HostSource } from './hostSource'
+import { listeningLogCode, logListening } from './log'
 import { ListeningModTransport } from './modTransport'
 import { participantProfiles } from './participantProfiles'
 import { hasOnlinePeer, projectListeningFrame } from './projection'
 import { performRoomOperation } from './roomOperations'
 
 import type { ListeningAccess } from './access'
-import type { ListeningOperationResult, ListeningView, ModListeningFrame } from '@common/listening/types'
+import type { ListeningOperation, ListeningOperationResult, ListeningView, ModListeningFrame } from '@common/listening/types'
 import type { BrowserWindow } from 'electron'
 
 const disabledView = (): ListeningView => ({
@@ -103,6 +104,7 @@ export class ListeningController {
             if (!ok) {
                 this.view.error = 'PLAYBACK_FAILED'
                 const room = this.connection.room
+                logListening('playback_command_failed', { roomId: room?.roomId, reason: 'player_rejected' })
                 const scope = this.commandScope
                 if (room?.controller && this.connection.playbackRecovery) {
                     void this.connection
@@ -308,7 +310,10 @@ export class ListeningController {
                     url.hash
                 )
                     throw new Error('CONFIGURATION_INVALID')
-                if (this.url && (this.url !== url.origin || this.socketPath !== socketPath)) this.clearRoom()
+                if (this.url && (this.url !== url.origin || this.socketPath !== socketPath)) {
+                    logListening('configuration_changed', { roomId: this.connection.room?.roomId })
+                    this.clearRoom()
+                }
                 this.url = url.origin
                 this.socketPath = socketPath
                 this.view.available = true
@@ -317,6 +322,7 @@ export class ListeningController {
                     this.view.error = null
             } catch (error) {
                 if (generation !== this.generation) return
+                logListening('configuration_unavailable', { roomId: this.connection.room?.roomId, code: listeningLogCode(error) })
                 if (error instanceof Error && error.message === 'ACCESS_UNAVAILABLE') {
                     transient = true
                     this.view.error = 'ACCESS_UNAVAILABLE'
@@ -361,6 +367,7 @@ export class ListeningController {
             clearTimeout(this.reconnect)
             this.retryAt = 0
             this.view.connection = this.connection.room || this.reconnectAttempt ? 'reconnecting' : 'connecting'
+            logListening('socket_connecting', { roomId: this.connection.room?.roomId, attempt: this.reconnectAttempt })
             this.publish()
             await this.connection.connect(this.url, this.socketPath)
             if (generation !== this.generation) throw new Error('CANCELLED')
@@ -368,6 +375,7 @@ export class ListeningController {
             const roomId = room?.roomId ?? this.connection.resumableRoomId
             if (roomId) {
                 const resumeStartedAt = performance.now()
+                logListening('room_resuming', { roomId, attempt: this.reconnectAttempt })
                 try {
                     const resumed = record(
                         await this.connection.request(
@@ -384,11 +392,14 @@ export class ListeningController {
                     this.resumeAckMs = Math.round(performance.now() - resumeStartedAt)
                     this.resumeSyncMs = null
                     this.connection.accept(resumed.snapshot, !this.connection.room)
+                    if (this.connection.connected && this.connection.room?.roomId === roomId)
+                        logListening('room_resumed', { roomId, ackMs: this.resumeAckMs })
                     this.mod.source = undefined
                     if (this.connection.room && this.connection.room.hostUserId !== this.connection.userId) {
                         this.resumeSync = { roomId, startedAt: resumeStartedAt }
                     }
                 } catch (error) {
+                    if (generation === this.generation) logListening('room_resume_failed', { roomId, code: listeningLogCode(error) })
                     if (error instanceof Error && ['FORBIDDEN', 'ROOM_NOT_FOUND', 'ROOM_CLOSED'].includes(error.message)) {
                         this.connection.room = null
                         this.connection.resumableRoomId = null
@@ -432,8 +443,11 @@ export class ListeningController {
         const generation = this.generation
         let participationAttempted = false
         let friendOperation = false
+        let operationType: ListeningOperation['type'] | undefined
+        const roomId = this.connection.room?.roomId
         try {
             const operation = listeningOperation(input)
+            operationType = operation.type
             friendOperation = ['friendRoomStatus', 'inviteFriendToRoom', 'requestFriendRoom'].includes(operation.type)
             if (!this.mod.ready && ['create', 'join', 'control'].includes(operation.type)) throw new Error('MOD_UNAVAILABLE')
             if (operation.type !== 'control') await this.start(true)
@@ -458,6 +472,7 @@ export class ListeningController {
                 this.rememberParticipation(true)
             }
             const result = await performRoomOperation(this.connection, this.host, operation, () => this.idle())
+            if (!friendOperation) logListening('room_operation', { operation: operation.type, roomId: this.connection.room?.roomId ?? roomId })
             if (operation.type === 'create' || operation.type === 'join') this.participantSeq = 0
             if (!friendOperation) this.view.error = null
             this.publish()
@@ -465,6 +480,7 @@ export class ListeningController {
             return result
         } catch (error) {
             if (generation !== this.generation) return { ok: false, error: 'CANCELLED' }
+            if (!friendOperation) logListening('room_operation_failed', { operation: operationType, roomId, code: listeningLogCode(error) })
             const code = error instanceof Error && /^[A-Z_]{1,40}$/u.test(error.message) ? error.message : 'UNAVAILABLE'
             if (participationAttempted && !this.connection.room) {
                 if (['ACK_TIMEOUT', 'CONNECTION_LOST', 'CANCELLED', 'SERVICE_UNAVAILABLE'].includes(code)) this.disconnected(code)
@@ -522,6 +538,7 @@ export class ListeningController {
     private pulse(): void {
         if (!this.enabled) return
         if (!this.identity || this.identity !== this.access.sessionId()) {
+            logListening('auth_session_changed', { roomId: this.connection.room?.roomId })
             this.stop()
             return
         }
@@ -533,6 +550,7 @@ export class ListeningController {
             if (expired) {
                 if (this.pendingCommand?.commandId === expired) this.pendingCommand = null
                 this.view.error = 'PLAYBACK_FAILED'
+                logListening('playback_command_failed', { roomId: this.connection.room?.roomId, reason: 'confirmation_timeout' })
             }
             if (this.mod.source) void this.host.report(this.connection, this.mod.source)
         }
@@ -641,6 +659,11 @@ export class ListeningController {
     }
     private disconnected(reason: string): void {
         if (!this.enabled) return
+        logListening('listening_interrupted', {
+            roomId: this.connection.room?.roomId ?? this.connection.resumableRoomId,
+            code: listeningLogCode(reason),
+            attempt: this.reconnectAttempt,
+        })
         if (['ACCESS_REVOKED', 'AUTH_CHANGED', 'AUTH_INVALID'].includes(reason)) {
             this.rememberParticipation(false)
             this.stop()
@@ -688,6 +711,7 @@ export class ListeningController {
         if (this.retryAt) return
         this.reconnectAttempt++
         const delay = Math.round(this.reconnectDelay * (0.8 + Math.random() * 0.4))
+        logListening('reconnect_scheduled', { roomId: this.connection.room?.roomId, attempt: this.reconnectAttempt, delayMs: delay })
         this.retryAt = performance.now() + delay
         this.reconnect = setTimeout(() => {
             this.retryAt = 0
@@ -728,6 +752,7 @@ export class ListeningController {
         this.clearRoom()
     }
     stop(): void {
+        if (this.enabled) logListening('listening_stopped', { roomId: this.connection.room?.roomId })
         this.enabled = false
         this.resume = false
         this.generation++

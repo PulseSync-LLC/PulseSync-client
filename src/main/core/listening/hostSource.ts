@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 
 import { record } from '@common/listening/validation'
 
+import { listeningLogCode, logListening } from './log'
 import { hasOnlinePeer } from './projection'
 
 import type { ListeningConnection } from './connection'
@@ -176,7 +177,12 @@ export class HostSource {
             this.retryAt = 0
         } catch (error) {
             if (generation !== this.generation) return
-            this.error = error instanceof Error ? error.message : 'PLAYBACK_FAILED'
+            const reason = error instanceof Error ? error.message : 'PLAYBACK_FAILED'
+            const code = listeningLogCode(reason)
+            if (code !== 'CANCELLED' && (this.error === null || code !== listeningLogCode(this.error))) {
+                logListening('playback_report_failed', { roomId: room.roomId, code })
+            }
+            this.error = reason
             this.retryAt = performance.now() + Math.max(500, Number(record(error).retryAfterMs) || 0)
             this.pending ??= { connection, source }
             if (error instanceof Error && ['REVISION_CONFLICT', 'STALE_SOURCE', 'STALE_CONTROLLER'].includes(error.message)) connection.refresh()

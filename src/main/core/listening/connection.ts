@@ -5,6 +5,7 @@ import { io } from 'socket.io-client'
 import { listeningParticipant, listeningRoom, listeningUuid, record } from '@common/listening/validation'
 
 import { getPulseSyncUserAgent } from '../mod/network/userAgent'
+import { listeningLogCode, logListening } from './log'
 import { PLAYBACK_MAX_AGE_MS } from './projection'
 import { type ListeningRequestMetrics, ListeningRequestQueue } from './requestQueue'
 import { ServerClock } from './serverClock'
@@ -125,7 +126,16 @@ export class ListeningConnection {
             if (typeof acknowledge === 'function') acknowledge(this.socket === socket && this.suggestedTrack(value))
         })
         socket.on('room:closed', value => {
-            if (record(value).roomId !== this.room?.roomId) return
+            const closed = record(value)
+            if (closed.roomId !== this.room?.roomId) return
+            const reason = closed.reason
+            logListening('room:closed', {
+                roomId: this.room?.roomId,
+                reason:
+                    typeof reason === 'string' && ['owner_closed', 'owner_left', 'empty_expired', 'access_revoked'].includes(reason)
+                        ? reason
+                        : 'unknown',
+            })
             this.room = null
             this.resumableRoomId = null
             this.lost('ROOM_ENDED')
@@ -135,12 +145,15 @@ export class ListeningConnection {
             const room = this.room
             if (!room || removed.roomId !== room.roomId || !Number.isSafeInteger(removed.revision) || Number(removed.revision) <= room.revision)
                 return
+            logListening('room:removed', { roomId: room.roomId, revision: Number(removed.revision) })
             this.room = null
             this.resumableRoomId = null
             this.lost('ROOM_REMOVED')
         })
         socket.on('session:expired', value => {
-            if (record(value).code === 'AUTH_INVALID') {
+            const code = record(value).code
+            logListening('session:expired', { roomId: this.room?.roomId ?? this.resumableRoomId, code: listeningLogCode(code) })
+            if (code === 'AUTH_INVALID') {
                 this.close()
                 this.room = null
                 this.userId = null
@@ -148,6 +161,15 @@ export class ListeningConnection {
             } else socket.disconnect()
         })
         socket.on('disconnect', reason => {
+            if (this.socket === socket) {
+                logListening('socket_disconnected', {
+                    roomId: this.room?.roomId ?? this.resumableRoomId,
+                    reason,
+                    rttMs: this.serverClock.rttMs,
+                    ackTimeouts: this.requestMetrics.ackTimeouts,
+                    ackDisconnects: this.requestMetrics.ackDisconnects,
+                })
+            }
             clearTimeout(this.timer)
             clearInterval(this.clockTimer)
             this.serverClock.reset()
@@ -187,6 +209,7 @@ export class ListeningConnection {
                     this.trackSuggestions = session.trackSuggestions === true
                     this.friendRooms = session.friendRooms === true
                     this.ownerSuccession = session.ownerSuccession === true
+                    logListening('session:ready', { roomId: this.room?.roomId ?? this.resumableRoomId })
                     this.scheduleRenew(ticket.renewAtMonotonicMs, generation)
                     resolve()
                 }
@@ -257,6 +280,21 @@ export class ListeningConnection {
         try {
             const room = listeningRoom(value)
             if (!replace && this.room && (room.roomId !== this.room.roomId || room.revision < this.room.revision)) return
+            const previous = this.room
+            if (
+                previous?.roomId !== room.roomId ||
+                previous.status !== room.status ||
+                previous.ownerUserId !== room.ownerUserId ||
+                previous.controller?.connection !== room.controller?.connection
+            ) {
+                logListening('room_state_changed', {
+                    roomId: room.roomId,
+                    revision: room.revision,
+                    status: room.status,
+                    controllerConnection: room.controller?.connection ?? null,
+                    isOwner: room.ownerUserId === this.userId,
+                })
+            }
             // A status update can race a locally queued player command. Advance its expected
             // revision only across consecutive status deltas that actually changed presence.
             if (delta === 'presence' && this.room) this.presenceRevisionBase ??= this.room.revision
@@ -304,7 +342,10 @@ export class ListeningConnection {
             })
             .catch(error => {
                 if (generation !== this.generation) return
-                if (error instanceof Error && ['FORBIDDEN', 'ROOM_NOT_FOUND', 'ROOM_CLOSED'].includes(error.message)) this.lost('ROOM_ENDED')
+                if (error instanceof Error && ['FORBIDDEN', 'ROOM_NOT_FOUND', 'ROOM_CLOSED'].includes(error.message)) {
+                    logListening('room_refresh_failed', { roomId, code: listeningLogCode(error) })
+                    this.lost('ROOM_ENDED')
+                }
             })
             .finally(() => {
                 if (this.refreshGeneration === generation) {
@@ -345,14 +386,24 @@ export class ListeningConnection {
         clearTimeout(this.timer)
         this.timer = setTimeout(
             () => {
+                let phase: 'ticket' | 'ack' = 'ticket'
                 void this.ticket()
                     .then(async ticket => {
                         if (generation !== this.generation || !this.connected) return
+                        phase = 'ack'
                         await this.request('session:renew', { ticket: ticket.ticket })
-                        if (generation === this.generation) this.scheduleRenew(ticket.renewAtMonotonicMs, generation)
-                    })
-                    .catch(() => {
                         if (generation === this.generation) {
+                            logListening('session_renewed', { roomId: this.room?.roomId ?? this.resumableRoomId })
+                            this.scheduleRenew(ticket.renewAtMonotonicMs, generation)
+                        }
+                    })
+                    .catch(error => {
+                        if (generation === this.generation) {
+                            logListening('session_renew_failed', {
+                                roomId: this.room?.roomId ?? this.resumableRoomId,
+                                phase,
+                                code: listeningLogCode(error),
+                            })
                             this.close()
                             this.lost('ACCESS_UNAVAILABLE')
                         }
