@@ -1,3 +1,5 @@
+@use '@shared/ui/PSUI/Shimmer/styles/skeleton' as shimmer;
+
 .notificationTrigger {
     position: relative;
 
@@ -535,6 +537,56 @@
     align-items: center;
 
     color: var(--text-secondary);
+}
+
+.shimmerList {
+    padding-block: 3px;
+
+    overflow: hidden;
+
+    .glyph {
+        @include shimmer.surface;
+    }
+
+    .summary {
+        gap: 8px;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        span::after {
+            animation: none;
+        }
+    }
+}
+
+.shimmerDay,
+.shimmerName,
+.shimmerDescription,
+.shimmerTime {
+    @include shimmer.text-surface;
+    display: block;
+}
+
+.shimmerDay {
+    width: 108px;
+    height: 10px;
+
+    margin-block: 3px;
+}
+
+.shimmerName {
+    width: 32%;
+    height: 11px;
+}
+
+.shimmerDescription {
+    width: 62%;
+    height: 9px;
+}
+
+.shimmerTime {
+    width: 32px;
+    height: 9px;
 }
 
 .empty,

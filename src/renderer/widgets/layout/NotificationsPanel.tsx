@@ -8,7 +8,6 @@ import { LuCheck, LuCheckCheck, LuInbox } from 'react-icons/lu'
 import { useFriends } from '@app/providers/FriendsProvider'
 import { useNotifications } from '@app/providers/notifications'
 import { getAvatarMediaUrls } from '@shared/lib/mediaVariants'
-import Loader from '@shared/ui/PSUI/Loader'
 import toast from '@shared/ui/toast'
 
 import { getNotificationRowPresentation } from './notificationRowPresentation'
@@ -48,6 +47,32 @@ function NotificationAvatar({ payload, name }: { payload: NotificationItem['payl
             decoding="async"
             fallback={Array.from(name)[0]?.toUpperCase()}
         />
+    )
+}
+
+function NotificationsShimmer() {
+    return (
+        <div className={styles.shimmerList} aria-hidden="true">
+            <div className={styles.day}>
+                <span className={styles.shimmerDay} />
+            </div>
+            {Array.from({ length: 3 }, (_, index) => (
+                <div key={index} className={styles.row} data-divider={index > 0}>
+                    <div className={styles.entry}>
+                        <span className={styles.glyph} />
+                        <div className={styles.summary}>
+                            <span className={styles.shimmerName} />
+                            <span className={styles.shimmerDescription} />
+                        </div>
+                    </div>
+                    <div className={styles.tail}>
+                        <div className={styles.time}>
+                            <span className={styles.shimmerTime} />
+                        </div>
+                    </div>
+                </div>
+            ))}
+        </div>
     )
 }
 
@@ -329,9 +354,7 @@ export default function NotificationsPanel({ soundButton, onOpen, roomAction }: 
             </LayoutGroup>
             <div className={styles.body} data-tab={tab} role="tabpanel" id={panelId} aria-labelledby={panelId + '-' + tab}>
                 {loading || (!items.length && hasMore && !error) ? (
-                    <div className={styles.empty}>
-                        <Loader variant="panel" />
-                    </div>
+                    <NotificationsShimmer />
                 ) : items.length ? (
                     <VirtualNotificationsList
                         key={tab}
