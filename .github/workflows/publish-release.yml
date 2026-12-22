@@ -176,7 +176,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: prepared-client-${{ github.run_id }}
-          retention-days: 14
+          retention-days: ${{ steps.seal.outputs.dev_bundle == 'true' && 1 || 14 }}
           path: ${{ steps.seal.outputs.bundled == 'true' && 'prepared/operation.json' || 'prepared/' }}
           if-no-files-found: error
           compression-level: 0

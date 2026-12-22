@@ -235,7 +235,10 @@ async function prepare(): Promise<void> {
     }
     const body = JSON.stringify(op)
     fs.writeFileSync(operationFile, body)
-    fs.appendFileSync(required('GITHUB_OUTPUT'), `digest=${sha256(body)}\nbundled=${Boolean(op.bundle)}\n`)
+    fs.appendFileSync(
+        required('GITHUB_OUTPUT'),
+        `digest=${sha256(body)}\nbundled=${Boolean(op.bundle)}\ndev_bundle=${op.bundle?.channel === 'dev'}\n`,
+    )
 }
 
 function desktopOptions(op: Operation) {

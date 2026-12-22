@@ -8,6 +8,8 @@ import path from 'path'
 import semver from 'semver'
 import { parse as parseYaml } from 'yaml'
 
+import { devStagingPrefix, stagingPrefix } from './release-staging.js'
+
 enum LogLevel {
     INFO = 'INFO',
     SUCCESS = 'SUCCESS',
@@ -36,6 +38,7 @@ export type DesktopPruneSummary = {
 
 const VERSIONED_ARTIFACT_RE = /^pulsesync-app-(.+)-([a-z0-9_-]+)\.([a-z0-9]+(?:\.[a-z0-9]+)?)$/iu
 const SUPPORTED_ARTIFACT_SUFFIXES = new Set(['appimage', 'deb', 'dmg', 'dmg.blockmap', 'exe', 'exe.blockmap', 'rpm', 'tar.gz', 'zip'])
+const legacyDevStagingThrough = Date.parse('2026-12-22T13:18:27Z')
 
 function log(level: LogLevel, message: string): void {
     const ts = new Date().toLocaleString()
@@ -227,15 +230,31 @@ async function pruneStaging(protectedIds: string[], apply: boolean): Promise<voi
     const protectedRuns = new Set(protectedIds)
     const client = createS3Client()
     try {
-        const objects = await listStoredObjects(client, bucket, 'release-staging/client/')
-        // Keep the 14-day recovery window plus one day for upload and processing.
-        const cutoff = Date.now() - 15 * 24 * 60 * 60 * 1000
-        const expired = objects.filter(object => {
-            const match = /^release-staging\/client\/([1-9]\d*)\/(?:[a-f0-9]{64}\.tar\.gz|[a-f0-9]{24}\.tar\.gz\.enc)$/u.exec(object.key)
-            return match && !protectedRuns.has(match[1]) && object.lastModified && object.lastModified.getTime() < cutoff
-        })
-        if (apply) await deleteStoredObjects(client, bucket, 'release-staging/client/', expired)
-        log(LogLevel.INFO, `${apply ? 'Removed' : 'Would remove'} ${expired.length} of ${objects.length} staging archives older than 15 days`)
+        const objects = await listStoredObjects(client, bucket, stagingPrefix)
+        const now = Date.now()
+        const hour = 60 * 60 * 1000
+        const devCutoff = now - 25 * hour
+        const defaultCutoff = now - 15 * 24 * hour
+        const expired: StoredS3Object[] = []
+        let expiredDev = 0
+        for (const object of objects) {
+            const dev = object.key.startsWith(devStagingPrefix)
+            const match = dev
+                ? /^([1-9]\d*)\/[a-f0-9]{64}\.tar\.gz$/u.exec(object.key.slice(devStagingPrefix.length))
+                : /^([1-9]\d*)\/(?:[a-f0-9]{64}\.tar\.gz|[a-f0-9]{24}\.tar\.gz\.enc)$/u.exec(object.key.slice(stagingPrefix.length))
+            if (!match || protectedRuns.has(match[1]) || !object.lastModified) continue
+            const modified = object.lastModified.getTime()
+            const devRetention = dev || modified <= legacyDevStagingThrough
+            if (modified < (devRetention ? devCutoff : defaultCutoff)) {
+                expired.push(object)
+                if (devRetention) expiredDev++
+            }
+        }
+        if (apply) await deleteStoredObjects(client, bucket, stagingPrefix, expired)
+        log(
+            LogLevel.INFO,
+            `${apply ? 'Removed' : 'Would remove'} ${expired.length} of ${objects.length} staging archives (${expiredDev} dev older than 25 hours, ${expired.length - expiredDev} other older than 15 days)`,
+        )
     } finally {
         client.destroy()
     }
