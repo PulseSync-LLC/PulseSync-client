@@ -35,6 +35,7 @@ function DesktopSocketProvider(props: SocketProviderProps) {
     const [socketConnected, setSocketConnected] = useState(false)
     const connected = useRef(false)
     const connectionRevision = useRef(-1)
+    const lastAttempt = useRef<BackgroundConnection | undefined>(undefined)
     const unavailable = useRef(false)
     useEffect(() => {
         desktopApi.system.startWebsocket()
@@ -43,9 +44,13 @@ function DesktopSocketProvider(props: SocketProviderProps) {
         const applyConnection = (connection: BackgroundConnection) => {
             if (connection.userId !== props.userId || connection.revision < connectionRevision.current) return
             connectionRevision.current = connection.revision
+            const previous = lastAttempt.current
+            if (connection.connected || connection.failures > 0) lastAttempt.current = connection
             if (connection.connected) {
                 unavailable.current = false
                 if (!initial && !connected.current) toast.custom('success', t('common.connectionEstablished'))
+                // A new connected revision can arrive even if the renderer missed the disconnect.
+                if (previous?.userId === connection.userId && previous.revision < connection.revision) void props.onReconnect?.()
             } else if (connection.failures >= CONNECTION_ERROR_TOAST_THRESHOLD && !unavailable.current) {
                 unavailable.current = true
                 toast.custom('error', t('common.somethingWrongTitle'), t('common.serverUnavailable'))
@@ -72,6 +77,7 @@ function DesktopSocketProvider(props: SocketProviderProps) {
 
     useEffect(() => {
         const background = desktopApi.background!
+        if (lastAttempt.current?.userId !== props.userId) lastAttempt.current = undefined
         const unsubscribe = background.onChange(event => onEvent(event))
         if (props.userId === '-1') {
             connected.current = false

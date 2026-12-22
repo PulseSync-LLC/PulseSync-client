@@ -463,6 +463,7 @@ function App() {
             appVersion={app.info.version}
             setUser={setUser}
             onLogout={handleSocketLogout}
+            onReconnect={notificationsValue.refresh}
             onAchievementsUpdate={handleSocketAchievementsUpdate}
             onAddonStoreUpdated={backgroundOwnsAddonUpdates ? undefined : handleSocketStoreAddonUpdated}
             onLocalAddonsChanged={handleBackgroundAddonsChanged}
