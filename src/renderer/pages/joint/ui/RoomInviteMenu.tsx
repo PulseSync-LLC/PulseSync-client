@@ -6,7 +6,7 @@ import { Avatar } from '@pulsesync/uikit/data-display'
 import { Skeleton } from '@pulsesync/uikit/feedback'
 import { Input } from '@pulsesync/uikit/inputs'
 import { useTranslation } from 'react-i18next'
-import { MdCheck, MdExpandMore, MdSearch, MdSend } from 'react-icons/md'
+import { MdCheck, MdPersonAddAlt, MdSearch, MdSend } from 'react-icons/md'
 
 import { friendshipListsRevision, MY_FRIENDSHIPS, readCachedFriends, refreshExpiredFriendshipLists } from '@features/friendships/api'
 import { getAvatarMediaUrls } from '@shared/lib/mediaVariants'
@@ -119,17 +119,16 @@ export default function RoomInviteMenu({ disabled, participants, onInviteFriend 
         <>
             <Button
                 type="button"
-                variant="secondary"
+                variant="primary"
                 size="sm"
                 uppercase={false}
-                icon={<MdExpandMore className={styles.inviteChevron} aria-hidden="true" />}
-                iconPosition="right"
+                icon={<MdPersonAddAlt aria-hidden="true" />}
                 className={styles.inviteTrigger}
                 popoverTarget={panelId}
                 aria-expanded={open}
                 disabled={disabled && !open}
             >
-                {t('pages.joint.ui.inviteMenu')}
+                {t('header.notifications.inviteShort')}
             </Button>
             <div
                 id={panelId}

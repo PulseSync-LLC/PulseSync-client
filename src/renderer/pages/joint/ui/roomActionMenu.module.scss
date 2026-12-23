@@ -1,0 +1,139 @@
+.trigger {
+    display: grid;
+
+    flex-shrink: 0;
+
+    place-items: center;
+
+    width: 32px;
+    height: 32px;
+
+    padding: 0;
+
+    color: var(--text-secondary);
+
+    cursor: pointer;
+
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 8px;
+
+    &[data-header='true'] {
+        width: 40px;
+        height: 38px;
+
+        color: var(--text-primary);
+
+        border-color: var(--border);
+        border-radius: 10px;
+    }
+
+    &:is(:hover, [aria-expanded='true']) {
+        color: var(--text-primary);
+
+        background: var(--hover);
+    }
+
+    &:focus-visible {
+        outline: 2px solid var(--focus-ring);
+        outline-offset: 2px;
+    }
+}
+
+.menu {
+    position: fixed;
+    inset: auto;
+
+    box-sizing: border-box;
+
+    flex-direction: column;
+
+    gap: 2px;
+
+    justify-self: end;
+
+    width: max-content;
+    min-width: min(176px, calc(100vw - 24px));
+    max-width: min(280px, calc(100vw - 24px));
+    max-height: min(240px, calc(100dvh - 24px));
+
+    padding: 4px;
+    margin: 6px 0;
+
+    position-area: block-end span-inline-start;
+    position-try-fallbacks:
+        flip-block,
+        flip-inline,
+        flip-block flip-inline;
+
+    overflow: auto;
+
+    color: var(--text-primary);
+
+    background: var(--surface-secondary);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    box-shadow: 0 12px 30px rgb(0 0 0 / 40%);
+
+    &:popover-open {
+        display: flex;
+    }
+}
+
+.item {
+    display: flex;
+
+    flex-shrink: 0;
+
+    gap: 8px;
+
+    align-items: center;
+
+    min-height: 34px;
+
+    padding: 6px 8px;
+
+    font: inherit;
+    font-size: 13px;
+
+    color: inherit;
+
+    text-align: start;
+    overflow-wrap: anywhere;
+
+    cursor: pointer;
+
+    background: transparent;
+    border: 0;
+    border-radius: 6px;
+
+    &[data-danger='true'] {
+        color: var(--danger);
+    }
+
+    &:hover:not(:disabled),
+    &:focus-visible {
+        background: var(--hover);
+    }
+
+    &:focus-visible {
+        outline: 2px solid var(--focus-ring);
+        outline-offset: -2px;
+    }
+
+    &:disabled {
+        cursor: default;
+
+        opacity: 0.55;
+    }
+}
+
+.icon {
+    display: grid;
+
+    flex-shrink: 0;
+
+    place-items: center;
+
+    font-size: 18px;
+}
