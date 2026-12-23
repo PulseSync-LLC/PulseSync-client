@@ -101,10 +101,22 @@ export async function performRoomOperation(
             leave()
         } else if (operation.type === 'transfer' || operation.type === 'kick') {
             if (!connection.moderation) throw new Error('CAPABILITY_UNAVAILABLE')
+            const transferOwnership =
+                operation.type === 'transfer' &&
+                connection.roomOwnershipTransfer &&
+                room.ownerUserId === connection.userId &&
+                operation.userId !== connection.userId
             const result = record(
                 await connection.request(
                     operation.type === 'transfer' ? 'room:host:transfer' : 'room:member:kick',
-                    { roomId: room.roomId, commandId, expectedRevision: room.revision, epoch: room.epoch, targetUserId: operation.userId },
+                    {
+                        roomId: room.roomId,
+                        commandId,
+                        expectedRevision: room.revision,
+                        epoch: room.epoch,
+                        targetUserId: operation.userId,
+                        ...(transferOwnership ? { transferOwnership: true } : {}),
+                    },
                     true,
                 ),
             )

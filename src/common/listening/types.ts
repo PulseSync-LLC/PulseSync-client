@@ -88,6 +88,7 @@ export interface ListeningView {
     friendRoomsAvailable?: boolean
     ownerSuccessionAvailable?: boolean
     multiParticipantSuccessionAvailable?: boolean
+    roomOwnershipTransferAvailable?: boolean
     diagnostics?: {
         rttMs: number | null
         clockUncertaintyMs: number | null

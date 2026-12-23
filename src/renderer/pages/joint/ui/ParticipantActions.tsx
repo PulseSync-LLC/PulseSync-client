@@ -15,16 +15,29 @@ interface Props {
     connected: boolean
     busy: boolean
     moderationAvailable: boolean
+    roomOwnershipTransferAvailable: boolean
     rttMs: number | null
     run: (operation: ListeningOperation) => Promise<boolean>
 }
 
-export default function ParticipantActions({ participant, room, userId, connected, busy, moderationAvailable, rttMs, run }: Props) {
+export default function ParticipantActions({
+    participant,
+    room,
+    userId,
+    connected,
+    busy,
+    moderationAvailable,
+    roomOwnershipTransferAvailable,
+    rttMs,
+    run,
+}: Props) {
     const { t } = useTranslation()
     const ping = connected && participant.connection === 'online' ? rttMs : null
     const items: DropdownMenuItem[] = []
-    const canModerate = moderationAvailable && (room.ownerUserId === userId || room.hostUserId === userId)
-    if (canModerate && participant.userId !== room.hostUserId)
+    const owner = room.ownerUserId === userId
+    const canModerate = moderationAvailable && (owner || room.hostUserId === userId)
+    const transfersRoom = roomOwnershipTransferAvailable && owner && participant.userId !== userId
+    if (canModerate && (transfersRoom || participant.userId !== room.hostUserId))
         items.push({
             key: 'transfer',
             label: t(participant.userId === userId ? 'pages.joint.accept' : 'pages.joint.offer'),

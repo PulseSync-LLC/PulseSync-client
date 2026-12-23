@@ -286,6 +286,7 @@ export default function JointPage() {
                                                         connected={connected}
                                                         busy={busy}
                                                         moderationAvailable={state.moderationAvailable === true}
+                                                        roomOwnershipTransferAvailable={state.roomOwnershipTransferAvailable === true}
                                                         rttMs={
                                                             participant.userId === state.userId
                                                                 ? (diagnostics?.rttMs ?? null)
