@@ -251,6 +251,7 @@ export class ListeningController {
             moderationAvailable: this.connection.moderation,
             friendRoomsAvailable: this.connection.friendRooms,
             ownerSuccessionAvailable: this.connection.ownerSuccession,
+            multiParticipantSuccessionAvailable: this.connection.multiParticipantSuccession,
             diagnostics: {
                 ...this.connection.diagnostics,
                 sourceAgeMs: this.mod.source ? Math.round(performance.now() - this.mod.source.capturedAtMs) : null,
@@ -792,6 +793,7 @@ export class ListeningController {
             previous.moderationAvailable === snapshot.moderationAvailable &&
             previous.friendRoomsAvailable === snapshot.friendRoomsAvailable &&
             previous.ownerSuccessionAvailable === snapshot.ownerSuccessionAvailable &&
+            previous.multiParticipantSuccessionAvailable === snapshot.multiParticipantSuccessionAvailable &&
             diagnosticFields.every(key => previous.diagnostics?.[key] === snapshot.diagnostics?.[key])
         )
             return

@@ -87,6 +87,7 @@ export interface ListeningView {
     moderationAvailable?: boolean
     friendRoomsAvailable?: boolean
     ownerSuccessionAvailable?: boolean
+    multiParticipantSuccessionAvailable?: boolean
     diagnostics?: {
         rttMs: number | null
         clockUncertaintyMs: number | null

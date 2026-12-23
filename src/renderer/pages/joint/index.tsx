@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 
 import { Button } from '@pulsesync/uikit/actions'
 import { Badge } from '@pulsesync/uikit/data-display'
@@ -6,14 +6,14 @@ import { Input } from '@pulsesync/uikit/inputs'
 import { useTranslation } from 'react-i18next'
 import { MdAdd, MdContentCopy, MdLink, MdLogin, MdLogout, MdOpenInNew, MdRefresh, MdWarningAmber } from 'react-icons/md'
 
-import config from '@common/appConfig'
 import { hostIsLoading } from '@common/listening/playback'
-import { CLIENT_EXPERIMENTS, useExperiments } from '@app/providers/experiments'
 import { useFriends } from '@app/providers/FriendsProvider'
 import { useListeningNotifications } from '@app/providers/ListeningNotificationsProvider'
 import { useListening } from '@app/providers/ListeningProvider'
 import PageLayout from '@widgets/layout/PageLayout'
+import UserContext from '@entities/user/model/context'
 import { desktopApi } from '@shared/desktop/desktopApi'
+import CustomModalPS from '@shared/ui/PSUI/CustomModalPS'
 import Scrollbar from '@shared/ui/PSUI/Scrollbar'
 import toast from '@shared/ui/toast'
 
@@ -29,31 +29,61 @@ import * as styles from './joint.module.scss'
 import type { ListeningOperation } from '@common/listening/types'
 
 const INVITE_LIFETIME_MS = 600000
+const ACCESS_REFRESH_INTERVAL_MS = 30000
+const RESPEKS_PURCHASE_URL = 'https://boosty.to/evt/purchase/3449055?ssource=DIRECT&share=subscription_link'
+
+const openSubscription = () => void desktopApi.system.openExternal(RESPEKS_PURCHASE_URL)
 
 export default function JointPage() {
     const { t } = useTranslation()
     const { available: friendsEnabled } = useFriends()
-    const { isExperimentEnabled } = useExperiments()
+    const { user, socketConnected } = useContext(UserContext)
     const state = useListening()
     const roomNotifications = useListeningNotifications()
     const [invitation, setInvitation] = useState('')
     const [operationBusy, setBusy] = useState(false)
     const busy = operationBusy || roomNotifications.pending
     const [error, setError] = useState('')
+    const [subscriptionModalOpen, setSubscriptionModalOpen] = useState(false)
+    const accessRefresh = useRef(Promise.resolve())
     const [inviteCode, setInviteCode] = useState<{
         roomId: string
         code: string
         createdAt: number
     } | null>(null)
     const room = state.room
+    const refreshRoomAccess = state.available && !state.loading && !room
+    const hasSupporter2Badge = user.badges?.some(badge => badge.type === 'supporter2') ?? false
+    const roomFull = room?.participantLimit !== undefined && room.participants.length >= room.participantLimit
     const diagnostics = state.diagnostics
     const connected = state.connection === 'connected'
     const owner = room?.ownerUserId === state.userId
     const successor =
-        owner && state.ownerSuccessionAvailable && room?.participants.length === 2
-            ? room.participants.find(participant => participant.userId !== state.userId && participant.connection === 'online')
+        owner && state.ownerSuccessionAvailable && (state.multiParticipantSuccessionAvailable || room?.participants.length === 2)
+            ? room?.participants.find(participant => participant.userId !== state.userId && participant.connection === 'online')
             : undefined
     const offered = room?.hostOffer?.targetUserId === state.userId
+    useEffect(() => {
+        if (!refreshRoomAccess) return
+        let current = true
+        const refresh = () => {
+            accessRefresh.current = accessRefresh.current
+                .then(async () => {
+                    if (!current || document.hidden) return
+                    const view = await desktopApi.listening.get()
+                    if (current && view.canCreateRoom === true) setSubscriptionModalOpen(false)
+                })
+                .catch(() => {})
+        }
+        refresh()
+        const timer = window.setInterval(refresh, ACCESS_REFRESH_INTERVAL_MS)
+        window.addEventListener('focus', refresh)
+        return () => {
+            current = false
+            window.clearInterval(timer)
+            window.removeEventListener('focus', refresh)
+        }
+    }, [hasSupporter2Badge, refreshRoomAccess, socketConnected, user.id])
     useEffect(() => setError(''), [state.connection, room?.roomId])
     useEffect(() => {
         if (state.modReady) setError(current => (current === 'MOD_UNAVAILABLE' ? '' : current))
@@ -82,7 +112,9 @@ export default function JointPage() {
         setError('')
         const friendInvite = operation.type === 'inviteFriendToRoom'
         const failed = (code: string) => {
-            if (friendInvite) {
+            if (operation.type === 'create' && code === 'SUBSCRIPTION_REQUIRED') {
+                setSubscriptionModalOpen(true)
+            } else if (friendInvite) {
                 const message =
                     code === 'ALREADY_IN_ROOM'
                         ? t('pages.joint.ui.inviteFriendAlreadyInRoom')
@@ -113,10 +145,10 @@ export default function JointPage() {
     }
     const showMusicWarning = state.available && !state.loading && !state.modReady
     const issue = error || state.error
-    const showIssue = issue && !(issue === 'MOD_UNAVAILABLE' && showMusicWarning)
+    const showIssue = issue && issue !== 'SUBSCRIPTION_REQUIRED' && !(issue === 'MOD_UNAVAILABLE' && showMusicWarning)
     const participationEnded = issue === 'ROOM_ENDED' || issue === 'ROOM_REMOVED'
     const activeCode =
-        inviteCode && room && inviteCode.roomId === room.roomId && performance.now() - inviteCode.createdAt < INVITE_LIFETIME_MS
+        !roomFull && inviteCode && room && inviteCode.roomId === room.roomId && performance.now() - inviteCode.createdAt < INVITE_LIFETIME_MS
             ? inviteCode.code
             : null
     const copyCode = async () => {
@@ -132,9 +164,6 @@ export default function JointPage() {
     const lostRoomConnection = Boolean(room && !connected)
     const canJoin = !busy && !connecting && state.available && state.modReady && Boolean(invitation.trim())
     const subscriptionRequired = state.canCreateRoom === false
-    const subscriptionUrl = isExperimentEnabled(CLIENT_EXPERIMENTS.WebSubscriptionsPage, false)
-        ? `${config.WEBSITE_URL}/subscription`
-        : config.BOOSTY_URL
     const playbackStatus =
         connected && room?.status === 'open' && room.controller?.connection === 'online' ? (room.playback?.actual.status ?? 'waiting') : 'waiting'
     return (
@@ -184,13 +213,9 @@ export default function JointPage() {
                                         icon={subscriptionRequired ? <MdOpenInNew /> : <MdAdd />}
                                         className={styles.primaryAction}
                                         disabled={!subscriptionRequired && (busy || connecting || !state.available || !state.modReady)}
-                                        onClick={
-                                            subscriptionRequired
-                                                ? () => void desktopApi.system.openExternal(subscriptionUrl)
-                                                : () => void run({ type: 'create' })
-                                        }
+                                        onClick={subscriptionRequired ? openSubscription : () => void run({ type: 'create' })}
                                     >
-                                        {t(subscriptionRequired ? 'header.subscription.open' : 'pages.joint.create')}
+                                        {t(subscriptionRequired ? 'pages.joint.ui.buyOnBoosty' : 'pages.joint.create')}
                                     </Button>
                                 </section>
                             ) : (
@@ -272,7 +297,7 @@ export default function JointPage() {
                                             ))}
                                         </ul>
                                     </section>
-                                    {owner && friendsEnabled && <RoomRequests disabled={busy || !connected} />}
+                                    {owner && friendsEnabled && <RoomRequests disabled={busy || !connected || roomFull} />}
                                 </>
                             )}
                         </div>
@@ -326,6 +351,7 @@ export default function JointPage() {
                                     </div>
                                     {owner && (
                                         <>
+                                            {roomFull && <p className={styles.hint}>{t('pages.joint.errors.ROOM_FULL')}</p>}
                                             <div className={styles.actions}>
                                                 <Button
                                                     type="button"
@@ -333,7 +359,7 @@ export default function JointPage() {
                                                     size="sm"
                                                     uppercase={false}
                                                     icon={activeCode ? <MdContentCopy /> : <MdLink />}
-                                                    disabled={busy || !connected}
+                                                    disabled={busy || !connected || roomFull}
                                                     onClick={() => void copyCode()}
                                                 >
                                                     {t(activeCode ? 'pages.joint.copyInvite' : 'pages.joint.ui.createInvite')}
@@ -341,7 +367,7 @@ export default function JointPage() {
                                                 {friendsEnabled && state.friendRoomsAvailable && room.status === 'open' && (
                                                     <RoomInviteMenu
                                                         key={room.roomId}
-                                                        disabled={busy || !connected}
+                                                        disabled={busy || !connected || roomFull}
                                                         participants={room.participants}
                                                         onInviteFriend={userId => run({ type: 'inviteFriendToRoom', roomId: room.roomId, userId })}
                                                     />
@@ -399,6 +425,16 @@ export default function JointPage() {
                     </div>
                 </div>
             </Scrollbar>
+            <CustomModalPS
+                isOpen={subscriptionModalOpen}
+                onClose={() => setSubscriptionModalOpen(false)}
+                title={t('pages.joint.ui.subscriptionModalTitle')}
+                text={t('pages.joint.ui.subscriptionModalDescription')}
+                buttons={[
+                    { text: t('pages.joint.ui.buyOnBoosty'), onClick: openSubscription },
+                    { text: t('pages.joint.ui.closeSubscriptionModal'), onClick: () => setSubscriptionModalOpen(false), variant: 'secondary' },
+                ]}
+            />
         </PageLayout>
     )
 }

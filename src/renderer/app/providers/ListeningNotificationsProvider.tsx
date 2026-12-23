@@ -12,7 +12,7 @@ import { useNotifications } from './notifications'
 import { getNotificationPresentation } from './notifications/presentation'
 
 import type { NotificationItem } from './notifications/types'
-import type { ListeningOperation } from '@common/listening/types'
+import type { ListeningOperation, ListeningRoom } from '@common/listening/types'
 import type { PropsWithChildren } from 'react'
 
 type RoomOperation = Extract<ListeningOperation, { type: 'join' | 'inviteFriendToRoom' }>
@@ -35,12 +35,14 @@ export function getRoomNotificationOperation(item: NotificationItem, now = Date.
 function canRun(operation: RoomOperation, listening: ReturnType<typeof useListening>, friendsEnabled: boolean): boolean {
     if (!friendsEnabled || !listening.available) return false
     if (operation.type === 'join') return !listening.room
+    const { room } = listening
     return (
         listening.friendRoomsAvailable === true &&
         listening.connection === 'connected' &&
-        listening.room?.status === 'open' &&
-        listening.room.roomId === operation.roomId &&
-        listening.room.ownerUserId === listening.userId
+        room?.status === 'open' &&
+        room.roomId === operation.roomId &&
+        room.ownerUserId === listening.userId &&
+        (room.participantLimit === undefined || room.participants.length < room.participantLimit)
     )
 }
 
@@ -96,7 +98,21 @@ export default function ListeningNotificationsProvider({
     const [revision, setRevision] = useState(0)
     const [, setExpiryTick] = useState(0)
     const presented = useRef(new Map<string, number>())
+    const previousRoom = useRef<ListeningRoom | null>(null)
+    const { room, userId: listeningUserId } = listening
     const roomId = friendsEnabled && listening.room?.ownerUserId === listening.userId ? listening.room?.roomId : undefined
+
+    useEffect(() => {
+        const previous = previousRoom.current
+        if (previous && room?.roomId === previous.roomId && room.revision <= previous.revision) return
+        previousRoom.current = room
+        if (!listeningUserId || !room || previous?.roomId !== room.roomId || room.status === 'closed') return
+
+        if (previous.hostUserId !== listeningUserId && room.hostUserId === listeningUserId && room.controller?.connection === 'online')
+            toast.custom('success', t('pages.joint.nowHosting'))
+        else if (previous.ownerUserId !== listeningUserId && room.ownerUserId === listeningUserId)
+            toast.custom('success', t('pages.joint.nowOwnRoom'))
+    }, [listeningUserId, room, t])
 
     useEffect(() => {
         active.current = true
