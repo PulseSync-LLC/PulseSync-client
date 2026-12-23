@@ -16,6 +16,7 @@ export interface SettingsToggleItem {
 }
 
 export interface SettingsActionItem {
+    destructive?: boolean
     disabled?: boolean
     id: string
     kind: 'action'
@@ -27,20 +28,23 @@ export interface SettingsChoiceItem {
     description?: string
     disabled?: boolean
     id: string
-    kind: 'choice'
     label: string
     onSelect: () => void
     selected: boolean
 }
 
-export type SettingsItem = SettingsToggleItem | SettingsActionItem | SettingsChoiceItem
+export type SettingsItem = SettingsToggleItem | SettingsActionItem
 
-export interface SettingsGroupSchema {
+export type SettingsGroupSchema = {
     id: string
-    items: SettingsItem[]
     meta?: string
     title: string
-}
+    searchLabel?: string
+} & (
+    | { kind?: 'list'; items: SettingsItem[] }
+    | { kind: 'segmented'; items: SettingsChoiceItem[] }
+    | { kind: 'dropdown'; items: SettingsChoiceItem[]; hint?: string }
+)
 
 export type SettingsSectionContent =
     | {

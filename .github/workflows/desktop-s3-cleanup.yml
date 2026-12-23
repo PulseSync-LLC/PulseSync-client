@@ -1,12 +1,8 @@
 name: Cleanup Desktop S3
 
 on:
-  workflow_call:
-    inputs:
-      checkout_ref:
-        description: Git ref containing the retention scripts
-        required: true
-        type: string
+  schedule:
+    - cron: '17 */6 * * *'
   workflow_dispatch:
     inputs:
       checkout_ref:
@@ -20,43 +16,43 @@ permissions:
   contents: read
 
 jobs:
-  cleanup:
+  source:
     runs-on: ubuntu-latest
-    environment: BUILD_PRODUCTION
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      sha: ${{ steps.pin.outputs.sha }}
+    steps:
+      - id: pin
+        uses: $/.github/actions/trusted-source
+        with:
+          ref: ${{ inputs.checkout_ref || github.sha }}
+
+  cleanup:
+    needs: source
+    timeout-minutes: 20
+    concurrency:
+      group: client-release-activation
+      queue: max
+      cancel-in-progress: false
+    runs-on:
+      group: pulsesync
+      labels: Linux
+    environment: DEPLOY
 
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.checkout_ref }}
+          ref: ${{ needs.source.outputs.sha }}
+          persist-credentials: false
 
-      - name: Set up Node.js for Corepack
-        uses: actions/setup-node@v7
+      - uses: $/.github/actions/setup-node-yarn
+
+      - uses: $/.github/actions/setup-release-runner
         with:
-          node-version: 24
-          check-latest: true
-
-      - name: Prepare Yarn with retries
-        shell: bash
-        run: bash .github/scripts/prepare-corepack.sh
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          check-latest: true
-          cache: yarn
-          cache-dependency-path: "**/yarn.lock"
-
-      - name: Create .env
-        shell: bash
-        env:
-          ENV_FILE: ${{ secrets.ENV_FILE }}
-        run: |
-          if [ -n "$ENV_FILE" ]; then
-            printf '%s' "$ENV_FILE" > .env
-          fi
-
-      - name: Install deps
-        run: yarn install --immutable
+          env-file: ${{ secrets.ENV_FILE }}
+          github-cli: 'true'
 
       - name: Resolve active release IDs
         id: active_releases
@@ -65,16 +61,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           active_releases="$(
-            gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/runs?per_page=100" --paginate \
+            gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/runs?per_page=100&exclude_pull_requests=true" --paginate \
               --jq '.workflow_runs[] | select(.status != "completed") | .id' |
               sort -u |
               paste -sd, -
           )"
+          if [[ ",$active_releases," != *",$GITHUB_RUN_ID,"* ]]; then
+            echo "::error::Could not confirm active runs. Refusing to prune."
+            exit 1
+          fi
           echo "release_ids=$active_releases" >> "$GITHUB_OUTPUT"
           echo "Protecting active release IDs: ${active_releases:-none}"
 
-      - name: Remove unreferenced desktop artifacts
+      - name: Remove unreferenced desktop files and expired staging archives
         shell: bash
         run: |
           yarn s3:prune --branch dev --keep-releases 2 --grace-hours 2 --protect-releases "${{ steps.active_releases.outputs.release_ids }}" --apply
-          yarn s3:prune --branch beta --keep-releases 2 --grace-hours 2 --protect-releases "${{ steps.active_releases.outputs.release_ids }}" --apply
+          yarn s3:prune --branch beta --keep-releases 2 --grace-hours 2 --protect-releases "${{ steps.active_releases.outputs.release_ids }}" --apply --include-staging

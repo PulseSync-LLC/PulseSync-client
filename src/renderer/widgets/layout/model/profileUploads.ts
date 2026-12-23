@@ -1,8 +1,9 @@
-import React from 'react'
+import React, { useRef, useState } from 'react'
 
 import rendererHttpClient from '@shared/api/http/client'
 import toast from '@shared/ui/toast'
 
+import type { HttpUploadProgress } from '@common/http/types'
 import type { TFunction } from 'i18next'
 
 type UploadKind = 'avatar' | 'banner'
@@ -10,7 +11,8 @@ type UploadKind = 'avatar' | 'banner'
 type UploadProfileMediaParams = {
     kind: UploadKind
     file: File
-    setProgress: React.Dispatch<React.SetStateAction<number>>
+    setProgress: (progress: HttpUploadProgress) => void
+    isCurrent: () => boolean
     setUser: React.Dispatch<React.SetStateAction<any>>
     t: TFunction
 }
@@ -49,14 +51,34 @@ type UploadProfileMediaResponse = {
     type?: string
 }
 
-export async function uploadProfileMedia({ kind, file, setProgress, setUser, t }: UploadProfileMediaParams) {
-    if (!file) return
+export function useProfileUpload(kind: UploadKind, setUser: UploadProfileMediaParams['setUser'], t: TFunction) {
+    const [progress, setProgress] = useState<HttpUploadProgress | null>(null)
+    const attempt = useRef(0)
 
+    async function onChange(event: React.ChangeEvent<HTMLInputElement>) {
+        const file = event.target.files?.[0]
+        if (!file) return
+        const id = ++attempt.current
+        const isCurrent = () => attempt.current === id
+        setProgress({ loaded: 0 })
+        try {
+            await uploadProfileMedia({ kind, file, setProgress, isCurrent, setUser, t })
+        } finally {
+            if (isCurrent()) {
+                attempt.current++
+                setProgress(null)
+            }
+        }
+    }
+
+    return { progress, onChange }
+}
+
+async function uploadProfileMedia({ kind, file, setProgress, isCurrent, setUser, t }: UploadProfileMediaParams) {
     const currentConfig = uploadConfig[kind]
 
     if (file.size > currentConfig.maxFileSize) {
         toast.custom('error', t('header.uploadAttentionTitle'), t(currentConfig.tooLargeKey))
-        setProgress(-1)
         return
     }
 
@@ -67,17 +89,16 @@ export async function uploadProfileMedia({ kind, file, setProgress, setUser, t }
         const response = await rendererHttpClient.post<UploadProfileMediaResponse>(`/cdn/${currentConfig.endpoint}/upload`, {
             auth: true,
             body: formData,
-            onUploadProgress: progressEvent => {
-                const { loaded, total } = progressEvent
-                const percentCompleted = Math.floor((loaded * 100) / (total || 1))
-                setProgress(percentCompleted)
+            onUploadProgress: ({ loaded, total }) => {
+                if (!isCurrent() || !Number.isFinite(loaded) || loaded < 0) return
+                setProgress({ loaded, total })
             },
         })
 
+        if (!isCurrent()) return
         const data = response.data
 
         if (response.ok && data?.ok) {
-            setProgress(-1)
             setUser((prev: any) => ({
                 ...prev,
                 [currentConfig.hashKey]: data.hash,
@@ -88,7 +109,6 @@ export async function uploadProfileMedia({ kind, file, setProgress, setUser, t }
         }
 
         if (response.ok) {
-            setProgress(-1)
             toast.custom('error', t('common.oopsTitle'), t(currentConfig.unknownKey))
             return
         }
@@ -111,11 +131,9 @@ export async function uploadProfileMedia({ kind, file, setProgress, setUser, t }
                 toast.custom('error', t('common.oopsTitle'), t(currentConfig.retryKey))
                 break
         }
-
-        setProgress(-1)
     } catch (error) {
+        if (!isCurrent()) return
         console.error('Failed to upload profile media:', error)
         toast.custom('error', t('common.oopsTitle'), t(currentConfig.retryKey))
-        setProgress(-1)
     }
 }

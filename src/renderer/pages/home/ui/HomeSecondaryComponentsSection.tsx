@@ -1,20 +1,23 @@
+import { useState } from 'react'
+
 import cn from 'clsx'
 import { useTranslation } from 'react-i18next'
 import { HiQuestionMarkCircle } from 'react-icons/hi'
-import { MdFolderOpen, MdVisibility } from 'react-icons/md'
+import { MdClose, MdFolderOpen, MdVisibility } from 'react-icons/md'
 
 import { staticAsset } from '@shared/lib/staticAssets'
 import ButtonV2 from '@shared/ui/buttonV2'
+import CustomModalPS from '@shared/ui/PSUI/CustomModalPS'
 import TooltipButton from '@shared/ui/tooltip_button'
 
 import * as styles from './home.module.scss'
 
+import type { WidgetStatus } from '@entities/user/model/context/types'
 import type { HomeSecondaryComponent, HomeSecondaryComponentId } from '@pages/home/model/homeDashboard'
 
 type Props = {
     items: HomeSecondaryComponent[]
-    isObsInstalled: boolean | null
-    isObsInstalling: boolean
+    widgetStatus: WidgetStatus
     onInstallObsWidget: () => void
     onOpenObsWidgetFolder: () => void
     onOpenObsWidgetPreview: () => void
@@ -26,13 +29,14 @@ const isMetadataBackedSubcomponent = (itemId: HomeSecondaryComponentId): boolean
 
 export default function HomeSecondaryComponentsSection({
     items,
-    isObsInstalled,
-    isObsInstalling,
+    widgetStatus,
     onInstallObsWidget,
     onOpenObsWidgetFolder,
     onOpenObsWidgetPreview,
 }: Props) {
     const { t } = useTranslation()
+    const [helpItem, setHelpItem] = useState<HomeSecondaryComponent | null>(null)
+    const closeHelp = () => setHelpItem(null)
 
     return (
         <section className={styles.panelHollow}>
@@ -45,7 +49,18 @@ export default function HomeSecondaryComponentsSection({
                                 <img className={styles.componentLogo} src={staticAsset(`assets/${item.iconAsset}`)} alt="" aria-hidden="true" />
 
                                 <div className={styles.componentMeta}>
-                                    <div className={styles.componentTitle}>{item.title}</div>
+                                    <div className={styles.secondaryTitle}>
+                                        <span className={styles.componentTitle}>{item.title}</span>
+                                        <button
+                                            type="button"
+                                            className={styles.componentHelpButton}
+                                            aria-label={t('pages.home.componentHelpLabel', { name: item.title })}
+                                            aria-haspopup="dialog"
+                                            onClick={() => setHelpItem(item)}
+                                        >
+                                            <HiQuestionMarkCircle size={20} aria-hidden="true" />
+                                        </button>
+                                    </div>
                                     {item.version && (
                                         <div className={cn(styles.componentVersion, styles.animatedComponentVersion)}>{item.version}</div>
                                     )}
@@ -53,7 +68,7 @@ export default function HomeSecondaryComponentsSection({
                             </div>
                             {item.id === 'obs-widget' ? (
                                 <div className={styles.secondaryActions}>
-                                    {isObsInstalled && (
+                                    {widgetStatus === 'installed' && (
                                         <>
                                             <ButtonV2
                                                 type="button"
@@ -79,13 +94,15 @@ export default function HomeSecondaryComponentsSection({
                                         type="button"
                                         className={styles.secondaryActionButton}
                                         onClick={onInstallObsWidget}
-                                        disabled={isObsInstalled !== false || isObsInstalling}
+                                        disabled={widgetStatus !== 'missing' && widgetStatus !== 'incomplete'}
                                     >
-                                        {isObsInstalled
+                                        {widgetStatus === 'installed'
                                             ? t('pages.home.installed')
-                                            : isObsInstalled === null || isObsInstalling
-                                              ? t('common.loading')
-                                              : t('layout.installAction')}
+                                            : widgetStatus === 'incomplete'
+                                              ? t('obsWidget.repair')
+                                              : widgetStatus === 'missing'
+                                                ? t('layout.installAction')
+                                                : t('common.loading')}
                                     </ButtonV2>
                                 </div>
                             ) : isMetadataBackedSubcomponent(item.id) ? (
@@ -107,6 +124,30 @@ export default function HomeSecondaryComponentsSection({
                     )
                 })}
             </div>
+            <CustomModalPS
+                isOpen={helpItem !== null}
+                onClose={closeHelp}
+                className={styles.componentHelpModal}
+                title={
+                    helpItem && (
+                        <span className={styles.componentHelpTitle}>
+                            <img src={staticAsset(`assets/${helpItem.iconAsset}`)} width={88} height={88} alt="" />
+                            {helpItem.title}
+                        </span>
+                    )
+                }
+                text={helpItem && t(`pages.home.componentHelp.${helpItem.id}`)}
+            >
+                <button
+                    type="button"
+                    className={styles.componentHelpClose}
+                    aria-label={t('pages.home.closeComponentHelp')}
+                    onClick={closeHelp}
+                    data-initial-focus
+                >
+                    <MdClose size={20} aria-hidden="true" />
+                </button>
+            </CustomModalPS>
         </section>
     )
 }

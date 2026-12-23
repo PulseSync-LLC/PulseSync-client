@@ -50,7 +50,7 @@ use handoff::{
 };
 
 use self_update::{
-    infer_install_root, launch_self_update_handoff, prepared_bootstrapper_path,
+    SelfUpdateHelper, infer_install_root, launch_self_update_handoff, prepared_bootstrapper_path,
     read_transaction_file,
 };
 
@@ -88,7 +88,7 @@ fn expire_stale_prepared_transaction(
     Ok(true)
 }
 
-fn recover_failed_apply_and_launch(
+pub(super) fn recover_failed_apply_and_launch(
     install_root: Option<&PathBuf>,
     host_bundle: Option<&PathBuf>,
     app_executable_name: Option<String>,
@@ -486,7 +486,7 @@ pub fn start(args: &Args) -> Result<Value> {
                         let parent = context.predecessor.process_identity();
                         drop(session_lock.take());
                         let mut reserved = launch_self_update_handoff(
-                            &prepared_helper,
+                            SelfUpdateHelper::Prepared(&prepared_helper),
                             &selected.path,
                             install_root,
                             host_bundle.as_deref(),
@@ -637,7 +637,7 @@ pub fn start(args: &Args) -> Result<Value> {
                         .as_deref()
                         .ok_or("macOS bundle update requires --state-root")?;
                     let mut reserved = launch_self_update_handoff(
-                        &prepared_helper,
+                        SelfUpdateHelper::Prepared(&prepared_helper),
                         &selected.path,
                         install_root,
                         host_bundle.as_deref(),
@@ -662,7 +662,7 @@ pub fn start(args: &Args) -> Result<Value> {
                         .as_deref()
                         .ok_or("self-update requires --install-root")?;
                     let mut reserved = launch_self_update_handoff(
-                        &prepared_bootstrapper,
+                        SelfUpdateHelper::Prepared(&prepared_bootstrapper),
                         &selected.path,
                         install_root,
                         host_bundle.as_deref(),
@@ -784,6 +784,28 @@ pub fn start(args: &Args) -> Result<Value> {
                 }));
             }
             "failed" | "applying" => {
+                #[cfg(windows)]
+                if let Some(root) = install_root.as_deref()
+                    && self_update::must_unload_bootstrapper(&selected.path)?
+                {
+                    // The installed executable is mapped until this process exits.
+                    // Reuse the self-update reservation and its parent-exit barrier.
+                    drop(session_lock.take());
+                    let mut reserved = launch_self_update_handoff(
+                        SelfUpdateHelper::Rollback,
+                        &selected.path,
+                        root,
+                        host_bundle.as_deref(),
+                        app_executable_name.as_deref(),
+                        &app_executable,
+                        &passthrough_args,
+                        handoff_context.as_mut(),
+                        None,
+                    )?;
+                    reserved["transactionAction"] = json!("rollback-handoff");
+                    reserved["selectedTransactionFile"] = json!(selected.path);
+                    return Ok(reserved);
+                }
                 let rolled_back = match rollback_transaction_file(&selected.path) {
                     Ok(rolled_back) => rolled_back,
                     Err(error) => {

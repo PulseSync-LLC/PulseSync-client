@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 
 import { BACKGROUND_IPC } from '@common/background'
 import { DESKTOP_CORE_VERSION, DESKTOP_HOST_VERSION } from '@common/desktopRuntime/version'
@@ -92,6 +92,7 @@ const SETTINGS_KEYS = [
     'hardwareAcceleration',
     'deletePextAfterImport',
     'autoUpdateStoreAddons',
+    'windowsNotificationSound',
     'closeAppInTray',
     'devSocket',
     'showDevFrame',
@@ -260,9 +261,12 @@ const createPulseSyncDesktopApi = (): PulseSyncDesktopApi => ({
         applyCloudSnapshot: (session, snapshot, expected) => ipcRenderer.invoke(MainEvents.APPLY_CLOUD_SNAPSHOT, session, snapshot, expected),
         onCloudAddonApplied: listener => subscribePayload(RendererEvents.CLOUD_ADDON_SETTINGS_APPLIED, listener),
         getSnapshot: async () => {
-            const mod = await ipcRenderer.invoke(MainEvents.GET_INSTALLED_MOD_STATE)
+            const [mod, startWithMusic] = await Promise.all([
+                ipcRenderer.invoke(MainEvents.GET_INSTALLED_MOD_STATE),
+                ipcRenderer.invoke(MainEvents.GET_START_WITH_MUSIC),
+            ])
             return {
-                settings: ipcRenderer.sendSync(MainEvents.ELECTRON_STORE_GET, 'settings') ?? {},
+                settings: { ...ipcRenderer.sendSync(MainEvents.ELECTRON_STORE_GET, 'settings'), startWithMusic },
                 mod: mod ?? {},
                 app: ipcRenderer.sendSync(MainEvents.ELECTRON_STORE_GET, 'app') ?? {},
                 addons: ipcRenderer.sendSync(MainEvents.ELECTRON_STORE_GET, 'addons') ?? {},
@@ -270,6 +274,7 @@ const createPulseSyncDesktopApi = (): PulseSyncDesktopApi => ({
         },
 
         updatePreferences: async patch => {
+            if (patch.startWithMusic !== undefined) await ipcRenderer.invoke(MainEvents.SET_START_WITH_MUSIC, patch.startWithMusic)
             applySettingsPatch(patch)
         },
 
@@ -466,7 +471,10 @@ const createPulseSyncDesktopApi = (): PulseSyncDesktopApi => ({
             ipcRenderer.send(MainEvents.ELECTRON_STORE_SET, getCollapsedSettingsSectionsKey(addonId), normalizeCollapsedSettingsSections(sections))
         },
 
-        importPext: filePath => ipcRenderer.invoke(MainEvents.IMPORT_PEXT_FILE, filePath),
+        importPext: (source, fallbackUri) => {
+            const filePath = typeof source === 'string' ? source : webUtils.getPathForFile(source) || fallbackUri
+            return ipcRenderer.invoke(MainEvents.IMPORT_PEXT_FILE, filePath ?? '')
+        },
 
         installStore: request => ipcRenderer.invoke(MainEvents.INSTALL_STORE_ADDON, request),
 
@@ -505,6 +513,8 @@ const createPulseSyncDesktopApi = (): PulseSyncDesktopApi => ({
         files: {
             exists: targetPath => ipcRenderer.invoke(MainEvents.ADDON_FILE_EXISTS, targetPath),
 
+            readConfigText: targetPath => ipcRenderer.invoke(MainEvents.ADDON_CONFIG_READ, targetPath),
+            createSchema: (targetPath, content) => ipcRenderer.invoke(MainEvents.ADDON_SCHEMA_CREATE, targetPath, content),
             readText: (targetPath, encoding) => ipcRenderer.invoke(MainEvents.ADDON_FILE_READ_TEXT, targetPath, encoding),
 
             writeText: (targetPath, content) => ipcRenderer.invoke(MainEvents.ADDON_FILE_WRITE_TEXT, targetPath, content),
@@ -524,6 +534,7 @@ const createPulseSyncDesktopApi = (): PulseSyncDesktopApi => ({
     },
 
     widgets: {
+        getObsStatus: () => ipcRenderer.invoke(MainEvents.CHECK_OBS_WIDGET_INSTALLED, 'status'),
         checkObsInstalled: () => ipcRenderer.invoke(MainEvents.CHECK_OBS_WIDGET_INSTALLED),
 
         downloadObs: () => ipcRenderer.send(MainEvents.DOWNLOAD_OBS_WIDGET),

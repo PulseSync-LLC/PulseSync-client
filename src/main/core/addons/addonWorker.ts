@@ -1,6 +1,6 @@
 import { parentPort } from 'node:worker_threads'
 
-import { extractAddonArchive } from './archive'
+import { extractAddonArchive, packageAddonArchive } from './archive'
 import { sanitizeLegacyScript } from './legacyScriptValidation'
 import { validateWebHostAddonRuntime } from './webHostAddonValidation'
 
@@ -20,6 +20,8 @@ parentPort.on('message', ({ id, request }: AddonWorkerRequestMessage) => {
             }
         } else if (request.operation === 'sanitize') {
             response = { id, ok: true, result: { operation: 'sanitize', blocked: sanitizeLegacyScript(request.content) !== request.content } }
+        } else if (request.operation === 'package') {
+            response = { id, ok: true, result: { operation: 'package', archive: packageAddonArchive(request.addonPath, request.target) } }
         } else if (request.operation === 'extract') {
             response = { id, ok: true, result: { operation: 'extract', packageHash: extractAddonArchive(request.archivePath, request.stagingDir) } }
         } else {
@@ -33,5 +35,6 @@ parentPort.on('message', ({ id, request }: AddonWorkerRequestMessage) => {
             invalidArchive: (error as Error)?.name === 'InvalidAddonArchiveError',
         }
     }
-    parentPort!.postMessage(response)
+    const bytes = response.ok && response.result.operation === 'package' && response.result.archive.bytes
+    parentPort!.postMessage(response, bytes ? [bytes] : [])
 })

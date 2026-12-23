@@ -1,6 +1,10 @@
 export const SETTINGS_DEEP_LINK_SECTIONS = [
     'general',
+    'startup',
+    'account',
     'integrations',
+    'addons',
+    'obs',
     'updates',
     'system',
     'developer',

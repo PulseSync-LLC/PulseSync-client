@@ -3,10 +3,7 @@ export default interface NewsInterface {
     slug: string
     title: string
     description: string
-    content: string
     image: string
     date: number
-    isVisible: boolean
     author: string
-    readTime: number
 }

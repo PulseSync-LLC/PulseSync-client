@@ -17,6 +17,13 @@ on:
         type: string
         default: dev
   workflow_call:
+    secrets:
+      GLITCHTIP_AUTH_TOKEN:
+        required: true
+      ENV_FILE:
+        required: true
+      RENDERER_REPO_TOKEN:
+        required: true
     inputs:
       channel:
         required: true
@@ -29,106 +36,99 @@ on:
         required: false
         type: string
         default: ''
+      stage_only:
+        description: Stage assets for a caller that has already run Desktop Tests
+        type: boolean
+        default: false
+      skip_glitchtip:
+        type: boolean
+        default: false
 
 permissions:
-  contents: write
+  actions: read
+  contents: read
 
 jobs:
-  publish:
+  source:
     runs-on: ubuntu-latest
-    environment: BUILD_PRODUCTION
-    concurrency:
-      group: remote-renderer-publish
-      cancel-in-progress: false
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      sha: ${{ steps.pin.outputs.sha }}
+    steps:
+      - id: pin
+        uses: $/.github/actions/trusted-source
+        with:
+          ref: ${{ inputs.checkout_ref || github.sha }}
 
+  stage:
+    needs: source
+    timeout-minutes: 20
+    concurrency:
+      group: client-stage-renderer-${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' && 'dev' || github.run_id }}
+      cancel-in-progress: ${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' }}
+    environment: BUILD
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ needs.source.outputs.sha }}
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.checkout_ref || github.sha }}
+          ref: ${{ needs.source.outputs.sha }}
           fetch-depth: 0
+          persist-credentials: false
 
-      - name: Set up Node.js for Corepack
-        uses: actions/setup-node@v7
+      - uses: $/.github/actions/setup-node-yarn
         with:
-          node-version: 24
-          check-latest: true
-
-      - name: Prepare Yarn with retries
-        shell: bash
-        run: bash .github/scripts/prepare-corepack.sh
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          check-latest: true
-          cache: yarn
-          cache-dependency-path: '**/yarn.lock'
-
-      - name: Create .env
-        shell: bash
-        env:
-          ENV_FILE: ${{ secrets.ENV_FILE }}
-        run: |
-          if [ -n "$ENV_FILE" ]; then
-            printf '%s' "$ENV_FILE" > .env
-          fi
+          install-mode: none
 
       - name: Install deps
         run: yarn install --immutable
 
-      - name: Require Desktop API version bump
-        run: node scripts/verify-desktop-api-version.mjs
-
-      - name: Typecheck renderer
-        run: yarn typecheck
-
-      - name: Lint renderer
-        run: yarn lint
-
-      - name: Check Sentry CLI
-        run: yarn exec sentry-cli --version
-
-      - name: Publish remote renderer
-        id: renderer_publish
-        run: yarn renderer:publish --channel ${{ inputs.channel }}
+      - name: Check standalone renderer
+        if: ${{ !inputs.stage_only }}
         env:
+          BASE_SHA: ${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' && github.event.before || '' }}
+          HEAD_SHA: ${{ needs.source.outputs.sha }}
+        run: |
+          node scripts/verify-desktop-api-version.mjs
+          yarn typecheck
+          yarn lint
+
+      - name: Build remote renderer without switching either source
+        run: node --import tsx/esm scripts/renderer/remote-renderer.ts stage --channel "$RENDERER_CHANNEL" --out-dir prepared/renderer
+        env:
+          SOURCE_SHA: ${{ needs.source.outputs.sha }}
+          RENDERER_CHANNEL: ${{ inputs.channel }}
           PULSESYNC_REMOTE_RENDERER_BUILD_NUMBER: ${{ inputs.build_number || github.run_id }}
-          GLITCHTIP_SOURCEMAPS: "1"
-          GLITCHTIP_SOURCEMAPS_UPLOAD: "1"
+          GLITCHTIP_SOURCEMAPS: ${{ !inputs.skip_glitchtip && '1' || '0' }}
+          GLITCHTIP_SOURCEMAPS_UPLOAD: ${{ !inputs.skip_glitchtip && '1' || '0' }}
           SENTRY_URL: https://issues.pulsesync.dev
           SENTRY_AUTH_TOKEN: ${{ secrets.GLITCHTIP_AUTH_TOKEN }}
           SENTRY_ORG: ${{ vars.GLITCHTIP_ORG }}
           SENTRY_PROJECT: ${{ vars.GLITCHTIP_PROJECT }}
 
-      - name: Checkout renderer Pages repository
-        uses: actions/checkout@v7
+      - name: Save staged renderer
+        uses: actions/upload-artifact@v7
         with:
-          repository: PulseSync-LLC/PulseSync-renderer
-          token: ${{ secrets.RENDERER_REPO_TOKEN }}
-          ref: gh-pages
-          path: out/github-pages-repository
+          name: staged-renderer-${{ github.run_id }}
+          retention-days: 3
+          path: prepared/renderer/
+          if-no-files-found: error
+          compression-level: 0
+          include-hidden-files: true
 
-      - name: Stage GitHub Pages renderer
-        run: yarn renderer:stage-pages --channel ${{ inputs.channel }} --source out/remote-renderer --target out/github-pages-repository
-
-      - name: Publish GitHub Pages renderer
-        shell: bash
-        working-directory: out/github-pages-repository
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add --all
-          if git diff --cached --quiet; then
-            echo "GitHub Pages renderer is already current."
-            exit 0
-          fi
-          expected_head="$(git rev-parse HEAD)"
-          git checkout --orphan pages-publish
-          git add --all
-          git commit -m "chore: publish renderer $GITHUB_RUN_ID"
-          git push --force-with-lease="gh-pages:$expected_head" origin HEAD:gh-pages
-
-      - name: Verify published renderer endpoints
-        run: |
-          yarn tsx scripts/renderer/remote-renderer.ts verify --channel ${{ inputs.channel }}
-          yarn tsx scripts/renderer/remote-renderer.ts verify --channel ${{ inputs.channel }} --cdn-url https://static.pulsesync.dev/app/${{ inputs.channel }}
+  publish:
+    needs: stage
+    if: ${{ !inputs.stage_only }}
+    uses: ./.github/workflows/publish-release.yml
+    secrets:
+      ENV_FILE: ${{ secrets.ENV_FILE }}
+      RENDERER_REPO_TOKEN: ${{ secrets.RENDERER_REPO_TOKEN }}
+    with:
+      source: ${{ needs.stage.outputs.sha }}
+      channel: ${{ inputs.channel }}
+      renderer_channel: ${{ inputs.channel }}
+      renderer_build: ${{ inputs.build_number || '' }}
+      automatic: ${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' }}

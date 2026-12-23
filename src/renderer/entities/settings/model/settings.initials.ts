@@ -8,6 +8,7 @@ const settingsInitials: SettingsInterface = {
         saveWindowDimensionsOnRestart: true,
         autoStartMusic: false,
         autoStartApp: false,
+        startWithMusic: false,
         hardwareAcceleration: true,
         deletePextAfterImport: false,
         autoUpdateStoreAddons: true,

@@ -12,7 +12,9 @@ import {
     uploadRemoteRendererGlitchTipSourceMaps,
 } from '../glitchtip-sourcemaps.js'
 import { fetchWithRetry } from '../network-retry.js'
+import { sourceSha } from '../release-state.js'
 import { publishDirectoryToS3 } from '../s3-upload.js'
+import { prepareRendererManifest, rendererEntries, rendererForOrigin, type RendererManifest } from './manifest.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const projectRoot = path.resolve(__dirname, '../..')
@@ -30,14 +32,6 @@ type RemoteRendererBuildOptions = {
     channel: RendererChannel
     cdnBaseUrl: string
     outRoot: string
-}
-
-type RendererManifest = {
-    artifactSha256?: string
-    buildNumber: string
-    localizationUrl?: string
-    requiresDesktopApi: string
-    url: string
 }
 
 type RemoteRendererBuildResult = {
@@ -145,7 +139,7 @@ async function readPublishedManifest(options: RemoteRendererBuildOptions): Promi
         },
         { label: `remote renderer ${options.channel} manifest` },
     )
-    if (response.status === 403 || response.status === 404) return null
+    if (response.status === 404) return null
     if (!response.ok) throw new Error(`Cannot read published renderer manifest (${response.status}): ${manifestUrl}`)
 
     const manifest = (await response.json()) as Partial<RendererManifest>
@@ -196,7 +190,7 @@ async function buildRemoteRenderer(options: RemoteRendererBuildOptions, artifact
     process.env.PULSESYNC_REMOTE_RENDERER_CHANNEL = options.channel
     process.env.PULSESYNC_REMOTE_RENDERER_BUILD_NUMBER = options.buildNumber
     process.env.PULSESYNC_REMOTE_RENDERER_OUT_DIR = buildOutDir
-    process.env.PULSESYNC_REMOTE_RENDERER_STATIC_ASSETS_DIR = path.join(options.outRoot, 'assets')
+    process.env.PULSESYNC_REMOTE_RENDERER_STATIC_ASSETS_DIR = path.join(buildOutDir, 'assets')
     process.env.PULSESYNC_REMOTE_RENDERER_BASE = toUrlPathBase(options.cdnBaseUrl, options.buildNumber)
 
     await viteBuild({
@@ -213,6 +207,7 @@ async function buildRemoteRenderer(options: RemoteRendererBuildOptions, artifact
         `${JSON.stringify(
             {
                 buildNumber: options.buildNumber,
+                sourceSha: sourceSha(),
                 url: rendererUrl,
                 localizationUrl,
                 requiresDesktopApi: `^${DESKTOP_API_VERSION}`,
@@ -244,7 +239,8 @@ function readBuildOptions(): RemoteRendererBuildOptions {
 }
 
 async function verifyPublishedRenderer(options: RemoteRendererBuildOptions): Promise<void> {
-    const expected = JSON.parse(fs.readFileSync(path.join(options.outRoot, 'desktop', 'manifest.json'), 'utf8')) as RendererManifest
+    const catalog = JSON.parse(fs.readFileSync(path.join(options.outRoot, 'desktop', 'manifest.json'), 'utf8')) as RendererManifest
+    const expected = rendererEntries(catalog)[0]
     const waitSeconds = Number(argValue('--wait-seconds') ?? '300')
     if (!Number.isFinite(waitSeconds) || waitSeconds < 0 || waitSeconds > 600) throw new Error('--wait-seconds must be between 0 and 600')
     const deadline = Date.now() + waitSeconds * 1000
@@ -261,9 +257,13 @@ async function verifyPublishedRenderer(options: RemoteRendererBuildOptions): Pro
     }
     for (;;) {
         try {
-            const manifest = JSON.parse(
+            const published = JSON.parse(
                 await readText(`${joinUrl(options.cdnBaseUrl, 'desktop', 'manifest.json')}?_=${Date.now()}`),
             ) as RendererManifest
+            const manifest = rendererEntries(published)[0]
+            if (JSON.stringify(published) !== JSON.stringify(rendererForOrigin(catalog, options.cdnBaseUrl))) {
+                throw new Error('Published renderer catalog does not match the prepared set')
+            }
             if (
                 !expected.artifactSha256 ||
                 manifest.artifactSha256 !== expected.artifactSha256 ||
@@ -274,18 +274,21 @@ async function verifyPublishedRenderer(options: RemoteRendererBuildOptions): Pro
             }
             const expectedUrl = joinUrl(options.cdnBaseUrl, 'versions', expected.buildNumber, 'index.html')
             if (manifest.url !== expectedUrl) throw new Error(`Published renderer entry URL does not match ${expectedUrl}`)
-            const html = await readText(expectedUrl)
-            const assetPaths = [...html.matchAll(/<(?:script|link)\b[^>]*\b(?:src|href)="([^"]+)"[^>]*>/gu)].map(match => match[1])
-            if (!/<script\b[^>]*\btype="module"/u.test(html) || !assetPaths.length) throw new Error('Published renderer HTML has no module entry')
-            const versionUrl = joinUrl(options.cdnBaseUrl, 'versions', expected.buildNumber) + '/'
-            await Promise.all(
-                [...new Set(assetPaths)].map(async assetPath => {
-                    const url = new URL(assetPath, expectedUrl).toString()
-                    if (!url.startsWith(versionUrl)) throw new Error(`Renderer HTML references an unexpected asset: ${url}`)
-                    const content = await readText(url)
-                    if (/^\s*(?:<!doctype\s+html|<html\b)/iu.test(content)) throw new Error(`Renderer asset returned HTML: ${url}`)
-                }),
-            )
+            for (const entry of new Map(rendererEntries(published).map(entry => [entry.buildNumber, entry])).values()) {
+                const expectedUrl = entry.url
+                const html = await readText(expectedUrl)
+                const assetPaths = [...html.matchAll(/<(?:script|link)\b[^>]*\b(?:src|href)="([^"]+)"[^>]*>/gu)].map(match => match[1])
+                if (!/<script\b[^>]*\btype="module"/u.test(html) || !assetPaths.length) throw new Error('Published renderer HTML has no module entry')
+                const versionUrl = joinUrl(options.cdnBaseUrl, 'versions', entry.buildNumber) + '/'
+                await Promise.all(
+                    [...new Set(assetPaths)].map(async assetPath => {
+                        const url = new URL(assetPath, expectedUrl).toString()
+                        if (!url.startsWith(versionUrl)) throw new Error(`Renderer HTML references an unexpected asset: ${url}`)
+                        const content = await readText(url)
+                        if (/^\s*(?:<!doctype\s+html|<html\b)/iu.test(content)) throw new Error(`Renderer asset returned HTML: ${url}`)
+                    }),
+                )
+            }
             console.log(`Published renderer ${options.channel}/${expected.buildNumber} is reachable: ${options.cdnBaseUrl}`)
             return
         } catch (error) {
@@ -300,8 +303,11 @@ async function cli(): Promise<void> {
     const command = process.argv[2] || 'build'
     const options = readBuildOptions()
 
-    if (command === 'build') {
+    if (command === 'build' || command === 'stage') {
+        if (command === 'stage') assertGlitchTipSourceMapConfig()
         await buildRemoteRenderer(options)
+        if (command === 'stage')
+            await uploadRemoteRendererGlitchTipSourceMaps(options.buildNumber, joinUrl(options.cdnBaseUrl, 'versions', options.buildNumber))
         return
     }
 
@@ -315,7 +321,8 @@ async function cli(): Promise<void> {
         if (!hasFlag('--no-build')) {
             const fingerprintOptions = { ...options, buildNumber: FINGERPRINT_BUILD_NUMBER }
             const fingerprintBuild = await buildRemoteRenderer(fingerprintOptions)
-            const publishedManifest = await readPublishedManifest(options)
+            const previous = await readPublishedManifest(options)
+            const publishedManifest = previous && rendererEntries(previous)[0]
             if (publishedManifest?.artifactSha256 === fingerprintBuild.artifactSha256) {
                 console.log(
                     `Remote renderer artifact is unchanged; keeping published build ${publishedManifest.buildNumber} (${fingerprintBuild.artifactSha256})`,
@@ -329,6 +336,10 @@ async function cli(): Promise<void> {
         }
 
         const prefix = argValue('--prefix') || process.env.PULSESYNC_REMOTE_RENDERER_S3_PREFIX || `${DEFAULT_S3_PREFIX}/${options.channel}`
+        const manifestFile = path.join(options.outRoot, 'desktop', 'manifest.json')
+        const next = JSON.parse(fs.readFileSync(manifestFile, 'utf8'))
+        const catalog = prepareRendererManifest(rendererEntries(next)[0], await readPublishedManifest(options), [DESKTOP_API_VERSION])
+        fs.writeFileSync(manifestFile, `${JSON.stringify(catalog, null, 4)}\n`)
         await uploadRemoteRendererGlitchTipSourceMaps(options.buildNumber, joinUrl(options.cdnBaseUrl, 'versions', options.buildNumber))
         const publishPlan = await publishDirectoryToS3(options.outRoot, { prefix })
         writePublishOutputs(true, publishPlan.buildNumber, publishPlan.artifactSha256)
@@ -337,7 +348,7 @@ async function cli(): Promise<void> {
 
     console.error(
         [
-            'Usage: tsx scripts/renderer/remote-renderer.ts <build|publish|verify>',
+            'Usage: tsx scripts/renderer/remote-renderer.ts <build|stage|publish|verify>',
             'Options:',
             '  --channel <dev|beta>         Default: dev',
             '  --cdn-url <url>              Default: https://pulsesync.dev/app/<channel>',

@@ -159,6 +159,142 @@
     }
 }
 
+.updatesGroup {
+    flex: none;
+
+    margin-inline: var(--addon-sidebar-inset);
+
+    overflow: clip;
+
+    .addonGroupCards {
+        padding-block-end: 7px;
+    }
+}
+
+.updatesHeader {
+    display: flex;
+
+    height: 34px;
+
+    margin-block-end: 7px;
+
+    overflow: clip;
+
+    background: color-mix(in srgb, var(--success) 7%, var(--surface-secondary));
+    border-radius: 6px;
+
+    button {
+        display: flex;
+
+        align-items: center;
+
+        font-family: inherit;
+
+        white-space: nowrap;
+
+        cursor: pointer;
+
+        border: 0;
+
+        transition: background-color 150ms ease;
+
+        &:focus-visible {
+            outline: 2px solid var(--success);
+            outline-offset: -2px;
+        }
+
+        &:disabled {
+            cursor: default;
+        }
+    }
+}
+
+.updatesToggle {
+    flex: 1;
+
+    gap: 6px;
+
+    min-width: 0;
+
+    padding: 0 6px 0 9px;
+
+    font-size: 13px;
+    font-weight: 700;
+
+    color: var(--text-primary);
+
+    background: transparent;
+
+    &:hover {
+        background: var(--hover);
+    }
+
+    svg:first-child {
+        flex: none;
+
+        color: var(--success);
+    }
+
+    svg:last-child {
+        margin-inline-start: auto;
+
+        color: var(--text-secondary);
+
+        @media (prefers-reduced-motion: no-preference) {
+            transition: transform 180ms ease;
+        }
+    }
+
+    &[aria-expanded='true'] svg:last-child {
+        transform: rotate(90deg);
+    }
+}
+
+.updatesCount {
+    font-size: 12px;
+    font-weight: 600;
+
+    color: color-mix(in srgb, var(--success) 28%, var(--text-secondary));
+}
+
+.updatesHeader .updateAll {
+    flex: none;
+
+    justify-content: center;
+
+    min-width: 42px;
+
+    padding: 0 10px;
+
+    font-size: 12px;
+    font-weight: 800;
+
+    color: var(--success);
+
+    background: color-mix(in srgb, var(--success) 10%, transparent);
+    border-inline-start: 1px solid color-mix(in srgb, var(--success) 16%, transparent);
+
+    &:hover:enabled {
+        background: color-mix(in srgb, var(--success) 18%, transparent);
+    }
+
+    &:disabled {
+        opacity: 0.65;
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+        svg {
+            animation: updating 1s linear infinite;
+        }
+    }
+}
+
+@keyframes updating {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
 .addonList,
 .addonGroups,
 .addonGroupCards {

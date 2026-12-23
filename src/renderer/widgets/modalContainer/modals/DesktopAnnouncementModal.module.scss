@@ -1,0 +1,53 @@
+.modal {
+    max-width: 560px;
+}
+
+.heading {
+    display: flex;
+
+    flex-wrap: wrap;
+
+    gap: 8px;
+
+    align-items: center;
+}
+
+.content {
+    display: grid;
+
+    gap: 12px;
+
+    min-width: 0;
+    max-height: min(50vh, 500px);
+
+    overflow: auto;
+
+    overflow-wrap: anywhere;
+}
+
+.content .markdown {
+    padding: 0;
+
+    font-family: inherit;
+
+    color: var(--text-primary);
+
+    > :first-child {
+        margin-block-start: 0;
+    }
+
+    > :last-child {
+        margin-block-end: 0;
+    }
+}
+
+.image {
+    display: block;
+
+    max-width: 100%;
+    max-height: 320px;
+
+    object-fit: contain;
+
+    border-radius: 12px;
+}

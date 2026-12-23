@@ -9,6 +9,7 @@ import type { ModalName, ModalProviderProps, ModalsContextValue, ModalsState, Mo
 const initialModalsState: ModalsState = {
     [Modals.MOD_CHANGELOG]: { isOpen: false },
     [Modals.MOD_INTEGRITY_REPAIR]: { isOpen: false },
+    [Modals.DESKTOP_ANNOUNCEMENT]: { isOpen: false },
     [Modals.APP_CHANGELOG]: { isOpen: false },
     [Modals.YANDEX_MUSIC_CHANGELOG]: { isOpen: false, currentVersion: null },
     [Modals.LINUX_ASAR_PATH]: { isOpen: false },
@@ -32,7 +33,6 @@ const initialModalsState: ModalsState = {
     },
     [Modals.UNTRUSTED_LOCAL_ADDON_MODAL]: { isOpen: false, addonName: '', onConfirm: null },
     [Modals.SETTINGS]: { isOpen: false, activeSection: undefined },
-    [Modals.UPDATE_CHANNEL_OVERRIDE]: { isOpen: false },
     [Modals.SUBSCRIPTION_GIVEAWAYS]: { isOpen: false },
     [Modals.BASIC_CONFIRMATION]: {
         isOpen: false,

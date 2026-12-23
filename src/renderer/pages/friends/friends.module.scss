@@ -1,0 +1,661 @@
+.page {
+    container: friends-page / inline-size;
+}
+
+.tabs {
+    box-sizing: border-box;
+
+    flex: none;
+
+    width: 100%;
+    min-height: 52px;
+
+    padding: 8px 16px;
+
+    background: var(--surface-secondary);
+    border-block-end: 1px solid var(--border);
+}
+
+.tabs,
+.requestFilters {
+    display: flex;
+
+    flex-wrap: wrap;
+
+    gap: 4px;
+
+    align-items: center;
+
+    > button {
+        min-height: 32px;
+
+        padding-inline: 12px;
+
+        border-radius: 8px;
+    }
+}
+
+.tabs > .tab,
+.requestFilters > button {
+    color: var(--text-secondary);
+
+    &[aria-current='page'] {
+        color: var(--text-primary);
+
+        background: var(--surface-elevated);
+    }
+}
+
+.tabs > .addFriend {
+    margin-inline-start: auto;
+}
+
+.workspace {
+    display: grid;
+
+    flex: 1 1 0;
+
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-columns: clamp(216px, 24%, 284px) minmax(0, 1fr);
+
+    width: 100%;
+    min-width: 0;
+    min-height: 0;
+
+    background: var(--background);
+}
+
+.sidebar {
+    display: flex;
+
+    flex-direction: column;
+
+    min-height: 0;
+
+    background: var(--surface-secondary);
+    border-inline-end: 1px solid var(--border);
+}
+
+.workspace[data-has-profile='false'] {
+    grid-template-columns: minmax(0, 1fr);
+
+    .sidebar {
+        border: 0;
+    }
+}
+
+.searchBar,
+.requestFilters {
+    box-sizing: border-box;
+
+    flex: none;
+
+    width: 100%;
+
+    padding: 8px 16px;
+
+    background: var(--surface-primary);
+    border-block-end: 1px solid var(--border);
+}
+
+.searchBar .search {
+    box-sizing: border-box;
+
+    width: 100%;
+    max-width: 420px;
+    min-height: 40px;
+
+    padding: 0 6px 0 12px;
+
+    background: var(--background);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+
+    &:focus-within {
+        border-color: var(--border-hover);
+    }
+}
+
+.sidebarScroll {
+    flex: 1 1 0;
+
+    min-height: 0;
+}
+
+.scrollContent {
+    height: 100%;
+    min-height: 0;
+}
+
+.directory {
+    box-sizing: border-box;
+    display: flex;
+
+    flex-direction: column;
+
+    min-height: 100%;
+
+    padding: 12px;
+}
+
+.list,
+.skeletons {
+    display: grid;
+
+    gap: 5px;
+
+    padding: 0;
+    margin: 0;
+
+    list-style: none;
+}
+
+.skeletonRow {
+    box-sizing: border-box;
+    display: grid;
+
+    grid-template-columns: minmax(0, 1fr) auto;
+
+    align-items: center;
+
+    min-height: 44px;
+
+    padding-inline: 9px 4px;
+}
+
+.skeletonIdentity {
+    display: grid;
+
+    gap: 5px;
+}
+
+.skeletonActions {
+    display: flex;
+}
+
+.row {
+    box-sizing: border-box;
+    display: flex;
+
+    align-items: center;
+
+    min-width: 0;
+    min-height: 44px;
+
+    padding-inline-end: 3px;
+
+    border: 1px solid transparent;
+    border-radius: 8px;
+
+    &:hover:not([data-selected='true']) {
+        background: var(--hover);
+    }
+
+    &[data-selected='true'] {
+        background: var(--surface-elevated);
+        border-color: var(--border-hover);
+    }
+
+    &:has(> .person:focus-visible) {
+        outline: 2px solid var(--border-hover);
+        outline-offset: -2px;
+    }
+}
+
+.row[data-selected] > .person {
+    flex: 1 1 auto;
+
+    justify-content: flex-start;
+
+    min-width: 0;
+    min-height: 42px;
+
+    padding: 3px 8px;
+
+    font-size: 13px;
+    font-weight: 700;
+
+    color: var(--text-primary);
+
+    text-align: start;
+
+    background: transparent;
+
+    &:is(:hover, :active):not(:disabled) {
+        background: transparent;
+
+        transform: none;
+    }
+
+    > span:last-child {
+        min-width: 0;
+    }
+}
+
+.personContent {
+    display: grid;
+
+    grid-template-columns: 32px minmax(0, 1fr);
+
+    gap: 9px;
+
+    align-items: center;
+}
+
+.personContent .rowAvatar {
+    width: 32px;
+    min-width: 32px;
+    height: 32px;
+}
+
+.personName {
+    display: block;
+
+    overflow: hidden;
+    text-overflow: ellipsis;
+
+    white-space: nowrap;
+}
+
+.personIdentity {
+    display: grid;
+
+    gap: 2px;
+
+    min-width: 0;
+
+    line-height: 1.15;
+}
+
+.personHandle {
+    overflow: hidden;
+    text-overflow: ellipsis;
+
+    font-size: 11px;
+    font-weight: 500;
+
+    color: var(--text-secondary);
+
+    white-space: nowrap;
+}
+
+.notice {
+    display: grid;
+
+    gap: 8px;
+
+    justify-items: start;
+
+    padding: 8px 12px;
+    margin: 0;
+}
+
+.emptyState {
+    box-sizing: border-box;
+    display: grid;
+
+    gap: 12px;
+
+    justify-items: center;
+
+    width: min(100%, 400px);
+
+    padding: 24px;
+    margin: auto;
+
+    text-align: center;
+
+    background: var(--surface-tertiary);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+}
+
+.emptyIcon {
+    display: grid;
+
+    place-items: center;
+
+    width: 44px;
+    height: 44px;
+
+    color: var(--text-secondary);
+
+    background: var(--surface-elevated);
+    border-radius: 10px;
+}
+
+.emptyText {
+    margin: 0;
+}
+
+.pagination {
+    display: flex;
+
+    flex: none;
+
+    gap: 4px;
+
+    justify-content: flex-end;
+
+    padding: 5px 8px;
+
+    border-block-start: 1px solid var(--border);
+}
+
+.profileScroll {
+    min-width: 0;
+    min-height: 0;
+
+    container: friends-profile / inline-size;
+
+    background: var(--surface-primary);
+}
+
+.summary {
+    box-sizing: border-box;
+    display: grid;
+
+    gap: 12px;
+
+    width: min(100%, 912px);
+
+    padding: clamp(12px, 3cqi, 24px);
+    margin-inline: auto;
+}
+
+.profileCard {
+    --profile-avatar-size: clamp(62px, 11cqi, 80px);
+    --profile-inset: clamp(12px, 3cqi, 20px);
+
+    min-width: 0;
+
+    background: var(--surface-secondary);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+}
+
+.cover {
+    width: 100%;
+    height: clamp(96px, 22cqi, 176px);
+
+    overflow: hidden;
+
+    background: var(--surface-elevated);
+    border-radius: 13px 13px 0 0;
+}
+
+.coverImage {
+    display: block;
+
+    width: 100%;
+    height: 100%;
+
+    object-fit: cover;
+}
+
+.identityRow {
+    display: grid;
+
+    grid-template-columns: var(--profile-avatar-size) minmax(0, 1fr) auto;
+
+    gap: 12px;
+
+    align-items: start;
+
+    padding: 0 var(--profile-inset) 14px;
+}
+
+.openProfileAction {
+    justify-self: end;
+
+    padding-block-start: 10px;
+}
+
+.profileAvatarFrame {
+    position: relative;
+
+    box-sizing: border-box;
+
+    width: var(--profile-avatar-size);
+    height: var(--profile-avatar-size);
+
+    margin-block-start: -22px;
+
+    background: var(--surface-secondary);
+    border: 4px solid var(--surface-secondary);
+    border-radius: 14px;
+}
+
+.profileAvatarFrame .profileAvatar {
+    box-sizing: border-box;
+
+    width: 100%;
+    height: 100%;
+
+    border-radius: 10px;
+}
+
+.profilePresenceTarget {
+    position: absolute;
+    inset-block-end: -2px;
+    inset-inline-end: -2px;
+}
+
+.profilePresence {
+    box-sizing: border-box;
+    display: block;
+
+    width: 16px;
+    height: 16px;
+
+    background: var(--text-muted);
+    border: 3px solid var(--surface-secondary);
+    border-radius: 50%;
+
+    &[data-online='true'] {
+        background: var(--success);
+    }
+}
+
+.identityActions {
+    display: flex;
+
+    flex-wrap: wrap;
+
+    gap: 8px;
+
+    align-items: flex-start;
+
+    padding: 12px var(--profile-inset);
+
+    border-block-start: 1px solid var(--border);
+
+    &:empty {
+        display: none;
+    }
+}
+
+@container friends-profile (width < 490px) {
+    .identityRow {
+        grid-template-columns: var(--profile-avatar-size) minmax(0, 1fr);
+    }
+
+    .openProfileAction {
+        grid-column: 1 / -1;
+
+        justify-self: start;
+
+        padding-block-start: 0;
+    }
+}
+
+.profileCopy {
+    display: grid;
+
+    gap: 2px;
+
+    min-width: 0;
+
+    padding-block-start: 9px;
+
+    overflow-wrap: anywhere;
+}
+
+.profileTextSkeleton {
+    display: flex;
+
+    align-items: center;
+
+    min-height: 1lh;
+}
+
+.profileDetails {
+    display: grid;
+
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+
+    gap: 12px;
+
+    overflow-wrap: anywhere;
+
+    &:empty {
+        display: none;
+    }
+
+    > .notice {
+        grid-column: 1 / -1;
+    }
+}
+
+.track {
+    display: grid;
+
+    grid-template-columns: 36px minmax(0, 1fr) auto;
+
+    gap: 10px;
+
+    align-items: center;
+
+    min-width: 0;
+
+    padding: 12px 14px;
+
+    background: var(--surface-secondary);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+}
+
+.trackIcon {
+    display: grid;
+
+    place-items: center;
+
+    width: 36px;
+    height: 36px;
+
+    color: var(--text-secondary);
+
+    background: var(--surface-elevated);
+    border-radius: 6px;
+}
+
+.trackCopy {
+    display: grid;
+
+    gap: 2px;
+
+    min-width: 0;
+}
+
+.trackCopy .trackTitle {
+    font-weight: 700;
+}
+
+.metadata {
+    display: flex;
+
+    flex-wrap: wrap;
+
+    gap: 10px 16px;
+
+    align-content: center;
+
+    min-width: 0;
+
+    padding: 12px 14px;
+    margin: 0;
+
+    background: var(--surface-secondary);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+
+    > div {
+        flex: 1 1 120px;
+
+        min-width: 0;
+    }
+
+    dd {
+        margin: 2px 0 0;
+
+        font-weight: 700;
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .row {
+        transition:
+            background-color 160ms ease-out,
+            border-color 160ms ease-out;
+    }
+
+    .skeletons,
+    .list,
+    .emptyState,
+    .profilePresenceTarget,
+    .track,
+    .metadata:not([aria-hidden='true']) {
+        animation: friends-reveal 180ms ease-out both;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .skeletons .skeletonShape,
+    .summary .skeletonShape {
+        background: var(--skeleton-base);
+
+        animation: none;
+    }
+}
+
+@keyframes friends-reveal {
+    from {
+        opacity: 0;
+    }
+
+    to {
+        opacity: 1;
+    }
+}
+
+@container friends-page (width < 730px) {
+    .workspace {
+        grid-template-rows: minmax(0, 34%) minmax(0, 1fr);
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .sidebar {
+        border-block-end: 1px solid var(--border);
+        border-inline-end: 0;
+    }
+
+    .workspace[data-has-profile='false'] {
+        grid-template-rows: minmax(0, 1fr);
+    }
+}
+
+@container friends-page (width < 410px) {
+    .tabs > .addFriend {
+        margin-inline-start: 0;
+    }
+}

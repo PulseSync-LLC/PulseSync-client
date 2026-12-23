@@ -1,11 +1,14 @@
-import { lazy, useContext, useEffect, useMemo, useState } from 'react'
+import { lazy, useContext, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 
 import { CssVarsProvider } from '@mui/joy'
 import { useTranslation } from 'react-i18next'
 import { RouterProvider } from 'react-router/dom'
 
+import { ClientUpdateChannelProvider } from '@app/providers/ClientUpdateChannelProvider'
 import { CLIENT_EXPERIMENTS, ExperimentsProvider, useExperiments } from '@app/providers/experiments'
 import LegacyAddonRestrictionsController from '@app/providers/experiments/LegacyAddonRestrictionsController'
+import FriendsProvider from '@app/providers/FriendsProvider'
+import ListeningNotificationsProvider from '@app/providers/ListeningNotificationsProvider'
 import ListeningProvider from '@app/providers/ListeningProvider'
 import { useModalContext } from '@app/providers/modal'
 import { NewsProvider } from '@app/providers/news'
@@ -13,8 +16,8 @@ import { NotificationsProvider } from '@app/providers/notifications'
 import PlayerProvider from '@app/providers/PlayerProvider'
 import { useSocketContext } from '@app/providers/socket'
 import { LayoutInstallersContext, useLayoutInstallers } from '@widgets/layout/model/useLayoutInstallers'
+import DesktopAnnouncementModal from '@widgets/modalContainer/modals/DesktopAnnouncementModal'
 import ModIntegrityRepairModal from '@widgets/modalContainer/modals/ModIntegrityRepairModal'
-import UpdateChannelOverrideModal from '@widgets/modalContainer/modals/UpdateChannelOverrideModal'
 import Preloader from '@widgets/preloader'
 import { useCloudSettings } from '@features/settings/model/useCloudSettings'
 import UserContext from '@entities/user/model/context'
@@ -27,11 +30,11 @@ import type { UserContextValue } from '@entities/user/model/context/types'
 const SettingsModal = lazy(() => import('@widgets/modalContainer/modals/SettingsModal'))
 const ExtensionPublicationModal = lazy(() => import('@widgets/modalContainer/modals/ExtensionPublicationModal'))
 
-function BackgroundPreferencesBridge() {
+function BackgroundPreferencesBridge({ router }: Pick<AppProvidersProps, 'router'>) {
     const { user, loading: appLoading, isModUpdating, addons } = useContext(UserContext)
     const { loading, isExperimentEnabled, localOverrides } = useExperiments()
     const { Modals, isModalOpen } = useModalContext()
-    const [route, setRoute] = useState(() => window.location.hash.slice(1).split('?')[0])
+    const route = useSyncExternalStore(router.subscribe, () => router.state.location.pathname)
     const [hasDraftOrDialog, setHasDraftOrDialog] = useState(false)
     const modalOpen = Object.values(Modals).some(modal => isModalOpen(modal))
     const trackSendingEnabled = isExperimentEnabled(CLIENT_EXPERIMENTS.ClientTrackSending, false)
@@ -80,12 +83,6 @@ function BackgroundPreferencesBridge() {
             document.removeEventListener('input', inspect)
             document.removeEventListener('change', inspect)
         }
-    }, [])
-
-    useEffect(() => {
-        const changed = () => setRoute(window.location.hash.slice(1).split('?')[0])
-        window.addEventListener('hashchange', changed)
-        return () => window.removeEventListener('hashchange', changed)
     }, [])
 
     useEffect(() => {
@@ -149,8 +146,8 @@ export default function AppProviders({
     setMusicInstalled,
     musicVersion,
     setMusicVersion,
-    widgetInstalled,
-    setWidgetInstalled,
+    widgetStatus,
+    setWidgetStatus,
     app,
     setApp,
     isAppDeprecated,
@@ -207,8 +204,8 @@ export default function AppProviders({
             setMusicInstalled,
             musicVersion,
             setMusicVersion,
-            widgetInstalled,
-            setWidgetInstalled,
+            widgetStatus,
+            setWidgetStatus,
             socketConnected,
             app,
             setApp,
@@ -252,7 +249,7 @@ export default function AppProviders({
             updateAvailable,
             user,
             isAutonomousMode,
-            widgetInstalled,
+            widgetStatus,
         ],
     )
 
@@ -262,21 +259,38 @@ export default function AppProviders({
                 <DeferredPublicationModal />
                 <NewsProvider key={user.id} enabled={!loading}>
                     <ExperimentsProvider userId={user.id} userPerm={user.perms} enabled={!loading}>
-                        <BackgroundPreferencesBridge />
+                        <BackgroundPreferencesBridge router={router} />
                         <ListeningProvider>
                             <LegacyAddonRestrictionsController addons={addons} onChange={onLegacyAddonRestrictionsChange} user={user} />
-                            <DeferredSettingsModal onNavigate={path => void router.navigate(path)} />
-                            <UpdateChannelOverrideModal />
-                            <NotificationsProvider value={notificationsValue}>
-                                <PlayerProvider>
-                                    <CssVarsProvider>
-                                        <ModIntegrityRepairModal onReinstall={modInstallers.startUpdate} ready={localSettingsReady} />
-                                        <LayoutInstallersContext.Provider value={modInstallers}>
-                                            {localSettingsReady ? <RouterProvider router={router} /> : <Preloader />}
-                                        </LayoutInstallersContext.Provider>
-                                    </CssVarsProvider>
-                                </PlayerProvider>
-                            </NotificationsProvider>
+                            <ClientUpdateChannelProvider>
+                                <DeferredSettingsModal onNavigate={path => void router.navigate(path)} />
+                                <NotificationsProvider value={notificationsValue}>
+                                    <PlayerProvider>
+                                        <CssVarsProvider>
+                                            <ModIntegrityRepairModal onReinstall={modInstallers.startUpdate} ready={localSettingsReady} />
+                                            {localSettingsReady && !loading && !isAutonomousMode && user.id !== '-1' && (
+                                                <DesktopAnnouncementModal
+                                                    key={user.id}
+                                                    userId={user.id}
+                                                    version={app.info.version}
+                                                    onNavigate={path => void router.navigate(path)}
+                                                />
+                                            )}
+                                            <LayoutInstallersContext.Provider value={modInstallers}>
+                                                <FriendsProvider>
+                                                    <ListeningNotificationsProvider
+                                                        key={user.id}
+                                                        userId={user.id}
+                                                        onNavigate={() => void router.navigate('/joint')}
+                                                    >
+                                                        {localSettingsReady ? <RouterProvider router={router} /> : <Preloader />}
+                                                    </ListeningNotificationsProvider>
+                                                </FriendsProvider>
+                                            </LayoutInstallersContext.Provider>
+                                        </CssVarsProvider>
+                                    </PlayerProvider>
+                                </NotificationsProvider>
+                            </ClientUpdateChannelProvider>
                         </ListeningProvider>
                     </ExperimentsProvider>
                 </NewsProvider>

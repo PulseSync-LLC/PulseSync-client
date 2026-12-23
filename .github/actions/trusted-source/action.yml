@@ -1,0 +1,52 @@
+name: Resolve a trusted client revision
+description: Pin a release source reachable from dev or main before any privileged job runs
+inputs:
+  ref:
+    description: dev, main, a version tag or a full commit SHA
+    required: true
+outputs:
+  sha:
+    description: Verified commit SHA
+    value: ${{ steps.resolve.outputs.sha }}
+runs:
+  using: composite
+  steps:
+    - id: resolve
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        SOURCE_REF: ${{ inputs.ref }}
+      run: |
+        set -euo pipefail
+        version='^v?[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)*$'
+        if [[ "$GITHUB_REF" != refs/heads/dev && "$GITHUB_REF" != refs/heads/main ]]; then
+          if [[ "$GITHUB_REF" != refs/tags/* || ! "$GITHUB_REF_NAME" =~ $version ]]; then
+            echo '::error::Run this workflow from dev, main or a release tag.'
+            exit 1
+          fi
+        fi
+        repo="repos/$GITHUB_REPOSITORY"
+        case "$SOURCE_REF" in
+          dev|main|refs/heads/dev|refs/heads/main)
+            sha="$(gh api "$repo/git/ref/heads/${SOURCE_REF##*/}" --jq .object.sha)" ;;
+          *)
+            if [[ "$SOURCE_REF" =~ ^[0-9a-f]{40}$ ]]; then
+              sha="$SOURCE_REF"
+            elif [[ "${SOURCE_REF#refs/tags/}" =~ $version ]]; then
+              sha="$(gh api "$repo/commits/refs/tags/${SOURCE_REF#refs/tags/}" --jq .sha)"
+            else
+              echo '::error::Select dev, main, a release tag or a full trusted SHA.'
+              exit 1
+            fi ;;
+        esac
+        [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+        for branch in dev main; do
+          status="$(gh api "$repo/compare/$sha...$branch" --jq .status)"
+          if [[ "$status" == identical || "$status" == ahead ]]; then
+            echo "sha=$sha" >> "$GITHUB_OUTPUT"
+            echo "Verified $sha against $branch." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+        done
+        echo '::error::The selected commit is not part of dev or main.'
+        exit 1

@@ -407,7 +407,7 @@ fn same_snapshot_channel(left: &RuntimeSnapshotV3, right: &RuntimeSnapshotV3) ->
         .is_none_or(|(left, right)| left == right)
 }
 
-fn validate_lifecycle(state: &InstallStateV3) -> Result<()> {
+pub(crate) fn validate_lifecycle(state: &InstallStateV3) -> Result<()> {
     for snapshot in [
         Some(&state.latest),
         Some(&state.running),

@@ -101,7 +101,11 @@ pub fn rollback_transaction_file(transaction_file: &Path) -> Result<Value> {
     let mut rolled_back = Vec::new();
     for artifact in artifacts.into_iter().rev() {
         let rollback_status = if artifact.backup_path.exists() {
-            remove_target(&artifact.target_path)?;
+            // Replace the launcher in one operation. Unlinking it first can leave
+            // the installation without an entry point if the restore fails.
+            if artifact.key != "bootstrapper" || artifact.action != "replace-file" {
+                remove_target(&artifact.target_path)?;
+            }
             if let Some(parent) = artifact.target_path.parent() {
                 fs::create_dir_all(parent)?;
             }

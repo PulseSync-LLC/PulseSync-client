@@ -1,4 +1,3 @@
-import os from 'node:os'
 import { fileURLToPath } from 'node:url'
 
 import * as fs from 'original-fs'
@@ -11,11 +10,13 @@ import logger from '../../shared/logger'
 import { CACHE_DIR } from '../constants/paths'
 import { requirePulseSyncNative } from '../nativeModules/pulsesyncNative'
 import { getState } from '../state'
+import { getInstalledYmMetadata, isYandexMusicRunning, launchYandexMusic } from '../utils/appUtils'
 import { isLinuxAccessError } from '../utils/appUtils/elevation'
 import { resetProgress, sendToRenderer } from './download.helpers'
-import { beginInstalledModMutation, isInstalledModMutationInProgress, readInstalledAsarChecksum } from './integrity'
-import { ensureBackup, ensureLinuxModPath, installPreparedAsarAndPatchBundle, resolveBasePaths } from './mod-files'
-import { closeMusicIfRunning, persistInstalledModState, sendSuccessAfterLaunch } from './mod-manager.helpers'
+import { hasPendingModRecovery, installModArtifacts } from './installTransaction'
+import { beginInstalledModMutation, isInstalledModMutationInProgress, normalizeAsarChecksum } from './integrity'
+import { ensureLinuxModPath, resolveBasePaths } from './mod-files'
+import { closeMusicIfRunning, sendSuccessAfterLaunch } from './mod-manager.helpers'
 import { downloadAndExtractUnpacked } from './network'
 import { prepareAsarArtifactInWorker } from './network/artifactWorkerClient'
 import { resolveInstallModMatch } from './network/modCatalog'
@@ -214,8 +215,12 @@ const runInstallModUpdateFromAsar = async (
             return { success: false, type: 'unknown_checksum', error }
         }
 
-        if (matchedMod.channel === 'branch' && (!window || !matchedMod.downloadUnpackedUrl || !matchedMod.unpackedChecksum)) {
-            throw new Error('Branch update requires a window and verified unpacked artifact')
+        const unpackedChecksum = normalizeAsarChecksum(matchedMod.unpackedChecksum)
+        if (
+            (matchedMod.unpackedChecksum && !unpackedChecksum) ||
+            (matchedMod.channel === 'branch' && (!matchedMod.downloadUnpackedUrl || !unpackedChecksum))
+        ) {
+            throw new Error(t('main.modNetwork.integrityError'))
         }
         if (matchedMod.downloadUnpackedUrl && typeof requirePulseSyncNative().validateAsarUnpacked !== 'function') {
             const error = t('main.modNetwork.patchError')
@@ -224,61 +229,71 @@ const runInstallModUpdateFromAsar = async (
         }
 
         const paths = await ensureLinuxModPath(await resolveBasePaths())
-        wasClosed = await closeMusicIfRunning(window)
-        await ensureBackup(paths)
-
-        const preparedAsarPath = path.join(os.tmpdir(), `pulsesync-local-${process.pid}-${Date.now()}.asar`)
-        let patched = false
-        let preparedChecksum: string
-        try {
-            const prepared = await prepareAsarArtifactInWorker({
-                archivePath: asarPath,
-                archiveExtension: path.extname(asarPath).toLowerCase(),
-                expectedChecksum: incomingChecksum,
-                outputPath: preparedAsarPath,
-            })
-            preparedChecksum = prepared.preparedChecksum
-            patched = await installPreparedAsarAndPatchBundle(paths.modAsar, prepared.preparedPath, paths.backupAsar)
-        } finally {
-            await fs.promises.rm(preparedAsarPath, { force: true }).catch(() => {})
-        }
-
-        if (!patched) {
-            const error = t('main.modNetwork.patchError')
-            sendInstallFailure(window, { error, type: 'patch_error' })
-            return { success: false, type: 'patch_error', error }
-        }
-
-        const resolvedChecksum = await readInstalledAsarChecksum(paths.modAsar)
-        if (resolvedChecksum !== preparedChecksum) {
-            const error = t('main.modNetwork.integrityError')
-            sendInstallFailure(window, { error, type: 'checksum_mismatch' })
-            return { success: false, type: 'checksum_mismatch', error }
-        }
-
-        if (matchedMod.downloadUnpackedUrl && window) {
-            const unpackedOk = await downloadAndExtractUnpacked(
-                window,
-                matchedMod.downloadUnpackedUrl,
-                path.join(os.tmpdir(), `pulsesync-unpacked-${process.pid}-${Date.now()}.zip`),
-                path.join(os.tmpdir(), `pulsesync-unpacked-${process.pid}-${Date.now()}`),
-                path.join(path.dirname(paths.modAsar), 'app.asar.unpacked'),
-                matchedMod.unpackedChecksum,
-                CACHE_DIR,
-            )
-            if (!unpackedOk) return { success: false, type: 'unpacked_install_error' }
-        }
-
-        await persistInstalledModState(paths, matchedMod, preparedChecksum, incomingChecksum)
+        const ymMetadata = await getInstalledYmMetadata()
+        const installed = await installModArtifacts(
+            paths,
+            async (asar, unpacked) => {
+                const prepared = await prepareAsarArtifactInWorker({
+                    archivePath: asarPath,
+                    archiveExtension: path.extname(asarPath).toLowerCase(),
+                    expectedChecksum: incomingChecksum,
+                    outputPath: asar,
+                })
+                if (matchedMod.downloadUnpackedUrl) {
+                    if (!window) throw new Error(t('main.modNetwork.unpackedDownloadError'))
+                    const directory = path.dirname(asar)
+                    const unpackedOk = await downloadAndExtractUnpacked(
+                        window,
+                        matchedMod.downloadUnpackedUrl,
+                        path.join(directory, 'unpacked.download'),
+                        path.join(directory, 'extract'),
+                        unpacked,
+                        unpackedChecksum ?? undefined,
+                        CACHE_DIR,
+                    )
+                    if (!unpackedOk) return null
+                }
+                return {
+                    replaceUnpacked: Boolean(matchedMod.downloadUnpackedUrl),
+                    musicVersion: matchedMod.realMusicVersion || matchedMod.musicVersion,
+                    mod: {
+                        ...State.get('mod'),
+                        version: matchedMod.modVersion,
+                        musicVersion: ymMetadata?.version ?? matchedMod.musicVersion,
+                        realMusicVersion: matchedMod.realMusicVersion,
+                        name: matchedMod.name,
+                        installed: true,
+                        checksum: prepared.preparedChecksum,
+                        releaseChecksum: incomingChecksum,
+                        releaseSource: matchedMod.source,
+                        asarPath: paths.modAsar,
+                        unpackedChecksum: unpackedChecksum ?? '',
+                        sourceType: matchedMod.channel === 'branch' ? 'branch' : 'stable',
+                        branch: matchedMod.channel === 'branch' ? (matchedMod.branch ?? '') : '',
+                        commit: matchedMod.channel === 'branch' ? (matchedMod.commit ?? '') : '',
+                    },
+                }
+            },
+            async () => {
+                wasClosed = await closeMusicIfRunning(window)
+                return true
+            },
+        )
+        if (!installed) return { success: false, type: 'unpacked_install_error' }
 
         finishMutation()
         await sendSuccessAfterLaunch(window, wasClosed, RendererEvents.DOWNLOAD_SUCCESS, { success: true })
-        logger.modManager.info(
-            `[INSTALL_MOD_UPDATE_FROM:${source}] Installed from ${asarPath} -> ${paths.modAsar} as mod ${matchedMod.modVersion} (${resolvedChecksum})`,
-        )
+        logger.modManager.info(`[INSTALL_MOD_UPDATE_FROM:${source}] Installed from ${asarPath} -> ${paths.modAsar} as mod ${matchedMod.modVersion}`)
         return { success: true, path: asarPath }
     } catch (error: any) {
         logger.modManager.error(`[INSTALL_MOD_UPDATE_FROM:${source}] Failed to install ${asarPath}`, error)
+        if (wasClosed && !hasPendingModRecovery()) {
+            try {
+                if (!(await isYandexMusicRunning())) await launchYandexMusic()
+            } catch (reopenError) {
+                logger.modManager.warn('Failed to reopen Yandex Music after local mod update', reopenError)
+            }
+        }
         if (error?.code === 'file_not_found') {
             const message =
                 typeof error?.message === 'string' && error.message ? error.message : t('main.modManager.modAsarNotFound', { name: 'app.asar' })

@@ -1119,6 +1119,21 @@ pub fn stage_artifacts(
         let artifact_count = selected.len();
         let mut bytes_completed = 0_u64;
         let last_bytes_read = Cell::new(0_u64);
+        // Start the shared scale before the first transfer, even if it finishes in one read.
+        if let Some((key, ..)) = selected.first()
+            && let Some(total) = bytes_total.filter(|total| *total > 0)
+        {
+            reporter.emit(InstallWorkflowEvent::artifact_progress(
+                "downloading",
+                "Starting download",
+                key.as_str(),
+                1,
+                artifact_count,
+                0,
+                Some(total),
+                None,
+            ));
+        }
         for (index, (key, artifact, file_set, file_plan)) in selected.into_iter().enumerate() {
             let progress_weight = file_plan
                 .as_ref()

@@ -3,6 +3,7 @@ import React, { lazy, Suspense, useContext } from 'react'
 import { createHashRouter, Navigate } from 'react-router'
 
 import { CLIENT_EXPERIMENTS, useExperiments } from '@app/providers/experiments'
+import { useFriends } from '@app/providers/FriendsProvider'
 import { useListening } from '@app/providers/ListeningProvider'
 import HomePage from '@pages/home'
 import Preloader from '@widgets/preloader'
@@ -13,6 +14,7 @@ const Dev = lazy(() => import('@pages/dev'))
 const AuthPage = lazy(() => import('@pages/auth'))
 const CallbackPage = lazy(() => import('@pages/auth/callback'))
 const UsersPage = lazy(() => import('@pages/users'))
+const FriendsPage = lazy(() => import('@pages/friends'))
 const ExtensionPage = lazy(() => import('@pages/extension'))
 const JointPage = lazy(() => import('@pages/joint'))
 const StorePage = lazy(() => import('@pages/store'))
@@ -81,6 +83,13 @@ function JointRoute() {
     return <JointPage />
 }
 
+function FriendsRoute() {
+    const { available, loading } = useFriends()
+    if (loading) return null
+    if (!available) return <Navigate to="/home" replace />
+    return <FriendsPage />
+}
+
 export function createAppRouter() {
     return createHashRouter([
         { path: '/', element: <Navigate to="/home" replace /> },
@@ -97,6 +106,7 @@ export function createAppRouter() {
         { path: '/dev', element: withErrorBoundary(<Dev />) },
         { path: '/auth/callback', element: withErrorBoundary(<CallbackPage />) },
         { path: '/users', element: withErrorBoundary(<UsersRoute />) },
+        { path: '/friends', element: withErrorBoundary(<FriendsRoute />) },
         {
             path: '/:contactId',
             element: withErrorBoundary(

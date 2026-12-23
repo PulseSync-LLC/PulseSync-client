@@ -55,29 +55,6 @@ export async function ensureBackup(paths: Paths): Promise<void> {
     logger.modManager.info(`Backup created ${path.basename(source)} -> ${path.basename(paths.backupAsar)}`)
 }
 
-export async function installPreparedAsarAndPatchBundle(
-    savePath: string,
-    preparedAsarPath: string,
-    backupPath: string,
-    allowMusicReinstall = true,
-): Promise<boolean> {
-    await copyFile(preparedAsarPath, savePath)
-
-    const patcher = new AsarPatcher(path.resolve(path.dirname(savePath), '..', '..'))
-    let ok: boolean
-    try {
-        ok = await patcher.patch(() => {}, allowMusicReinstall)
-    } catch (error) {
-        HandleErrorsElectron.handleError('mod-files', 'installPreparedAsarAndPatchBundle', 'patch', error)
-        ok = false
-    }
-    if (!ok) {
-        if (fs.existsSync(backupPath)) await copyFile(backupPath, savePath)
-        return false
-    }
-    return true
-}
-
 export async function restoreWindowsIntegrity(paths: Paths): Promise<void> {
     try {
         const exePath = path.join(process.env.LOCALAPPDATA || '', 'Programs', 'YandexMusic', 'Яндекс Музыка.exe')

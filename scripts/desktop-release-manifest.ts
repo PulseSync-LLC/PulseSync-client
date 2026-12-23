@@ -12,6 +12,7 @@ import semver from 'semver'
 import { DESKTOP_API_VERSION } from '../src/common/desktopApi/version.js'
 import { componentContainerName, readRuntimeComponentMetadata } from './component-layout.js'
 import { fetchWithRetry } from './network-retry.js'
+import { sourceSha as releaseSourceSha } from './release-state.js'
 import { readPublishedDesktopManifest } from './s3-upload.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -69,6 +70,7 @@ type DeltaArtifact = {
 }
 
 type BootstrapperUpdateManifest = {
+    sourceSha: string
     channel: string
     deprecatedVersions?: string[] | null
     minClientVersion?: string | null
@@ -344,6 +346,19 @@ function getPublishedBootstrapper(manifest: BootstrapperUpdateManifest | null, c
     return bootstrapper
 }
 
+export function verifyBootstrapperReuse(
+    proofs: Record<string, { sourceSha: string; channel: string; sha256: string }>,
+    sourceSha: string,
+    channel: string,
+    dist: string,
+    sha256: string,
+): void {
+    const verified = proofs[dist]
+    if (verified?.sourceSha !== sourceSha || verified?.channel !== channel || verified?.sha256 !== sha256) {
+        throw new Error(`Bootstrapper inputs were not verified against this published binary for ${dist}`)
+    }
+}
+
 export async function reusePublishedBootstrapper(executablePath: string, options: PublishedBootstrapperOptions): Promise<boolean> {
     const targetPath = resolveInsideProject(executablePath)
     if (!options.previousManifestUrl.trim()) throw new Error('A published desktop manifest URL is required to reuse bootstrapper')
@@ -351,6 +366,15 @@ export async function reusePublishedBootstrapper(executablePath: string, options
     const published = getPublishedBootstrapper(manifest, options.channel, options.dist)
     const version = readBootstrapperVersion()
     if (!published || published.version !== version) return false
+    if (process.env.GITHUB_ACTIONS === 'true') {
+        verifyBootstrapperReuse(
+            JSON.parse(process.env.PULSESYNC_VERIFIED_BOOTSTRAPPERS || '{}'),
+            releaseSourceSha(),
+            options.channel,
+            options.dist,
+            published.artifact.sha256,
+        )
+    }
 
     fs.mkdirSync(path.dirname(targetPath), { recursive: true })
     await materializePublishedArtifact(
@@ -850,6 +874,7 @@ export async function emitDesktopReleaseManifest(options: EmitDesktopReleaseMani
         throw new Error('desktopCore component artifact is required')
     }
     const manifest: BootstrapperUpdateManifest = {
+        sourceSha: releaseSourceSha(),
         deprecatedVersions: previousManifest?.deprecatedVersions,
         minClientVersion: previousManifest?.minClientVersion,
         schemaVersion: 3,
@@ -887,6 +912,7 @@ export async function emitDesktopReleaseManifest(options: EmitDesktopReleaseMani
     if (macosBundle) {
         if (!bootstrapperArtifact) throw new Error('macos-hybrid manifest requires a bootstrapper artifact')
         const hybridManifest: BootstrapperUpdateManifest = {
+            sourceSha: manifest.sourceSha,
             deprecatedVersions: previousManifest?.deprecatedVersions,
             minClientVersion: previousManifest?.minClientVersion,
             schemaVersion: 5,
@@ -1024,6 +1050,7 @@ export async function emitRuntimeComponentUpdateManifest(options: EmitRuntimeCom
 
     const manifest: BootstrapperUpdateManifest = {
         ...previousManifest,
+        sourceSha: releaseSourceSha(),
         metadataVersion,
         desktopVersion: component.name === 'desktopCore' ? component.version : previousManifest.desktopVersion,
         ...(platform === 'darwin' ? { bundleVersion: undefined } : { bundleVersion: String(metadataVersion) }),
@@ -1118,6 +1145,7 @@ export async function emitBootstrapperUpdateManifest(options: EmitBootstrapperUp
 
     const manifest: BootstrapperUpdateManifest = {
         ...previousManifest,
+        sourceSha: releaseSourceSha(),
         metadataVersion,
         ...(platform === 'darwin' ? { bundleVersion: undefined } : { bundleVersion: String(metadataVersion) }),
         rendererManifestUrl: defaultRendererManifestUrl(options.channel),

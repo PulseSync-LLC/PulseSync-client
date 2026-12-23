@@ -1,25 +1,28 @@
 import React from 'react'
 
 import { motion } from 'framer-motion'
+import { useNavigate } from 'react-router'
 
+import { useFriends } from '@app/providers/FriendsProvider'
 import { useModalContext } from '@app/providers/modal'
 import { getUserBadgesWithSubscription } from '@entities/user/lib/userBadges'
 import { getProfileSlug } from '@shared/lib/profileSlug'
 import { staticAsset } from '@shared/lib/staticAssets'
+import ProgressBar from '@shared/ui/ProgressBar'
 import { Avatar, Banner } from '@shared/ui/PSUI/Image'
 import TooltipButton from '@shared/ui/tooltip_button'
 
 import * as styles from '@widgets/layout/header.module.scss'
 
+import type { HttpUploadProgress } from '@common/http/types'
 import type UserInterface from '@entities/user/model/user.interface'
 import type { TFunction } from 'i18next'
-import type { CSSProperties } from 'react'
 
 type Props = {
     avatarInputRef: React.RefObject<HTMLInputElement | null>
-    avatarProgress: number
+    avatarProgress: HttpUploadProgress | null
     bannerInputRef: React.RefObject<HTMLInputElement | null>
-    bannerProgress: number
+    bannerProgress: HttpUploadProgress | null
     isOpen: boolean
     logout: () => void
     onClose: () => void
@@ -28,6 +31,8 @@ type Props = {
 }
 
 export default function UserMenuCard({ avatarInputRef, avatarProgress, bannerInputRef, bannerProgress, isOpen, logout, onClose, t, user }: Props) {
+    const navigate = useNavigate()
+    const { available: friendsEnabled } = useFriends()
     const { Modals, openModal } = useModalContext()
     const profileSlug = getProfileSlug(user)
     const visibleBadges = getUserBadgesWithSubscription(user)
@@ -44,14 +49,14 @@ export default function UserMenuCard({ avatarInputRef, avatarProgress, bannerInp
                 <div className={styles.user_banner}>
                     <Banner className={styles.banner_image} hash={user.bannerHash} ext={user.bannerType} sizes="280px" alt="" allowAnimate={isOpen} />
                     <div className={styles.banner_gradient} />
-                    <motion.div
-                        className={styles.banner_overlay}
-                        initial={{ width: '0%' }}
-                        animate={{ width: bannerProgress !== -1 ? `${bannerProgress}%` : '0%' }}
-                        transition={{ duration: 0.3, ease: 'linear' }}
-                    >
-                        <div className={styles.banner_loader} style={{ '--progress': `${bannerProgress}%` } as CSSProperties} />
-                    </motion.div>
+                    {bannerProgress && (
+                        <ProgressBar
+                            className={styles.banner_overlay}
+                            label={t('header.uploadBanner')}
+                            value={bannerProgress.total ? bannerProgress.loaded : null}
+                            max={bannerProgress.total}
+                        />
+                    )}
                     <div className={styles.hoverUpload} onClick={() => bannerInputRef.current!.showPicker()}>
                         {t('header.uploadBanner')}
                     </div>
@@ -77,14 +82,15 @@ export default function UserMenuCard({ avatarInputRef, avatarProgress, bannerInp
                         alt="card_avatar"
                         allowAnimate={isOpen}
                     />
-                    <motion.div
-                        className={styles.overlay}
-                        initial={{ opacity: 0 }}
-                        transition={{ duration: 0.3, ease: 'linear' }}
-                        animate={{ opacity: avatarProgress !== -1 ? `${avatarProgress}` : '0' }}
-                    >
-                        <div className={styles.loader} style={{ '--progress': `${avatarProgress}%` } as CSSProperties} />
-                    </motion.div>
+                    {avatarProgress && (
+                        <ProgressBar
+                            className={styles.overlay}
+                            label={t('header.uploadAvatar')}
+                            value={avatarProgress.total ? avatarProgress.loaded : null}
+                            max={avatarProgress.total}
+                            radial
+                        />
+                    )}
                     <div className={styles.hoverUpload} onClick={() => avatarInputRef.current!.showPicker()}>
                         {t('header.uploadAvatar')}
                     </div>
@@ -119,9 +125,18 @@ export default function UserMenuCard({ avatarInputRef, avatarProgress, bannerInp
                 >
                     {t('header.myProfile')}
                 </button>
-                <button className={styles.menu_button} disabled>
-                    {t('header.friends')}
-                </button>
+                {friendsEnabled && (
+                    <button
+                        type="button"
+                        className={styles.menu_button}
+                        onClick={() => {
+                            onClose()
+                            void navigate('/friends')
+                        }}
+                    >
+                        {t('header.friends')}
+                    </button>
+                )}
                 <button className={styles.menu_button} disabled>
                     {t('header.settings')}
                 </button>

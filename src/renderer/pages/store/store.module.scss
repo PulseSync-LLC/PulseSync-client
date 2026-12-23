@@ -843,6 +843,21 @@
     opacity: 0;
 }
 
+.catalogPagination {
+    display: flex;
+
+    flex-wrap: wrap;
+
+    gap: 12px;
+
+    align-items: center;
+    justify-content: center;
+
+    padding: 20px 0;
+
+    color: var(--text-secondary);
+}
+
 .storeState {
     display: flex;
 

@@ -1,7 +1,10 @@
 import { useEffect } from 'react'
 
+import { useTranslation } from 'react-i18next'
+
 import { useModalContext } from '@app/providers/modal'
 import { desktopApi } from '@shared/desktop/desktopApi'
+import toast from '@shared/ui/toast'
 
 const PEXT_EXT = '.pext'
 
@@ -36,13 +39,6 @@ const getUriValues = (event: DragEvent): string[] => {
         .filter(value => value.length > 0 && !value.startsWith('#'))
 }
 
-const getPextPath = (event: DragEvent): string | null => {
-    const files = event.dataTransfer?.files ? Array.from(event.dataTransfer.files) : []
-    const file = files.find(entry => isPext(entry.name)) as (File & { path?: string }) | undefined
-    if (file?.path) return file.path
-    return getUriValues(event).find(value => isPext(value)) || null
-}
-
 const setDropEffect = (event: DragEvent, effect: DataTransfer['dropEffect']): void => {
     event.preventDefault()
     if (event.dataTransfer) {
@@ -51,15 +47,20 @@ const setDropEffect = (event: DragEvent, effect: DataTransfer['dropEffect']): vo
 }
 
 export function usePextDnDImport(): void {
+    const { t } = useTranslation()
     const { Modals, openModal, closeModal, setModalState } = useModalContext()
 
     useEffect(() => {
         if (typeof window === 'undefined') return
 
         const onDrag = (event: DragEvent): void => {
-            if (!hasFilePayload(event)) return
-            setDropEffect(event, isUnsupportedPayload(event) ? 'none' : 'copy')
-            setModalState(Modals.PEXT_DND_MODAL, { isValidFileType: !isUnsupportedPayload(event) })
+            if (!hasFilePayload(event)) {
+                if (event.dataTransfer?.types.includes('text/uri-list')) setDropEffect(event, 'copy')
+                return
+            }
+            const supported = !isUnsupportedPayload(event)
+            setDropEffect(event, supported ? 'copy' : 'none')
+            setModalState(Modals.PEXT_DND_MODAL, { isValidFileType: supported })
             openModal(Modals.PEXT_DND_MODAL)
         }
 
@@ -69,44 +70,37 @@ export function usePextDnDImport(): void {
 
         const onDrop = async (event: DragEvent): Promise<void> => {
             closeModal(Modals.PEXT_DND_MODAL)
-            if (!hasFilePayload(event)) return
             if (isUnsupportedPayload(event)) {
                 setDropEffect(event, 'none')
                 return
             }
 
-            const pextPath = getPextPath(event)
-            if (!pextPath) return
+            if (!hasFilePayload(event) && !event.dataTransfer?.types.includes('text/uri-list')) return
+            const file = Array.from(event.dataTransfer?.files ?? []).find(entry => isPext(entry.name))
+            const uri = getUriValues(event).find(value => value.toLowerCase().startsWith('file://') && isPext(value))
+            const source = file ?? uri
+            if (!source) return
             setDropEffect(event, 'copy')
 
             try {
-                await desktopApi.addons.importPext(pextPath)
+                const result = await desktopApi.addons.importPext(source, uri)
+                if (!result.success) throw new Error(result.reason)
             } catch (error) {
                 console.error('Failed to import dropped .pext file:', error)
+                toast.custom('error', t('common.errorTitle'), t('extensions.importPextFailed'))
             }
         }
 
-        const onDragListener: EventListener = event => onDrag(event as DragEvent)
-        const onDropListener: EventListener = event => {
-            void onDrop(event as DragEvent)
-        }
-        const onDragEndListener: EventListener = () => onDragEnd()
-
-        const bind = (mode: 'add' | 'remove') => {
-            const targets: Array<Document | Window> = [document, window]
-            const method = mode === 'add' ? 'addEventListener' : 'removeEventListener'
-            targets.forEach(target => {
-                target[method]('dragenter', onDragListener, true)
-                target[method]('dragover', onDragListener, true)
-                target[method]('drop', onDropListener, true)
-                target[method]('dragleave', onDragEndListener, true)
-            })
-        }
-
-        bind('add')
+        window.addEventListener('dragenter', onDrag, true)
+        window.addEventListener('dragover', onDrag, true)
+        window.addEventListener('drop', onDrop, true)
+        window.addEventListener('dragleave', onDragEnd, true)
 
         return () => {
-            bind('remove')
+            window.removeEventListener('dragenter', onDrag, true)
+            window.removeEventListener('dragover', onDrag, true)
+            window.removeEventListener('drop', onDrop, true)
+            window.removeEventListener('dragleave', onDragEnd, true)
         }
-    }, [])
+    }, [Modals, closeModal, openModal, setModalState, t])
 }

@@ -7,297 +7,146 @@ on:
 
 permissions:
   actions: read
-  contents: write
-
-concurrency:
-  group: build-dev-${{ github.ref }}
-  cancel-in-progress: true
+  contents: read
 
 jobs:
   changes:
-    runs-on: ubuntu-latest
+    concurrency:
+      group: client-dev-routing
+      cancel-in-progress: true
+    timeout-minutes: 15
+    runs-on: &storage_runner
+      group: pulsesync
+      labels: Linux
+    environment: DEPLOY
     outputs:
-      bootstrapper: ${{ steps.filter.outputs.bootstrapper }}
-      desktop: ${{ steps.filter.outputs.desktop == 'true' || steps.common.outputs.desktop == 'true' || steps.dependencies.outputs.desktop == 'true' || steps.core_package.outputs.desktop == 'true' || ((steps.filter.outputs.desktop_core == 'true' || steps.common.outputs.desktop_core == 'true') && steps.filter.outputs.bootstrapper == 'true') }}
-      desktop_core: ${{ steps.filter.outputs.desktop_core == 'true' || steps.common.outputs.desktop_core == 'true' }}
-      renderer: ${{ steps.filter.outputs.renderer == 'true' || steps.common.outputs.renderer == 'true' || steps.dependencies.outputs.renderer == 'true' }}
-      retention: ${{ steps.filter.outputs.retention }}
+      bootstrapper: ${{ steps.route.outputs.bootstrapper }}
+      desktop: ${{ steps.route.outputs.desktop }}
+      desktop_core: ${{ steps.route.outputs.desktop_core }}
+      renderer: ${{ steps.route.outputs.renderer }}
+      build_os: ${{ steps.route.outputs.build_os }}
+      matrix: ${{ steps.route.outputs.matrix }}
+      sync_macos: ${{ steps.route.outputs.sync_macos }}
+      retention: ${{ steps.route.outputs.retention }}
+      bootstrapper_proofs: ${{ steps.route.outputs.bootstrapper_proofs }}
     steps:
       - uses: actions/checkout@v7
         with:
+          persist-credentials: false
           ref: ${{ github.sha }}
-          fetch-depth: 50
+          fetch-depth: 0
 
-      - name: Verify workflow dependency lockfile
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh extension install github/gh-actions-lock --pin v0.2.0
-          gh actions-lock --verify \
-            .github/workflows/build-dev.yml \
-            .github/workflows/desktop-tests.yml \
-            .github/workflows/publish-component.yml \
-            .github/workflows/desktop-s3-cleanup.yml \
-            .github/workflows/publish-renderer.yml
-
-      - uses: dorny/paths-filter@v4.0.3
-        id: filter
+      - uses: $/.github/actions/verify-actions-lock
         with:
-          base: ${{ github.ref_name }}
-          list-files: json
-          filters: |
-            desktop:
-              - 'src/main/!(core)/**'
-              - 'src/main/core/mod/network/artifactWorker*'
-              - 'src/main/core/nativeModules/pulsesyncNative.ts'
-              - 'src/main/core/bootstrap/activeComponents.ts'
-              - 'src/locales/bundled/*/main.json'
-              - 'src/renderer/preloader.html'
-              - 'src/renderer/preloader.ts'
-              - 'src/styles/fonts.css'
-              - 'src/styles/globals.css'
-              - 'src/styles/preloader.css'
-              - 'static/assets/icon/**'
-              - 'icons/**'
-              - 'nativeModules/**'
-              - 'scripts/!(@(s3-prune.ts|s3-retention.ts|s3-upload.ts))'
-              - 'scripts/!(@(bootstrapper|renderer))/**/*'
-              - 'scripts/bootstrapper/verify-*.ts'
-              - 'scripts/resolve-dev-version.ts'
-              - 'scripts/s3-upload.ts'
-              - 'scriptsInstaller/**'
-              - '.yarnrc.yml'
-              - 'forge.config.ts'
-              - 'vite.main.config.ts'
-              - 'vite.preload.config.ts'
-              - 'vite.renderer.config.ts'
-              - 'vite.worker.config.ts'
-              - 'electron-builder.yml'
-              - 'tsconfig*.json'
-              - 'Info.plist'
-              - 'graphql.config.yml'
-              - 'schema.graphql'
-              - '.github/actions/cache-build-deps/**'
-              - '.github/workflows/actions.lock'
-              - '.github/workflows/build-dev.yml'
-              - '.github/workflows/desktop-tests.yml'
-            desktop_core:
-              - 'src/main/core/**'
-              - 'src/preload/mainWindowPreload.ts'
-              - 'packages/desktop-core/**'
-            core_package:
-              - 'packages/desktop-core/package.json'
-            common:
-              - 'src/common/**'
-              - 'src/preload/**'
-            dependencies:
-              - 'package.json'
-              - 'yarn.lock'
-            bootstrapper:
-              - 'packages/bootstrapper/**'
-              - 'scripts/bootstrapper/**'
-            renderer:
-              - 'src/renderer/**'
-              - 'src/locales/**'
-              - 'src/styles/**'
-              - 'static/**'
-              - 'scripts/renderer/**'
-              - '.github/workflows/actions.lock'
-              - '.github/workflows/publish-renderer.yml'
-              - '.yarnrc.yml'
-              - 'vite.renderer.config.ts'
-              - 'vite-env.d.ts'
-              - 'tsconfig*.json'
-            retention:
-              - 'scripts/s3-prune.ts'
-              - 'scripts/s3-retention.ts'
-              - '.github/workflows/desktop-s3-cleanup.yml'
-              - '.github/workflows/build-dev.yml'
-              - '.github/workflows/build-manual.yml'
-              - '.github/workflows/publish-component.yml'
+          token: ${{ github.token }}
 
-      - name: Set up Node.js for Corepack
-        if: ${{ steps.filter.outputs.common == 'true' || steps.filter.outputs.dependencies == 'true' || steps.filter.outputs.core_package == 'true' }}
-        uses: actions/setup-node@v7
+      - uses: $/.github/actions/setup-node-yarn
         with:
-          node-version: 24
-          check-latest: true
+          install-mode: skip-build
 
-      - name: Prepare Yarn with retries
-        if: ${{ steps.filter.outputs.common == 'true' || steps.filter.outputs.dependencies == 'true' }}
-        shell: bash
-        run: bash .github/scripts/prepare-corepack.sh
+      - name: Check Desktop API across the entire push
+        env:
+          BASE_SHA: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: node scripts/verify-desktop-api-version.mjs
 
-      - uses: actions/setup-node@v7
-        if: ${{ steps.filter.outputs.common == 'true' || steps.filter.outputs.dependencies == 'true' }}
+      - uses: $/.github/actions/setup-release-runner
         with:
-          node-version: 24
-          check-latest: true
-          cache: yarn
-          cache-dependency-path: '**/yarn.lock'
+          env-file: ${{ secrets.ENV_FILE }}
 
-      - name: Install routing dependencies
-        if: ${{ steps.filter.outputs.common == 'true' || steps.filter.outputs.dependencies == 'true' }}
-        run: yarn install --immutable --mode=skip-build
-
-      - name: Classify shared and preload changes
-        if: ${{ steps.filter.outputs.common == 'true' }}
-        id: common
+      - name: Compare each component with the last confirmed publication
+        id: route
         env:
-          COMMON_FILES: ${{ steps.filter.outputs.common_files }}
+          CHANNEL: dev
           BEFORE_SHA: ${{ github.event.before }}
-        run: node scripts/classify-common-changes.mjs
-
-      - name: Classify dependency changes
-        if: ${{ steps.filter.outputs.dependencies == 'true' }}
-        id: dependencies
-        env:
-          BEFORE_SHA: ${{ github.event.before }}
-        run: node scripts/classify-dependency-changes.mjs
-
-      - name: Classify desktop core package changes
-        if: ${{ steps.filter.outputs.core_package == 'true' }}
-        id: core_package
-        env:
-          BEFORE_SHA: ${{ github.event.before }}
-        run: node scripts/classify-core-package-changes.mjs
-
-      - name: Report changed build-related files
-        shell: bash
-        run: |
-          echo "bootstrapper=${{ steps.filter.outputs.bootstrapper }}"
-          echo "desktop_filter=${{ steps.filter.outputs.desktop }}"
-          echo "desktop_core=${{ steps.filter.outputs.desktop_core }}"
-          echo "common_desktop=${{ steps.common.outputs.desktop }}"
-          echo "common_desktop_core=${{ steps.common.outputs.desktop_core }}"
-          echo "renderer=${{ steps.filter.outputs.renderer }}"
-          echo "dependencies_desktop=${{ steps.dependencies.outputs.desktop }}"
-          echo "dependencies_renderer=${{ steps.dependencies.outputs.renderer }}"
-          echo "core_package_desktop=${{ steps.core_package.outputs.desktop }}"
-          echo "retention=${{ steps.filter.outputs.retention }}"
+        run: yarn tsx scripts/release-routing.mjs dev
 
   version:
+    concurrency:
+      group: client-dev-version
+      cancel-in-progress: true
+    timeout-minutes: 10
+    # GitHub only lists draft releases for callers with push access.
+    permissions:
+      contents: write
     needs: changes
     if: ${{ needs.changes.outputs.desktop == 'true' || needs.changes.outputs.desktop_core == 'true' }}
-    runs-on: ubuntu-latest
-    environment: BUILD_PRODUCTION
+    runs-on: *storage_runner
+    environment: DEPLOY
     outputs:
       build_version: ${{ steps.version.outputs.build_version }}
     steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ github.sha }}
-
-      - name: Set up Node.js for Corepack
-        uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          check-latest: true
-
-      - name: Prepare Yarn with retries
-        shell: bash
-        run: bash .github/scripts/prepare-corepack.sh
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          check-latest: true
-          cache: yarn
-          cache-dependency-path: '**/yarn.lock'
-
-      - name: Create .env
-        shell: bash
-        env:
-          ENV_FILE: ${{ secrets.ENV_FILE }}
-        run: |
-          if [ -n "$ENV_FILE" ]; then
-            printf '%s' "$ENV_FILE" > .env
-          fi
-
-      - name: Install deps
-        run: yarn install --immutable
-
       - name: Compute dev version
         id: version
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          BASE_VERSION="$(node -p "require('./packages/desktop-core/package.json').version.split('-')[0]")"
-          DEV_VERSION="$(yarn exec tsx scripts/resolve-dev-version.ts --base-version "$BASE_VERSION" --repository "$GITHUB_REPOSITORY")"
-          echo "build_version=$DEV_VERSION" >> "$GITHUB_OUTPUT"
-          echo "Using BUILD_VERSION=$DEV_VERSION"
+        uses: $/.github/actions/resolve-dev-version
+        with:
+          env-file: ${{ secrets.ENV_FILE }}
+          token: ${{ github.token }}
 
   tests:
     name: Test Desktop
+    concurrency:
+      group: client-dev-tests
+      cancel-in-progress: true
     needs: changes
-    if: ${{ needs.changes.outputs.desktop == 'true' || needs.changes.outputs.desktop_core == 'true' }}
+    if: ${{ needs.changes.outputs.desktop == 'true' || needs.changes.outputs.desktop_core == 'true' || needs.changes.outputs.bootstrapper == 'true' }}
     uses: ./.github/workflows/desktop-tests.yml
     with:
       checkout_ref: ${{ github.sha }}
 
+  current:
+    name: Check dev before packaging
+    needs: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      current: ${{ steps.head.outputs.current }}
+    steps:
+      - id: head
+        uses: $/.github/actions/current-dev
+
   build:
-    needs: [changes, version, tests]
-    if: ${{ needs.changes.outputs.desktop == 'true' }}
+    timeout-minutes: 45
+    needs: [changes, version, current]
+    if: needs.current.outputs.current == 'true' && needs.changes.outputs.desktop == 'true'
+    concurrency:
+      group: client-dev-package-${{ matrix.os }}
+      cancel-in-progress: true
     runs-on: ${{ matrix.os }}
-    environment: BUILD_PRODUCTION
+    environment: SIGNING
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-2025, macos-26]
+        os: ${{ fromJSON(needs.changes.outputs.matrix) }}
 
     steps:
       - uses: actions/checkout@v7
         with:
+          persist-credentials: false
           ref: ${{ github.sha }}
 
-      - name: Set up Node.js for Corepack
-        uses: actions/setup-node@v7
+      - uses: $/.github/actions/setup-node-yarn
         with:
-          node-version: 24
-          check-latest: true
+          install-mode: none
 
-      - name: Prepare Yarn with retries
-        shell: bash
-        run: bash .github/scripts/prepare-corepack.sh
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          check-latest: true
-          cache: yarn
-          cache-dependency-path: '**/yarn.lock'
-
-      - name: Set up Rust
-        shell: bash
-        run: |
-          rustup toolchain install 1.99.1 --profile minimal --no-self-update
-          rustup default 1.99.1
-          if [ "$RUNNER_OS" = "macOS" ]; then rustup target add x86_64-apple-darwin aarch64-apple-darwin; fi
-
+      - uses: $/.github/actions/setup-rust
       - uses: $/.github/actions/cache-build-deps
-
-      - name: Create .env
-        shell: bash
-        env:
-          ENV_FILE: ${{ secrets.ENV_FILE }}
-        run: |
-          if [ -n "$ENV_FILE" ]; then
-            printf '%s' "$ENV_FILE" > .env
-          fi
 
       - name: Install deps
         run: yarn install --immutable
 
-      - name: Check Sentry CLI
-        run: yarn exec sentry-cli --version
-
       - name: Build dev release
-        run: yarn build:package --nativeModules --publish dev
+        shell: bash
+        run: |
+          : "${CLIENT_BUILD_IDENTITY_PRIVATE_KEY:?Missing SIGNING build identity}"
+          yarn build:package --nativeModules --publish dev
         env:
-          PULSESYNC_WINDOWS_PFX_BASE64: ${{ secrets.PULSESYNC_WINDOWS_PFX_BASE64 }}
-          PULSESYNC_WINDOWS_PFX_PASSWORD: ${{ secrets.PULSESYNC_WINDOWS_PFX_PASSWORD }}
+          S3_URL: https://s3.pulsesync.dev
+          CLIENT_BUILD_IDENTITY_PRIVATE_KEY: ${{ secrets.CLIENT_BUILD_IDENTITY_PRIVATE_KEY }}
+          PULSESYNC_WINDOWS_PFX_BASE64: ${{ runner.os == 'Windows' && secrets.PULSESYNC_WINDOWS_PFX_BASE64 || '' }}
+          PULSESYNC_WINDOWS_PFX_PASSWORD: ${{ runner.os == 'Windows' && secrets.PULSESYNC_WINDOWS_PFX_PASSWORD || '' }}
           BUILD_VERSION: ${{ needs.version.outputs.build_version }}
+          PULSESYNC_VERIFIED_BOOTSTRAPPERS: ${{ needs.changes.outputs.bootstrapper_proofs }}
           DESKTOP_METADATA_VERSION: ${{ github.run_id }}
           PULSESYNC_DEFER_S3_PUBLISH: "1"
           PULSESYNC_AUTO_COMPONENT_REVISIONS: "1"
@@ -309,217 +158,169 @@ jobs:
           SENTRY_ORG: ${{ vars.GLITCHTIP_ORG }}
           SENTRY_PROJECT: ${{ vars.GLITCHTIP_PROJECT }}
 
-      - name: Verify bootstrapper layout
-        run: yarn bootstrapper:verify-build-layout
-
-      - name: Show release contents
-        shell: bash
-        run: |
-          if [ -d release ]; then
-            echo "release/ files:"
-            find release -maxdepth 2 -type f | sort
-          else
-            echo "release/ not found"; exit 1
-          fi
-
       - name: Stage release output
         uses: actions/upload-artifact@v7
         with:
           name: release-${{ matrix.os }}
+          retention-days: 3
           path: release/**/*
           if-no-files-found: error
 
   publish_desktop_core:
     name: Publish Desktop Core Component
-    needs: [changes, version, tests]
+    needs: [changes, version, current]
     if: >-
       ${{
         needs.changes.result == 'success' &&
         needs.version.result == 'success' &&
-        needs.tests.result == 'success' &&
+        needs.current.outputs.current == 'true' &&
         needs.changes.outputs.desktop_core == 'true' &&
         needs.changes.outputs.desktop != 'true'
       }}
+    permissions:
+      actions: read
+      contents: write
     uses: ./.github/workflows/publish-component.yml
+    secrets:
+      ENV_FILE: ${{ secrets.ENV_FILE }}
+      RENDERER_REPO_TOKEN: ${{ secrets.RENDERER_REPO_TOKEN }}
+      PULSESYNC_WINDOWS_PFX_BASE64: ${{ secrets.PULSESYNC_WINDOWS_PFX_BASE64 }}
+      PULSESYNC_WINDOWS_PFX_PASSWORD: ${{ secrets.PULSESYNC_WINDOWS_PFX_PASSWORD }}
+      CLIENT_BUILD_IDENTITY_PRIVATE_KEY: ${{ secrets.CLIENT_BUILD_IDENTITY_PRIVATE_KEY }}
+      GLITCHTIP_AUTH_TOKEN: ${{ secrets.GLITCHTIP_AUTH_TOKEN }}
     with:
       ref: ${{ github.sha }}
       channel: dev
       component: desktopCore
-      build_os: all
+      publish_renderer: ${{ needs.changes.outputs.renderer == 'true' }}
+      automatic: true
+      build_os: ${{ needs.changes.outputs.build_os }}
       build_version: ${{ needs.version.outputs.build_version }}
-    secrets: inherit
 
   publish_bootstrapper:
     name: Publish Bootstrapper Component
-    needs: changes
-    if: ${{ needs.changes.outputs.bootstrapper == 'true' && needs.changes.outputs.desktop != 'true' }}
+    needs: [changes, current]
+    if: needs.current.outputs.current == 'true' && needs.changes.outputs.bootstrapper == 'true' && needs.changes.outputs.desktop != 'true'
+    permissions:
+      actions: read
+      contents: write
     uses: ./.github/workflows/publish-component.yml
+    secrets:
+      ENV_FILE: ${{ secrets.ENV_FILE }}
+      RENDERER_REPO_TOKEN: ${{ secrets.RENDERER_REPO_TOKEN }}
+      PULSESYNC_WINDOWS_PFX_BASE64: ${{ secrets.PULSESYNC_WINDOWS_PFX_BASE64 }}
+      PULSESYNC_WINDOWS_PFX_PASSWORD: ${{ secrets.PULSESYNC_WINDOWS_PFX_PASSWORD }}
+      CLIENT_BUILD_IDENTITY_PRIVATE_KEY: ${{ secrets.CLIENT_BUILD_IDENTITY_PRIVATE_KEY }}
+      GLITCHTIP_AUTH_TOKEN: ${{ secrets.GLITCHTIP_AUTH_TOKEN }}
     with:
       ref: ${{ github.sha }}
       channel: dev
       component: bootstrapper
-      build_os: all
+      publish_renderer: ${{ needs.changes.outputs.renderer == 'true' }}
+      automatic: true
+      build_os: ${{ needs.changes.outputs.build_os }}
       release_mode: reuse-latest
-    secrets: inherit
 
-  cleanup_desktop_s3:
-    name: Cleanup Desktop S3
-    needs: [changes, build, publish_desktop_core, publish_renderer, github_prerelease]
-    if: >-
-      ${{
-        always() &&
-        (needs.changes.outputs.desktop == 'true' || needs.changes.outputs.retention == 'true') &&
-        (needs.changes.outputs.desktop_core != 'true' || needs.changes.outputs.desktop == 'true') &&
-        (needs.changes.outputs.bootstrapper != 'true' || needs.changes.outputs.desktop == 'true')
-      }}
-    uses: ./.github/workflows/desktop-s3-cleanup.yml
-    with:
-      checkout_ref: ${{ github.sha }}
-    secrets: inherit
-
-  publish_renderer:
-    name: Publish Remote Renderer
-    needs: [changes, github_prerelease, publish_desktop_core, publish_bootstrapper]
-    if: >-
-      ${{
-        always() &&
-        needs.changes.result == 'success' &&
-        (needs.changes.outputs.renderer == 'true' || needs.changes.outputs.desktop == 'true' || needs.changes.outputs.desktop_core == 'true') &&
-        (needs.changes.outputs.desktop != 'true' || needs.github_prerelease.result == 'success') &&
-        (needs.changes.outputs.desktop == 'true' || needs.changes.outputs.desktop_core != 'true' || needs.publish_desktop_core.result == 'success') &&
-        (needs.changes.outputs.desktop == 'true' || needs.changes.outputs.bootstrapper != 'true' || needs.publish_bootstrapper.result == 'success')
-      }}
+  stage_renderer:
+    needs: [changes, current]
+    if: needs.current.outputs.current == 'true' && needs.changes.outputs.desktop == 'true' && needs.changes.outputs.renderer == 'true'
     uses: ./.github/workflows/publish-renderer.yml
+    secrets:
+      GLITCHTIP_AUTH_TOKEN: ${{ secrets.GLITCHTIP_AUTH_TOKEN }}
+      ENV_FILE: ${{ secrets.ENV_FILE }}
+      RENDERER_REPO_TOKEN: ${{ secrets.RENDERER_REPO_TOKEN }}
     with:
       channel: dev
       checkout_ref: ${{ github.sha }}
-    secrets: inherit
+      stage_only: true
 
   github_prerelease:
-    name: Publish Desktop Prerelease
-    concurrency:
-      group: desktop-manifest-publish-dev
-      cancel-in-progress: false
-    needs: [changes, version, build]
-    if: ${{ needs.changes.outputs.desktop == 'true' }}
-    runs-on: ubuntu-latest
-    environment: BUILD_PRODUCTION
+    name: Publish Desktop prerelease
+    needs: [changes, version, build, stage_renderer]
+    if: >-
+      ${{
+        !cancelled() && needs.build.result == 'success' &&
+        (needs.stage_renderer.result == 'success' ||
+          (needs.changes.outputs.renderer == 'false' && needs.stage_renderer.result == 'skipped'))
+      }}
+    permissions:
+      actions: read
+      contents: write
+    uses: ./.github/workflows/publish-release.yml
+    secrets:
+      ENV_FILE: ${{ secrets.ENV_FILE }}
+      RENDERER_REPO_TOKEN: ${{ secrets.RENDERER_REPO_TOKEN }}
+    with:
+      source: ${{ github.sha }}
+      channel: dev
+      renderer_channel: ${{ needs.changes.outputs.renderer == 'true' && 'dev' || '' }}
+      build_os: ${{ needs.changes.outputs.build_os }}
+      build_version: ${{ needs.version.outputs.build_version }}
+      tag: ${{ needs.version.outputs.build_version }}
+      automatic: true
 
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ github.sha }}
-
-      - name: Set up Node.js for Corepack
-        uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          check-latest: true
-
-      - name: Prepare Yarn with retries
-        shell: bash
-        run: bash .github/scripts/prepare-corepack.sh
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          check-latest: true
-          cache: yarn
-          cache-dependency-path: '**/yarn.lock'
-
-      - name: Create .env
-        shell: bash
-        env:
-          ENV_FILE: ${{ secrets.ENV_FILE }}
-        run: |
-          if [ -n "$ENV_FILE" ]; then
-            printf '%s' "$ENV_FILE" > .env
-          fi
-
-      - name: Install deps
-        run: yarn install --immutable
-
-      - name: Download build artifacts
-        uses: actions/download-artifact@v8
-        with:
-          pattern: release-*
-          path: staged-release
-          merge-multiple: true
-
-      - name: Validate complete staged release
-        shell: bash
-        env:
-          EXPECTED_VERSION: ${{ needs.version.outputs.build_version }}
-          EXPECTED_METADATA_VERSION: ${{ github.run_id }}
-        run: |
-          node - <<'NODE'
-          const fs = require('node:fs')
-          const path = require('node:path')
-
-          const expected = [
-              ['desktop-update-hybrid-darwin-universal.json', 'darwin-universal'],
-              ['desktop-update-linux-x64.json', 'linux-x64'],
-              ['desktop-update-win32-x64.json', 'win32-x64'],
-          ]
-
-          for (const [name, dist] of expected) {
-              const file = path.join('staged-release', name)
-              if (!fs.existsSync(file)) throw new Error(`Missing staged manifest: ${name}`)
-              const manifest = JSON.parse(fs.readFileSync(file, 'utf8'))
-              if (String(manifest.metadataVersion) !== process.env.EXPECTED_METADATA_VERSION) {
-                  throw new Error(`${name} metadataVersion mismatch: ${manifest.metadataVersion}`)
-              }
-              if (manifest.desktopVersion !== process.env.EXPECTED_VERSION) {
-                  throw new Error(`${name} desktopVersion mismatch: ${manifest.desktopVersion}`)
-              }
-              if (manifest.channel !== 'dev') throw new Error(`${name} channel mismatch: ${manifest.channel}`)
-              if (!manifest.targets?.[dist]) throw new Error(`${name} has no target for ${dist}`)
-          }
-          NODE
-
-      - name: Prepare GitHub release assets
-        run: >-
-          yarn tsx scripts/github-release-runtime.ts prepare
-          --source staged-release
-          --target github-release-assets
-          --repository ${{ github.repository }}
-          --tag ${{ needs.version.outputs.build_version }}
-
-      - name: Publish complete S3 release
-        run: >-
-          yarn tsx scripts/s3-upload.ts
-          --branch dev
-          --dir staged-release
-          --version ${{ needs.version.outputs.build_version }}
-          --legacy-update-bridge
-
-      - name: Prepare GitHub prerelease draft
-        uses: softprops/action-gh-release@v3.0.3
-        with:
-          tag_name: ${{ needs.version.outputs.build_version }}
-          target_commitish: ${{ github.sha }}
-          name: ${{ needs.version.outputs.build_version }}
-          prerelease: true
-          draft: true
-          generate_release_notes: true
-
-      - name: Upload GitHub prerelease assets with retries
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ needs.version.outputs.build_version }}
-        run: yarn tsx scripts/github-release-upload.ts "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --clobber github-release-assets/*
-
-      - name: Publish GitHub prerelease
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ needs.version.outputs.build_version }}
-        run: gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false
-
-  skip-build:
+  publish_renderer:
+    name: Publish renderer only
     needs: changes
-    if: ${{ needs.changes.outputs.bootstrapper != 'true' && needs.changes.outputs.desktop != 'true' && needs.changes.outputs.desktop_core != 'true' && needs.changes.outputs.renderer != 'true' && needs.changes.outputs.retention != 'true' }}
+    if: >-
+      ${{
+        needs.changes.outputs.renderer == 'true' &&
+        needs.changes.outputs.desktop != 'true' &&
+        needs.changes.outputs.desktop_core != 'true' &&
+        needs.changes.outputs.bootstrapper != 'true'
+      }}
+    uses: ./.github/workflows/publish-renderer.yml
+    secrets:
+      GLITCHTIP_AUTH_TOKEN: ${{ secrets.GLITCHTIP_AUTH_TOKEN }}
+      ENV_FILE: ${{ secrets.ENV_FILE }}
+      RENDERER_REPO_TOKEN: ${{ secrets.RENDERER_REPO_TOKEN }}
+    with:
+      channel: dev
+      checkout_ref: ${{ github.sha }}
+
+  follow_up:
+    name: Queue macOS and S3 maintenance when needed
+    timeout-minutes: 5
+    needs: [changes, github_prerelease, publish_desktop_core, publish_bootstrapper, publish_renderer]
+    if: >-
+      ${{
+        !cancelled() && !failure() &&
+        needs.changes.result == 'success'
+      }}
     runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
     steps:
-      - name: Skip dev build
-        run: echo "Skipping dev workflow because no desktop, renderer, or retention files changed."
+      - id: head
+        uses: $/.github/actions/current-dev
+      - name: Dispatch the same revision only while it is current
+        if: steps.head.outputs.current == 'true' && needs.changes.outputs.sync_macos == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run_url="$(gh workflow run build-manual.yml --repo "$GITHUB_REPOSITORY" --ref dev \
+            -f target="$GITHUB_SHA" -f build_os=macos-26 -f s3_branch=dev \
+            -f upload_to_s3=true -f upload_to_glitchtip=true -f sync_dev_macos=true)"
+          echo "Queued independent macOS build for $GITHUB_SHA. $run_url" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Queue a separate cleanup when due or after a retention change
+        if: steps.head.outputs.current == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          POLICY_CHANGED: ${{ needs.changes.outputs.retention }}
+        shell: bash
+        run: |
+          # Schedules run on the default branch. Cover dev before the merge and missed schedules.
+          workflow=desktop-s3-cleanup.yml
+          since="$(date -u -d '6 hours ago' +'%Y-%m-%dT%H:%M:%SZ')"
+          runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs?per_page=100&exclude_pull_requests=true")"
+          if jq -e 'any(.workflow_runs[]; .status != "completed")' <<< "$runs" >/dev/null; then
+            echo "Cleanup is already queued or running." >> "$GITHUB_STEP_SUMMARY"
+          elif [[ "$POLICY_CHANGED" != true ]] && jq -e --arg since "$since" \
+            'any(.workflow_runs[]; .conclusion == "success" and .updated_at >= $since)' <<< "$runs" >/dev/null; then
+            echo "Cleanup succeeded within the last six hours." >> "$GITHUB_STEP_SUMMARY"
+          else
+            url="$(gh workflow run "$workflow" --repo "$GITHUB_REPOSITORY" --ref dev -f checkout_ref="$GITHUB_SHA")"
+            echo "Queued independent S3 cleanup. $url" >> "$GITHUB_STEP_SUMMARY"
+          fi

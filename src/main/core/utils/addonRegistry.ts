@@ -1,8 +1,10 @@
 import * as fs from 'original-fs'
 import * as path from 'path'
 
-import { resolveAddonPublicationFingerprint } from './addonIdentity'
-import { getAddonsRoot } from './addonPaths'
+import { resolveInstalledAddonVersion } from '@common/addons/addonVersion'
+
+import { resolveAddonInstallSource, resolveAddonPublicationFingerprint } from './addonIdentity'
+import { getAddonsRoot, isAddonInventoryEntry } from './addonPaths'
 import { listBackgroundAddonEntries, readAddonJson, readBackgroundAddonJson } from './backgroundAddonFiles'
 
 type AddonMetadataRecord = {
@@ -23,18 +25,19 @@ const readText = (value: unknown): string => (typeof value === 'string' ? value.
 const readAddonMetadata = (directoryName: string, readJson = readAddonJson): AddonMetadataRecord | null => {
     try {
         const parsed = readJson(path.join(getAddonsRoot(), directoryName, 'metadata.json')) as Record<string, unknown> | null | undefined
-        if (parsed === undefined || parsed === null) return null
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null
+        const installSource = resolveAddonInstallSource(parsed, directoryName)
         return {
             author: (parsed.author as string | string[] | undefined) || undefined,
             directoryName,
             fingerprint: resolveAddonPublicationFingerprint(parsed),
             id: readText(parsed.id),
-            installSource: readText(parsed.installSource) === 'store' ? 'store' : 'local',
+            installSource,
             name: readText(parsed.name),
             storeAddonId: readText(parsed.storeAddonId),
             storeReleaseChannel: parsed.storeReleaseChannel === 'dev' ? 'dev' : 'stable',
             type: readText(parsed.type),
-            version: readText(parsed.version),
+            version: resolveInstalledAddonVersion(parsed.version, installSource),
         }
     } catch {
         return null
@@ -45,7 +48,10 @@ export const listAddonMetadata = (background = false): AddonMetadataRecord[] => 
     try {
         const entries = background ? listBackgroundAddonEntries() : fs.readdirSync(getAddonsRoot())
         const readJson = background ? readBackgroundAddonJson : readAddonJson
-        return entries.map(directoryName => readAddonMetadata(directoryName, readJson)).filter((item): item is AddonMetadataRecord => item !== null)
+        return entries
+            .filter(isAddonInventoryEntry)
+            .map(directoryName => readAddonMetadata(directoryName, readJson))
+            .filter((item): item is AddonMetadataRecord => item !== null)
     } catch {
         return []
     }
@@ -53,7 +59,7 @@ export const listAddonMetadata = (background = false): AddonMetadataRecord[] => 
 
 export const resolveAddonDirectory = (ref: unknown): string => {
     const raw = readText(ref)
-    if (!raw) return ''
+    if (!raw || !isAddonInventoryEntry(raw)) return ''
 
     const directPath = path.join(getAddonsRoot(), raw)
     if (fs.existsSync(directPath) && fs.statSync(directPath).isDirectory()) {
@@ -83,17 +89,22 @@ export const resolveAddonDisplayName = (ref: unknown): string => resolveAddonIde
 
 export const resolveAddonId = (ref: unknown): string => resolveAddonIdentity(ref)?.id || ''
 
-export const findAddonByPublicationFingerprint = (fingerprint: unknown, installSource?: 'local' | 'store'): AddonMetadataRecord | null => {
-    const normalizedFingerprint = readText(fingerprint)
-    if (!normalizedFingerprint) return null
-
-    return (
-        listAddonMetadata().find(item => {
-            if (installSource && item.installSource !== installSource) {
-                return false
-            }
-
-            return readText(item.fingerprint) === normalizedFingerprint
-        }) ?? null
-    )
+export const findStoreInstallTarget = (
+    storeAddonId: string | undefined,
+    fingerprint: string,
+    channel?: 'stable' | 'dev',
+): AddonMetadataRecord | undefined => {
+    const installed = listAddonMetadata()
+    const storeId = readText(storeAddonId).toLowerCase()
+    const matchingStore = installed
+        .filter(
+            item =>
+                storeId &&
+                item.installSource === 'store' &&
+                item.storeAddonId?.toLowerCase() === storeId &&
+                (!channel || item.storeReleaseChannel === channel),
+        )
+        .sort((left, right) => left.directoryName.localeCompare(right.directoryName))
+    if (channel || matchingStore.length || !fingerprint) return matchingStore[0]
+    return installed.find(item => item.installSource === 'local' && item.fingerprint === fingerprint)
 }

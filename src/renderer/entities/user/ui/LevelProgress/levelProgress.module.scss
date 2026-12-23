@@ -54,23 +54,12 @@
         isolation: isolate;
 
         .progress_fill {
+            --progress-fill: linear-gradient(90deg, color-mix(in srgb, var(--accent) 50%, transparent) 0%, var(--accent) 100%);
+
             position: absolute;
-            top: 0;
-            left: 0;
+            inset: 0;
 
-            display: flex;
-
-            flex-direction: row;
-
-            align-items: center;
-            justify-content: flex-end;
-
-            height: -webkit-fill-available;
-
-            background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 50%, transparent) 0%, var(--accent) 100%);
-            border-radius: 8px;
-
-            transition: var(--transition);
+            border-radius: inherit;
         }
 
         .progress_content {

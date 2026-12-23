@@ -27,6 +27,9 @@ const bootstrapperInputs = [
     /^scripts\/(?:code-signing\.ts|windows-sign\.)/u,
 ]
 
+export const isHostInput = file => hostInputs.some(pattern => pattern.test(file))
+export const isBootstrapperInput = file => bootstrapperInputs.some(pattern => pattern.test(file))
+
 function git(root, args) {
     return execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] })
 }
@@ -50,9 +53,9 @@ function bootstrapperVersion(text) {
 }
 
 export function checkRuntimeVersions({ changedFiles, before, after, hostSources = new Set(), dependencies }) {
-    const hostChanges = changedFiles.filter(file => hostInputs.some(pattern => pattern.test(file)) || hostSources.has(file))
+    const hostChanges = changedFiles.filter(file => isHostInput(file) || hostSources.has(file))
     if (dependencies?.desktop) hostChanges.push(...dependencies.details)
-    const bootstrapperChanges = changedFiles.filter(file => bootstrapperInputs.some(pattern => pattern.test(file)))
+    const bootstrapperChanges = changedFiles.filter(isBootstrapperInput)
     const errors = []
     for (const [name, manifest, oldVersion, newVersion, changes] of [
         ['Host', 'package.json', before.host, after.host, hostChanges],
@@ -69,11 +72,12 @@ export function checkRuntimeVersions({ changedFiles, before, after, hostSources 
     return { errors, hostChanges, bootstrapperChanges }
 }
 
-export function verifyRuntimeVersions(base, head, root = process.cwd()) {
+export function verifyRuntimeVersions(base, head, root = process.cwd(), exactBase = false) {
     for (const ref of [base, head]) {
         if (!/^[a-f0-9]{40}$/iu.test(ref ?? '') || /^0+$/u.test(ref)) throw new Error('BASE_SHA and HEAD_SHA must be full commit SHAs')
     }
-    const mergeBase = git(root, ['merge-base', base, head]).trim()
+    // A published release is a concrete snapshot. It never inherits changes through a future merge.
+    const mergeBase = exactBase ? base : git(root, ['merge-base', base, head]).trim()
     // --no-renames retains both the removed and added path, including moves out of host scope.
     const changedFiles = git(root, ['diff', '--name-only', '--no-renames', '-z', mergeBase, head, '--']).split('\0').filter(Boolean)
     const previous = readSnapshot(root, base)
@@ -82,7 +86,7 @@ export function verifyRuntimeVersions(base, head, root = process.cwd()) {
     const oldPackage = JSON.parse(previous.read('package.json'))
     const newPackage = JSON.parse(current.read('package.json'))
     const hostSources = new Set()
-    if (changedFiles.some(file => file.startsWith('src/') && !hostInputs.some(pattern => pattern.test(file)))) {
+    if (changedFiles.some(file => file.startsWith('src/') && !isHostInput(file))) {
         // Check both sides so deleting an import or renaming a dependency cannot hide host ownership.
         for (const ref of new Set([base, mergeBase, head])) {
             const snapshot = readSnapshot(root, ref)
@@ -120,7 +124,7 @@ export function verifyRuntimeVersions(base, head, root = process.cwd()) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
     try {
-        const result = verifyRuntimeVersions(process.env.BASE_SHA, process.env.HEAD_SHA)
+        const result = verifyRuntimeVersions(process.env.BASE_SHA, process.env.HEAD_SHA, process.cwd(), process.argv.includes('--exact-base'))
         if (result.errors.length) throw new Error(result.errors.join('\n'))
         console.log(`Runtime versions OK (host inputs: ${result.hostChanges.length}, bootstrapper inputs: ${result.bootstrapperChanges.length})`)
     } catch (error) {

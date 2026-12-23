@@ -13,7 +13,7 @@
     </head>
 
     <body>
-        <main id="bootstrap-root" class="bootstrap" data-phase="checking" data-progress="indeterminate" aria-live="polite">
+        <main id="bootstrap-root" class="bootstrap" data-phase="checking" data-progress="indeterminate">
             <div class="preloader" aria-hidden="true">
                 <svg class="preloader__logo" width="82" height="82" viewBox="0 0 82 82" fill="none" xmlns="http://www.w3.org/2000/svg">
                     <rect x="42.3003" y="58.5426" width="39.6997" height="23.4286" rx="6" fill="currentColor" />
@@ -25,12 +25,13 @@
             </div>
 
             <section class="status" aria-labelledby="bootstrap-status">
-                <p id="bootstrap-status"></p>
-                <span id="bootstrap-progress-percent" class="status__percent" hidden></span>
+                <p id="bootstrap-status" role="status"></p>
+                <span id="bootstrap-progress-percent" class="status__percent" aria-hidden="true" hidden></span>
             </section>
 
             <section class="progress" aria-label="Ход запуска">
-                <progress id="bootstrap-progress" max="1"></progress>
+                <progress id="bootstrap-progress" max="1" aria-labelledby="bootstrap-status"></progress>
+                <span class="progress__track" aria-hidden="true"><span id="bootstrap-progress-fill"></span></span>
                 <span id="bootstrap-progress-text" class="progress__text" hidden>
                     <span id="bootstrap-progress-details"></span>
                     <span id="bootstrap-progress-speed" class="progress__speed" hidden></span>

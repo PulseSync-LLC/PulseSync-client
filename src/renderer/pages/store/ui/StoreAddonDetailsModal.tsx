@@ -213,7 +213,14 @@ export default function StoreAddonDetailsModal({
     }
 
     return (
-        <CustomModalPS inline isOpen={isOpen} onClose={onClose} className={st.modal} backdropClassName={st.backdrop}>
+        <CustomModalPS
+            inline
+            isOpen={isOpen}
+            onClose={onClose}
+            className={st.modal}
+            backdropClassName={st.backdrop}
+            labelledBy="store-addon-details-title"
+        >
             <button type="button" className={st.closeButton} onClick={onClose} aria-label={t('common.done')}>
                 <MdClose aria-hidden="true" />
             </button>

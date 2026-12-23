@@ -17,13 +17,23 @@ import TextInput from '@shared/ui/PSUI/TextInput'
 
 import * as css from '@features/configurationSettings/ConfigurationSettings.module.scss'
 
-import type { AddonConfig, ButtonItem, ColorItem, FileItem, Item, SelectorItem, SliderItem, TextItem } from '@features/configurationSettings/types'
+import type {
+    AddonConfig,
+    ButtonItem,
+    ColorItem,
+    FileItem,
+    Item,
+    SaveAddonConfig,
+    SelectorItem,
+    SliderItem,
+    TextItem,
+} from '@features/configurationSettings/types'
 
 type Props = {
     addonId: string
     configData: AddonConfig
     onChange?: (next: AddonConfig) => void
-    save?: (next: AddonConfig) => Promise<void> | void
+    save?: SaveAddonConfig
     filePreviewSrc?: (p: string) => string
 } & Record<string, any>
 
@@ -211,7 +221,7 @@ const ConfigurationSettings: React.FC<Props> = ({ addonId, configData, onChange,
         }
     }, [configData])
 
-    const saver = useMemo<undefined | ((c: AddonConfig) => Promise<void> | void)>(() => {
+    const saver = useMemo<SaveAddonConfig | undefined>(() => {
         if (typeof save === 'function') return save
         if (rest?.configApi && typeof rest.configApi.save === 'function') return rest.configApi.save
         return undefined
@@ -231,8 +241,9 @@ const ConfigurationSettings: React.FC<Props> = ({ addonId, configData, onChange,
     const commitAll = useCallback(async () => {
         const snap = JSON.stringify(cfg)
         if (snap === lastSavedSnapRef.current) return
-        if (saver) await saver(cfg)
-        else onChange?.(cfg)
+        if (saver) {
+            if ((await saver(cfg)) === false) return false
+        } else onChange?.(cfg)
 
         baselineRef.current = structuredClone(cfg)
         lastSavedSnapRef.current = JSON.stringify(baselineRef.current)

@@ -1,6 +1,9 @@
+import { randomUUID } from 'node:crypto'
+
 import { ipcMain } from 'electron'
 
 import * as fsp from 'fs/promises'
+import fs from 'original-fs'
 import path from 'path'
 
 import MainEvents from '@common/types/mainEvents'
@@ -9,8 +12,9 @@ import logger from '../../shared/logger'
 import { refreshAddons } from '../httpServer'
 import { setSelectedAddon } from '../startup/runtimeState'
 import { getState } from '../state'
-import { getAddonsRoot, resolveExistingDirectoryInsideBase } from '../utils/addonPaths'
+import { getAddonsRoot, isAddonInventoryEntry, prepareAddonWorkRoot, resolveExistingDirectoryInsideBase } from '../utils/addonPaths'
 import { loadAddons, setInstalledAddonEnabled } from '../utils/addonUtils'
+import { markBackgroundAddonsChanged } from '../utils/backgroundAddonFiles'
 
 const State = getState()
 
@@ -37,14 +41,25 @@ export function registerAddonEvents(): void {
         try {
             const addonsRoot = getAddonsRoot()
             const addonDirectoryPath = resolveExistingDirectoryInsideBase(addonsRoot, String(themeDirectoryPath || ''))
-            if (!addonDirectoryPath) {
+            if (
+                !addonDirectoryPath ||
+                path.dirname(addonDirectoryPath) !== path.resolve(addonsRoot) ||
+                !isAddonInventoryEntry(path.basename(addonDirectoryPath))
+            ) {
                 return { success: false, reason: 'INVALID_ADDON_PATH' }
             }
 
             const addonDirectoryName = path.basename(addonDirectoryPath)
-            if (addonDirectoryName === 'Default') {
+            if (addonDirectoryName.toLowerCase() === 'default') {
                 return { success: false, reason: 'DEFAULT_ADDON_DELETE_BLOCKED' }
             }
+
+            const removedDirectory = path.join(prepareAddonWorkRoot(), `delete-${randomUUID()}`)
+            fs.renameSync(addonDirectoryPath, removedDirectory)
+            markBackgroundAddonsChanged(addonDirectoryPath)
+            void fsp.rm(removedDirectory, { recursive: true, force: true }).catch(error => {
+                logger.main.warn(`Could not clean up removed addon at ${removedDirectory}:`, error)
+            })
 
             if (State.get('addons.theme') === addonDirectoryName) {
                 State.set('addons.theme', 'Default')
@@ -53,13 +68,11 @@ export function registerAddonEvents(): void {
             const nextScripts = readStoredAddonScripts().filter(script => script !== addonDirectoryName)
             State.set('addons.scripts', nextScripts)
 
-            await fsp.rm(addonDirectoryPath, {
-                recursive: true,
-                force: true,
+            const addons = await loadAddons().catch(error => {
+                logger.main.warn('Could not reload addons after removal:', error)
+                return undefined
             })
-
-            const addons = await loadAddons()
-            await syncAddonClients()
+            await syncAddonClients().catch(error => logger.main.warn('Could not sync addons after removal:', error))
 
             return {
                 success: true,

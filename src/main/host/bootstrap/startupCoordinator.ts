@@ -3,6 +3,7 @@ import { type BrowserWindow } from 'electron'
 import { BootstrapperCommandError } from '../../shared/bootstrapper/command'
 import { type ActiveAppLeaseV1, isUpdateErrorV1, type LaunchRequestEnvelopeV1, type PrepareUpdateResultV1 } from '../../shared/bootstrapper/contracts'
 import logger from '../../shared/logger'
+import { isMusicStartup } from '../../shared/startupVisibility'
 import { getDesktopUpdateManifestRequest } from '../../shared/updater/desktopManifestSource'
 import { getUpdateSource } from '../../shared/updater/updateSource'
 import { acknowledgeActiveRuntime } from '../bootstrapper/runtimeCommands'
@@ -70,7 +71,7 @@ export class StartupCoordinator {
 
     public async runWithoutUpdate(): Promise<void> {
         try {
-            this.options.bootstrapWindow.show()
+            if (!isMusicStartup()) this.options.bootstrapWindow.show()
             this.publishLaunching()
             await this.startApplication()
         } catch (error) {
@@ -162,7 +163,7 @@ export class StartupCoordinator {
             }
             logger.updater.warn('Bootstrap update attempt failed', { attempt, retryable, safeToContinue, error: failure })
             if (retryable && attempt < 3) {
-                this.options.bootstrapWindow.show()
+                if (!isMusicStartup()) this.options.bootstrapWindow.show()
                 this.options.bootstrapWindow.publish({
                     schemaVersion: 1,
                     phase: 'checking',
@@ -175,7 +176,7 @@ export class StartupCoordinator {
             }
             if (safeToContinue) {
                 logger.updater.warn('Starting installed runtime after unsuccessful update check')
-                this.options.bootstrapWindow.show()
+                if (!isMusicStartup()) this.options.bootstrapWindow.show()
                 this.publishLaunching()
                 await this.startApplication()
                 return

@@ -8,6 +8,7 @@ import path from 'path'
 
 import { componentContainerName, readRuntimeComponentMetadata } from './scripts/component-layout.js'
 import { prepareGlitchTipSourceMaps } from './scripts/glitchtip-sourcemaps.js'
+import { verifyDesktopCorePackage } from './scripts/verify-desktop-core-package.js'
 
 import type { ForgeConfig } from '@electron-forge/shared-types'
 
@@ -52,6 +53,7 @@ async function packageDesktopCore(buildPath: string): Promise<void> {
     }
 
     fs.writeFileSync(path.join(coreModuleDir, 'package.json'), `${JSON.stringify(desktopCorePackage, null, 4)}\n`, 'utf8')
+    verifyDesktopCorePackage(coreModuleDir)
 
     for (const file of coreFiles) {
         fs.rmSync(path.join(mainOutputDir, file.source), { force: true })

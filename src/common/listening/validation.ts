@@ -1,4 +1,4 @@
-import type { ListeningAction, ListeningOperation, ListeningParticipant, ListeningRoom, ModListeningSource } from './types'
+import type { ListeningAction, ListeningOperation, ListeningParticipant, ListeningRoom, ModListeningSource, SuggestedTrack } from './types'
 
 export const listeningUuid = (value: unknown): value is string =>
     typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(value)
@@ -13,6 +13,18 @@ const oneOf = (value: unknown, values: readonly unknown[]) => values.includes(va
 const connection = (value: unknown) => oneOf(value, ['online', 'reconnecting'])
 const status = (value: unknown) => oneOf(value, ['playing', 'paused', 'buffering'])
 const reason = (value: unknown) => oneOf(value, [null, 'track_unavailable', 'playback_failed', 'device_taken_over', 'client_unavailable'])
+export function listeningSuggestedTrack(value: unknown): value is SuggestedTrack {
+    const track = record(value)
+    const trackId = (value: unknown) => typeof value === 'string' && /^\d{1,32}$/u.test(value)
+    return (
+        trackId(track.trackId) &&
+        (track.albumId === null || trackId(track.albumId)) &&
+        typeof track.title === 'string' &&
+        track.title.length <= 160 &&
+        Boolean(track.title.trim()) &&
+        !/\p{Cc}/u.test(track.title)
+    )
+}
 export function listeningParticipant(value: unknown): value is ListeningParticipant {
     const entry = record(value)
     return (
@@ -91,6 +103,7 @@ export function listeningSource(value: unknown): ModListeningSource | null {
     const source = record(value)
     if (
         (source.synchronization !== undefined && !oneOf(source.synchronization, [null, 'preparing', 'timeout'])) ||
+        (source.confirmedTargetId != null && !listeningUuid(source.confirmedTargetId)) ||
         (source.repeatMode !== undefined && !oneOf(source.repeatMode, ['none', 'context', 'one'])) ||
         (source.shuffle !== undefined && typeof source.shuffle !== 'boolean') ||
         !integer(source.capturedAtMs, 1) ||
@@ -121,9 +134,12 @@ export function listeningAction(value: unknown): value is ListeningAction {
 export function listeningOperation(value: unknown): ListeningOperation {
     const operation = record(value)
     if (
-        oneOf(operation.type, ['create', 'leave', 'close', 'invite', 'accept', 'decline']) ||
+        oneOf(operation.type, ['create', 'close', 'invite', 'accept', 'decline']) ||
+        (operation.type === 'leave' && (operation.successorUserId === undefined || id(operation.successorUserId))) ||
         (operation.type === 'join' && typeof operation.invitation === 'string' && operation.invitation.length < 512) ||
-        (oneOf(operation.type, ['offer', 'transfer', 'kick']) && id(operation.userId)) ||
+        (oneOf(operation.type, ['offer', 'transfer', 'kick', 'friendRoomStatus']) && id(operation.userId)) ||
+        (operation.type === 'inviteFriendToRoom' && id(operation.userId) && listeningUuid(operation.roomId)) ||
+        (operation.type === 'requestFriendRoom' && id(operation.userId) && (operation.roomId === undefined || listeningUuid(operation.roomId))) ||
         (operation.type === 'control' && listeningAction(operation.action))
     )
         return value as ListeningOperation

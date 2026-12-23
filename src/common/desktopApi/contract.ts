@@ -2,7 +2,7 @@ import type { AddonProject, AddonProjectDocument, AddonProjectOpenRequest } from
 import type { DesktopAddonRecoveryRequest, DesktopAddonRecoverySnapshot } from '../addons/recovery'
 import type { DesktopBackgroundApi } from '../background'
 import type { CloudSettingsLocalState, CloudSettingsSession, CloudSettingsSnapshot } from '../cloudSettings'
-import type { ListeningOperation, ListeningView } from '../listening/types'
+import type { ListeningOperation, ListeningOperationResult, ListeningView } from '../listening/types'
 import type { DesktopLocalizationSnapshot } from '../localization/catalog'
 import type { ClientBuildIdentity } from '../types/clientBuildIdentity'
 import type { ClientHardwareIdentity } from '../types/clientHardwareIdentity'
@@ -47,9 +47,11 @@ export interface DesktopSettingsPatch {
     openWindowOnManualLaunch?: boolean
     autoStartMusic?: boolean
     autoStartApp?: boolean
+    startWithMusic?: boolean
     hardwareAcceleration?: boolean
     deletePextAfterImport?: boolean
     autoUpdateStoreAddons?: boolean
+    windowsNotificationSound?: boolean
     closeAppInTray?: boolean
     devSocket?: boolean
     showDevFrame?: boolean
@@ -106,6 +108,7 @@ export interface DesktopInstallModRequest {
 export interface DesktopInstallStoreAddonRequest {
     cloudSession?: CloudSettingsSession
     openAfterInstall?: boolean
+    updateOnly?: boolean
     legacyAddonRestrictionsOverrideGroup?: string
     releaseChannel?: 'stable' | 'dev'
     reviewReleaseId?: string
@@ -114,7 +117,14 @@ export interface DesktopInstallStoreAddonRequest {
     title?: string
 }
 
+export type DesktopObsWidgetStatus = 'installed' | 'missing' | 'incomplete'
+
+export type DesktopPackageAddonArchiveResult =
+    | { success: true; fileName: string; bytes?: ArrayBuffer; base64?: string }
+    | { success: false; reason: string }
+
 export interface DesktopPackageAddonArchiveRequest {
+    format?: 'bytes'
     name?: string
     path?: string
 }
@@ -139,6 +149,8 @@ export interface DesktopAddonFileDialogRequest {
     filters?: DesktopAddonFileDialogFilter[]
     metadata?: boolean
 }
+
+export type DesktopAddonConfigReadResult = { status: 'ok'; text: string } | { status: 'missing' } | { status: 'error' }
 
 export interface DesktopAddonFileWriteResult {
     error?: string
@@ -187,7 +199,7 @@ export interface PulseSyncDesktopApi {
     getRuntimeInfo(): Promise<DesktopRuntimeInfo>
     listening: {
         get(): Promise<ListeningView>
-        run(operation: ListeningOperation): Promise<{ ok: boolean; error?: string; invitation?: string }>
+        run(operation: ListeningOperation): Promise<ListeningOperationResult>
         stop(): Promise<void>
         onChange(listener: (view: ListeningView & { open?: boolean }) => void): DesktopUnsubscribe
     }
@@ -325,9 +337,9 @@ export interface PulseSyncDesktopApi {
         saveOrganization(organization: DesktopAddonOrganization): Promise<void>
         getCollapsedSettingsSections(addonId: string): Record<string, boolean>
         saveCollapsedSettingsSections(addonId: string, sections: Record<string, boolean>): Promise<void>
-        importPext(path: string): Promise<unknown>
+        importPext(source: string | File, fallbackUri?: string): Promise<{ success: true; addonName: string } | { success: false; reason: string }>
         installStore(request: DesktopInstallStoreAddonRequest): Promise<unknown>
-        packageArchive(request: DesktopPackageAddonArchiveRequest): Promise<unknown>
+        packageArchive(request: DesktopPackageAddonArchiveRequest): Promise<DesktopPackageAddonArchiveResult>
         exportArchive(request: DesktopExportAddonRequest): Promise<unknown>
         deleteDirectory(path: string): Promise<unknown>
         openDirectory(directoryName: string): void
@@ -345,6 +357,8 @@ export interface PulseSyncDesktopApi {
         }
         files: {
             exists(path: string): Promise<boolean>
+            readConfigText(path: string): Promise<DesktopAddonConfigReadResult>
+            createSchema(path: string, content: string): Promise<DesktopAddonFileWriteResult>
             readText(path: string, encoding?: string): Promise<string | null>
             writeText(path: string, content: string): Promise<DesktopAddonFileWriteResult>
             readBase64(path: string): Promise<string | null>
@@ -357,6 +371,7 @@ export interface PulseSyncDesktopApi {
     }
     widgets: {
         checkObsInstalled(): Promise<boolean>
+        getObsStatus(): Promise<DesktopObsWidgetStatus>
         downloadObs(): void
         removeObs(): void
         getObsPath(): Promise<string | null>

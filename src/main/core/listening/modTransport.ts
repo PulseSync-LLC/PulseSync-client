@@ -1,11 +1,11 @@
 import { LISTENING_MOD } from '@common/listening/types'
-import { listeningSource, listeningUuid, record } from '@common/listening/validation'
+import { listeningSource, listeningSuggestedTrack, listeningUuid, record } from '@common/listening/validation'
 
-import type { ModListeningFrame, ModListeningRoomResult, ModListeningSource } from '@common/listening/types'
+import type { ModListeningFrame, ModListeningRoomResult, ModListeningSource, ModTrackSuggestion, SuggestedTrack } from '@common/listening/types'
 import type { Socket } from 'socket.io'
 
 export class ListeningModTransport {
-    private readonly sockets = new Set<Socket>()
+    private readonly sockets = new Map<Socket, { confirmsTargets: boolean; trackSuggestions: boolean }>()
     private selected?: Socket
     source?: ModListeningSource
     onChange = () => {}
@@ -18,14 +18,24 @@ export class ListeningModTransport {
         error: 'UNAVAILABLE',
     })
     onApplied = (_commandId: string, _ok: boolean) => {}
+    onSuggest = async (_roomId: string, _epoch: number, _track: SuggestedTrack): Promise<{ ok: boolean; error?: string }> => ({
+        ok: false,
+        error: 'UNAVAILABLE',
+    })
     get ready(): boolean {
         return this.selected?.connected === true
+    }
+    get confirmsTargets(): boolean {
+        return this.selected !== undefined && this.sockets.get(this.selected)?.confirmsTargets === true
+    }
+    get trackSuggestions(): boolean {
+        return this.ready && this.selected !== undefined && this.sockets.get(this.selected)?.trackSuggestions === true
     }
 
     register(socket: Socket): void {
         if (socket.data.modIntegrityVerified !== true) return
         const select = () => {
-            const clients = [...this.sockets].filter(candidate => candidate.connected)
+            const clients = [...this.sockets.keys()].filter(candidate => candidate.connected)
             const next = clients.length === 1 ? clients[0] : undefined
             if (this.selected !== next) {
                 this.selected = next
@@ -34,8 +44,9 @@ export class ListeningModTransport {
             }
         }
         socket.on(LISTENING_MOD.hello, (value: unknown) => {
-            if (record(value).protocolVersion !== 1) return
-            this.sockets.add(socket)
+            const hello = record(value)
+            if (hello.protocolVersion !== 1) return
+            this.sockets.set(socket, { confirmsTargets: hello.targetConfirmation === true, trackSuggestions: hello.trackSuggestions === true })
             select()
         })
         socket.on(LISTENING_MOD.source, (value: unknown) => {
@@ -58,6 +69,23 @@ export class ListeningModTransport {
         })
         socket.on(LISTENING_MOD.open, () => {
             if (socket === this.selected) this.onOpen()
+        })
+        socket.on(LISTENING_MOD.suggest, (value: unknown, acknowledge: unknown) => {
+            if (typeof acknowledge !== 'function') return
+            const request = record(value)
+            if (
+                socket !== this.selected ||
+                !this.trackSuggestions ||
+                !listeningUuid(request.roomId) ||
+                typeof request.epoch !== 'number' ||
+                !Number.isSafeInteger(request.epoch) ||
+                request.epoch < 1 ||
+                !listeningSuggestedTrack(request.track)
+            )
+                return acknowledge({ ok: false, error: 'FORBIDDEN' })
+            void this.onSuggest(request.roomId, request.epoch, request.track)
+                .then(result => acknowledge(result))
+                .catch(() => acknowledge({ ok: false, error: 'UNAVAILABLE' }))
         })
         socket.on(LISTENING_MOD.leave, (value: unknown, acknowledge: unknown) => {
             if (typeof acknowledge !== 'function') return
@@ -100,8 +128,13 @@ export class ListeningModTransport {
     send(frame: ModListeningFrame): void {
         this.selected?.emit(LISTENING_MOD.frame, frame)
     }
+    sendSuggestion(suggestion: ModTrackSuggestion): boolean {
+        if (!this.trackSuggestions || !this.selected) return false
+        this.selected.emit(LISTENING_MOD.suggestion, suggestion)
+        return true
+    }
     disable(): void {
-        for (const socket of this.sockets)
+        for (const socket of this.sockets.keys())
             socket.emit(LISTENING_MOD.frame, {
                 protocolVersion: 1,
                 enabled: false,

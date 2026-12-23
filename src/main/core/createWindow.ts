@@ -13,10 +13,11 @@ import RendererEvents from '@common/types/rendererEvents'
 import { captureBootstrapFailure } from '../shared/bootstrap/failureDiagnostic'
 import { addMainBreadcrumb } from '../shared/errorTracking'
 import logger from '../shared/logger'
+import { isMusicStartup } from '../shared/startupVisibility'
 import isAppDev from '../shared/utils/isAppDev'
 import { recordAuthActivity } from './auth/session'
 import { canSuspendRenderer } from './background'
-import { queueAddonOpen, updateAvailable } from './events'
+import { queueAddonOpen } from './events'
 import { refreshRemoteLocalization } from './localization'
 import { getConfirmedModModification, isInstalledModMutationInProgress, onInstalledModBlocked } from './mod/integrity'
 import { getPulseSyncUserAgent } from './mod/network/userAgent'
@@ -252,17 +253,19 @@ const loadMainWindowRenderer = async (
     window: BrowserWindow,
     {
         source: resolvedSource,
+        update,
         onSourceError,
         restoreHash,
         setStartupOverlayVisible,
     }: {
         source?: MainRendererSource
+        update?: MainRendererSource
         onSourceError?: (error: unknown) => void
         restoreHash?: string
         setStartupOverlayVisible?: (visible: boolean) => void
     } = {},
 ): Promise<MainRendererSource> => {
-    const sources = resolvedSource ? [resolvedSource] : resolveMainRendererSources(onSourceError)
+    const sources = resolvedSource ? [resolvedSource] : resolveMainRendererSources(onSourceError, update)
     let lastError: unknown
     let sourceIndex = 0
 
@@ -334,6 +337,7 @@ const loadMainWindowRenderer = async (
             return source
         } catch (error) {
             setStartupOverlayVisible?.(false)
+            if (window.isDestroyed()) throw error
             lastError = error
             onSourceError?.(error)
             logger.main.warn('Failed to load remote renderer candidate', {
@@ -362,7 +366,13 @@ export type MainWindowStartupHandle = {
 }
 
 export async function createWindow(
-    options: { bootstrapUi?: BootstrapUiController; bootstrapWindow?: BrowserWindow; startHidden?: boolean; activationPending?: boolean } = {},
+    options: {
+        bootstrapUi?: BootstrapUiController
+        bootstrapWindow?: BrowserWindow
+        startHidden?: boolean
+        activationPending?: boolean
+        beforeRendererLoad?: (window: BrowserWindow) => void
+    } = {},
 ): Promise<MainWindowStartupHandle> {
     const restorePos = State.get('settings.saveWindowPositionOnRestart') ?? true
     const restoreDim = State.get('settings.saveWindowDimensionsOnRestart') ?? true
@@ -496,9 +506,9 @@ export async function createWindow(
         }
         const previousSource = mainRendererSource
         try {
-            mainRendererSource = await loadMainWindowRenderer(rendererWindow, { source })
+            mainRendererSource = await loadMainWindowRenderer(rendererWindow, { update: source })
         } catch (error) {
-            if (previousSource) {
+            if (previousSource && !rendererWindow.isDestroyed()) {
                 logger.main.warn('Restoring previous renderer after update failure', { buildNumber: previousSource.manifest.buildNumber })
                 mainRendererSource = await loadMainWindowRenderer(rendererWindow, { source: previousSource })
             }
@@ -548,9 +558,9 @@ export async function createWindow(
             })
             handleMainWindowReady()
         } catch (error) {
-            logger.main.error('Failed to load main renderer; keeping bootstrap window visible', error)
+            logger.main.error('Failed to load main renderer', error)
             if (!isAppQuitting && !rendererWindow.isDestroyed()) {
-                if (options.bootstrapWindow && !options.bootstrapWindow.isDestroyed()) options.bootstrapWindow.show()
+                if (!isMusicStartup() && options.bootstrapWindow && !options.bootstrapWindow.isDestroyed()) options.bootstrapWindow.show()
                 const retryIndex = rendererAttempts - 1
                 const retryDelay =
                     transientNetworkFailure && !options.activationPending
@@ -575,6 +585,7 @@ export async function createWindow(
         }
     }
     options.bootstrapUi?.setActionHandlers({})
+    options.beforeRendererLoad?.(rendererWindow)
     void loadMainRenderer()
     rendererWindow.once('closed', () => {
         if (rendererRetryTimer) clearTimeout(rendererRetryTimer)
@@ -651,9 +662,6 @@ export async function createWindow(
         inSleepMode = true
     })
     powerMonitor.on('resume', () => {
-        if (inSleepMode && updateAvailable) {
-            getUpdater().install()
-        }
         inSleepMode = false
     })
 

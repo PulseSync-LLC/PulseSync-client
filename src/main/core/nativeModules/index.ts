@@ -6,6 +6,7 @@ import { HANDLE_EVENTS_FILENAME, HANDLE_EVENTS_SETTINGS_FILENAME } from '@common
 
 import logger from '../../shared/logger'
 import { refreshAddons, sendAddonSettings, sendAllAddonSettings } from '../httpServer'
+import { isAddonInventoryEntry } from '../utils/addonPaths'
 import { markBackgroundAddonsChanged, setBackgroundAddonWatchRoot } from '../utils/backgroundAddonFiles'
 import { loadPulseSyncNative } from './pulsesyncNative'
 
@@ -49,6 +50,7 @@ export function startThemeWatcher(themesPath: string, intervalMs: number = 1000)
     themeWatcher = null
     if (themeWatcherRetryTimer) clearInterval(themeWatcherRetryTimer)
     const onChange = (eventType: string, filename: string) => {
+        markBackgroundAddonsChanged(filename)
         const watchedAddonName = tryExtractAddonNameFromWatchPath(filename)
         if (watchedAddonName) {
             sendAddonSettings({ addonName: watchedAddonName, force: true })
@@ -81,7 +83,9 @@ export function startThemeWatcher(themesPath: string, intervalMs: number = 1000)
     const useNativeFallback = (): void => {
         if (!nativeModule || nativeWatchedRoots.has(root)) return
         try {
-            nativeModule.watch(root, recheckMs, onChange)
+            nativeModule.watch(root, recheckMs, (eventType, filename) => {
+                if (isAddonInventoryEntry(path.relative(root, filename).split(path.sep)[0])) onChange(eventType, filename)
+            })
             nativeWatchedRoots.add(root)
             if (themeWatcherRetryTimer) clearInterval(themeWatcherRetryTimer)
             themeWatcherRetryTimer = null
@@ -94,12 +98,13 @@ export function startThemeWatcher(themesPath: string, intervalMs: number = 1000)
         if (themeWatcher || nativeWatchedRoots.has(root)) return
         try {
             const watcher = watch(themesPath, { recursive: true, persistent: false }, (eventType, filename) => {
-                markBackgroundAddonsChanged()
                 if (!filename) {
+                    markBackgroundAddonsChanged()
                     sendAllAddonSettings({ force: true })
                     scheduleAddonRefresh()
                     return
                 }
+                if (!isAddonInventoryEntry(filename.split(/[\\/]/)[0])) return
                 const target = path.join(themesPath, filename)
                 const basename = path.basename(target).toLowerCase()
                 if (
@@ -110,6 +115,8 @@ export function startThemeWatcher(themesPath: string, intervalMs: number = 1000)
                     basename === 'modules.local.json'
                 ) {
                     onChange('change', target)
+                } else {
+                    markBackgroundAddonsChanged(target)
                 }
             })
             watcher.on('error', error => {

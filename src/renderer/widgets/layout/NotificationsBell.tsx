@@ -1,26 +1,24 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 import { AnimatePresence, motion } from 'framer-motion'
 import { useTranslation } from 'react-i18next'
-import { MdDoneAll } from 'react-icons/md'
+import { LuVolume2, LuVolumeX } from 'react-icons/lu'
 import { useNavigate } from 'react-router'
 
 import config from '@common/appConfig'
+import { getRoomNotificationOperation, useListeningNotifications } from '@app/providers/ListeningNotificationsProvider'
 import { useModalContext } from '@app/providers/modal'
 import { useNotifications } from '@app/providers/notifications'
-import { getNotificationPresentation } from '@app/providers/notifications/presentation'
-import VirtualNotificationsList from '@widgets/layout/VirtualNotificationsList'
+import NotificationsPanel from '@widgets/layout/NotificationsPanel'
 import { desktopApi } from '@shared/desktop/desktopApi'
 import { staticAsset } from '@shared/lib/staticAssets'
-import Loader from '@shared/ui/PSUI/Loader'
+import toast from '@shared/ui/toast'
 import TooltipButton from '@shared/ui/tooltip_button'
 
 import * as headerStyles from '@widgets/layout/header.module.scss'
 import * as styles from '@widgets/layout/NotificationsBell.module.scss'
 
-import type { NotificationTone } from '@app/providers/notifications/presentation'
 import type { NotificationItem } from '@app/providers/notifications/types'
-import type { MouseEvent } from 'react'
 
 const WEBSITE_ORIGIN = (() => {
     try {
@@ -54,6 +52,7 @@ function getInternalNotificationPath(link: string | null | undefined): string | 
             pathname === '/joint' ||
             pathname === '/store' ||
             pathname === '/users' ||
+            pathname === '/friends' ||
             /^\/profile\/[^/?#]+$/i.test(pathname)
 
         return isInternalPath ? `${pathname}${url.search}${url.hash}` : null
@@ -65,18 +64,55 @@ function getInternalNotificationPath(link: string | null | undefined): string | 
 const NotificationsBell: React.FC = () => {
     const { t } = useTranslation()
     const navigate = useNavigate()
+    const roomNotifications = useListeningNotifications()
     const notificationsContext = useNotifications()
     const { Modals, openModal } = useModalContext()
     const [isOpen, setOpen] = useState(false)
+    const [notificationSound, setNotificationSound] = useState<boolean | null>(null)
+    const [savingSound, setSavingSound] = useState(false)
     const rootRef = useRef<HTMLDivElement>(null)
-    const notificationItems = notificationsContext.notifications
+    const triggerRef = useRef<HTMLButtonElement>(null)
     const hasUnreadNotifications = notificationsContext.unreadCount > 0
-    const { setHistoryOpen } = notificationsContext
+    const { refresh, setHistoryOpen } = notificationsContext
+
+    useEffect(() => {
+        let disposed = false
+        void Promise.all([desktopApi.getRuntimeInfo(), desktopApi.settings.getSnapshot()])
+            .then(([runtime, snapshot]) => {
+                const sound = snapshot.settings.windowsNotificationSound
+                if (!disposed && runtime.platform === 'win32' && typeof sound === 'boolean') setNotificationSound(sound)
+            })
+            .catch(() => undefined)
+        return () => {
+            disposed = true
+        }
+    }, [])
+
+    const toggleNotificationSound = async () => {
+        if (notificationSound === null || savingSound) return
+
+        const next = !notificationSound
+        setSavingSound(true)
+        try {
+            await desktopApi.settings.updatePreferences({ windowsNotificationSound: next })
+            const { settings } = await desktopApi.settings.getSnapshot()
+            if (settings.windowsNotificationSound !== next) throw new Error('Notification sound preference was not saved')
+            setNotificationSound(next)
+            toast.custom('success', t(next ? 'header.notifications.soundEnabled' : 'header.notifications.soundDisabled'), undefined, {
+                id: 'windows-notification-sound',
+            })
+        } catch {
+            toast.custom('error', t('common.errorTitle'), t('common.somethingWrongTitle'))
+        } finally {
+            setSavingSound(false)
+        }
+    }
 
     useLayoutEffect(() => {
         setHistoryOpen(isOpen)
+        if (isOpen) void refresh()
         return () => setHistoryOpen(false)
-    }, [isOpen, setHistoryOpen])
+    }, [isOpen, refresh, setHistoryOpen])
 
     useEffect(() => {
         if (!isOpen) return
@@ -97,6 +133,7 @@ const NotificationsBell: React.FC = () => {
 
         const handleKeyDown = (event: KeyboardEvent) => {
             if (event.key === 'Escape') {
+                if (rootRef.current?.contains(document.activeElement)) triggerRef.current?.focus()
                 setOpen(false)
             }
         }
@@ -104,47 +141,6 @@ const NotificationsBell: React.FC = () => {
         document.addEventListener('keydown', handleKeyDown)
         return () => document.removeEventListener('keydown', handleKeyDown)
     }, [isOpen])
-
-    const getNotificationCopy = useCallback((notification: NotificationItem) => getNotificationPresentation(notification), [])
-
-    const getNotificationToneLabel = useCallback(
-        (notification: NotificationItem) => {
-            if (notification.category === 'addon') {
-                return t('header.notifications.categories.addon')
-            }
-
-            if (notification.category === 'achievement') {
-                return t('header.notifications.categories.achievement')
-            }
-
-            if (notification.category === 'localization') {
-                return t('header.notifications.categories.localization')
-            }
-
-            if (notification.category === 'subscription') {
-                return t('header.notifications.categories.subscription')
-            }
-
-            if (notification.category === 'security') {
-                return t('header.notifications.categories.security')
-            }
-
-            return t('header.notifications.categories.system')
-        },
-        [t],
-    )
-
-    const getNotificationToneClassName = useCallback((tone: NotificationTone, read: boolean) => {
-        if (tone === 'success') {
-            return read ? styles.notificationItemSuccess : styles.notificationItemUnreadSuccess
-        }
-
-        if (tone === 'error') {
-            return read ? styles.notificationItemError : styles.notificationItemUnreadError
-        }
-
-        return read ? styles.notificationItemWarning : styles.notificationItemUnreadWarning
-    }, [])
 
     const openNotificationTarget = useCallback(
         (notification: NotificationItem) => {
@@ -173,80 +169,55 @@ const NotificationsBell: React.FC = () => {
 
     const handleNotificationClick = useCallback(
         async (notification: NotificationItem) => {
+            if (notification.type === 'listening.friend.invite' || notification.type === 'listening.friend.request') return
             setOpen(false)
 
             if (!notification.read) {
-                await notificationsContext.markRead(notification.id)
+                await notificationsContext
+                    .markRead(notification.id)
+                    .catch(() => toast.custom('error', t('common.errorTitle'), t('header.notifications.markReadError')))
             }
 
             openNotificationTarget(notification)
         },
-        [notificationsContext, openNotificationTarget],
+        [notificationsContext, openNotificationTarget, t],
     )
 
-    const handleMarkRead = useCallback(
-        async (event: MouseEvent<HTMLButtonElement>, notificationId: string) => {
-            event.stopPropagation()
-            await notificationsContext.markRead(notificationId)
-        },
-        [notificationsContext],
-    )
-
-    const handleOpenNotification = useCallback(
-        async (event: MouseEvent<HTMLButtonElement>, notification: NotificationItem) => {
-            event.stopPropagation()
-            await handleNotificationClick(notification)
-        },
-        [handleNotificationClick],
-    )
-
-    const unreadLabel = useMemo(
-        () => t('header.notifications.unreadCount', { count: notificationsContext.unreadCount }),
-        [notificationsContext.unreadCount, t],
-    )
-
-    const formatNotificationDate = useCallback((value: string | number) => {
-        const date = new Date(value)
-        if (Number.isNaN(date.getTime())) {
-            return String(value)
-        }
-
-        return new Intl.DateTimeFormat(undefined, {
-            day: '2-digit',
-            hour: '2-digit',
-            minute: '2-digit',
-            month: 'short',
-        }).format(date)
-    }, [])
-
-    const renderNotification = (item: NotificationItem) => {
-        const copy = getNotificationCopy(item)
-        const itemClassName = getNotificationToneClassName(copy.tone, item.read)
-
-        return (
-            <article key={item.id} className={itemClassName}>
-                <div className={styles.notificationItemHeader}>
-                    <span className={styles.notificationTone}>{getNotificationToneLabel(item)}</span>
-                    <span className={styles.notificationItemMeta}>{formatNotificationDate(item.createdAt)}</span>
-                </div>
-                <div className={styles.notificationItemMain}>
-                    <div className={styles.notificationItemTitleRow}>
-                        <div className={styles.notificationItemTitle}>{copy.title}</div>
-                        {!item.read && <span className={styles.notificationUnreadDot} />}
-                    </div>
-                    <div className={styles.notificationItemBody}>{copy.body}</div>
-                </div>
-                <div className={styles.notificationItemActions}>
-                    {!item.read && (
-                        <button type="button" className={styles.notificationActionSecondary} onClick={event => void handleMarkRead(event, item.id)}>
-                            {t('header.notifications.read')}
-                        </button>
+    const renderRoomAction = (item: NotificationItem, now: number) => {
+        const join = item.type === 'listening.friend.invite'
+        const handled = roomNotifications.handled[item.id]
+        if (handled) {
+            return (
+                <span className={styles.roomStatus}>
+                    {t(
+                        handled.status === 'hidden'
+                            ? 'pages.joint.ui.requestHidden'
+                            : join
+                              ? 'header.notifications.joined'
+                              : 'header.notifications.invited',
                     )}
-                    <button type="button" className={styles.notificationActionPrimary} onClick={event => void handleOpenNotification(event, item)}>
-                        {t('header.notifications.openItem')}
-                    </button>
-                </div>
-            </article>
+                </span>
+            )
+        }
+        const operation = getRoomNotificationOperation(item, now)
+        if (!operation) return <span className={styles.roomStatus}>{t('header.notifications.expired')}</span>
+        if (!roomNotifications.canRun(operation)) return null
+        const title = t(join ? 'header.notifications.joinRoom' : 'header.notifications.approveRoomRequest')
+        return (
+            <button
+                type="button"
+                className={styles.action}
+                title={title}
+                aria-label={title}
+                disabled={roomNotifications.pending}
+                onClick={() =>
+                    void roomNotifications.run(item).then(ok => {
+                        if (ok && join) setOpen(false)
+                    })
+                }
+            >
+                {t(join ? 'header.notifications.joinShort' : 'header.notifications.inviteShort')}
+            </button>
         )
     }
 
@@ -254,6 +225,7 @@ const NotificationsBell: React.FC = () => {
         <div className={styles.notificationTrigger} ref={rootRef}>
             <TooltipButton tooltipText={t('header.notifications.open')} side="bottom" as="div" className={headerStyles.devOverridesTrigger}>
                 <button
+                    ref={triggerRef}
                     type="button"
                     className={headerStyles.headerIconButton}
                     aria-label={t('header.notifications.open')}
@@ -280,68 +252,24 @@ const NotificationsBell: React.FC = () => {
                         exit={{ opacity: 0, y: -6, scale: 0.985 }}
                         transition={{ duration: 0.18, ease: 'easeOut' }}
                     >
-                        <div className={styles.notificationsHeader}>
-                            <div className={styles.notificationsHeaderCopy}>
-                                <div className={styles.notificationsTitle}>{t('header.notifications.title')}</div>
-                                <div className={styles.notificationsSubtitle}>{unreadLabel}</div>
-                            </div>
-                            <button
-                                type="button"
-                                className={styles.notificationsAction}
-                                onClick={() => void notificationsContext.markAllRead()}
-                                disabled={!notificationsContext.unreadCount}
-                            >
-                                {t('header.notifications.markAllRead')}
-                            </button>
-                        </div>
-
-                        {notificationsContext.loading ? (
-                            <div className={styles.notificationsList}>
-                                <div className={styles.notificationsEmpty}>
-                                    <Loader variant="panel" />
-                                </div>
-                            </div>
-                        ) : notificationItems.length ? (
-                            <VirtualNotificationsList
-                                items={notificationItems}
-                                onEndReached={
-                                    notificationsContext.hasMore && !notificationsContext.loadingMore && !notificationsContext.loadMoreError
-                                        ? notificationsContext.loadMore
-                                        : undefined
-                                }
-                                footer={
-                                    (notificationsContext.loadingMore || notificationsContext.loadMoreError) && (
-                                        <div className={styles.notificationsPagination} role="status">
-                                            {notificationsContext.loadMoreError ? (
-                                                <>
-                                                    <span>{t('header.notifications.loadMoreError')}</span>
-                                                    <button
-                                                        type="button"
-                                                        className={styles.notificationActionSecondary}
-                                                        onClick={() => void notificationsContext.loadMore()}
-                                                    >
-                                                        {t('header.notifications.retry')}
-                                                    </button>
-                                                </>
-                                            ) : (
-                                                t('header.notifications.loading')
-                                            )}
-                                        </div>
-                                    )
-                                }
-                            >
-                                {renderNotification}
-                            </VirtualNotificationsList>
-                        ) : (
-                            <div className={styles.notificationsList}>
-                                <div className={styles.notificationsEmpty}>
-                                    <div className={styles.notificationsEmptyIcon}>
-                                        <MdDoneAll size={18} />
-                                    </div>
-                                    <div className={styles.notificationsEmptyTitle}>{t('header.notifications.empty')}</div>
-                                </div>
-                            </div>
-                        )}
+                        <NotificationsPanel
+                            onOpen={item => void handleNotificationClick(item)}
+                            roomAction={renderRoomAction}
+                            soundButton={
+                                notificationSound !== null && (
+                                    <button
+                                        type="button"
+                                        title={t(notificationSound ? 'header.notifications.disableSound' : 'header.notifications.enableSound')}
+                                        aria-label={t('header.notifications.sound')}
+                                        aria-pressed={notificationSound}
+                                        disabled={savingSound}
+                                        onClick={() => void toggleNotificationSound()}
+                                    >
+                                        {notificationSound ? <LuVolume2 size={19} aria-hidden="true" /> : <LuVolumeX size={19} aria-hidden="true" />}
+                                    </button>
+                                )
+                            }
+                        />
                     </motion.div>
                 )}
             </AnimatePresence>

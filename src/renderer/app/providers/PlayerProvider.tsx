@@ -1,5 +1,6 @@
 import { useCallback, useContext, useEffect, useRef, useState } from 'react'
 
+import { nextTrackUpdate, type SentTrack } from '@common/player/trackUpdate'
 import { CLIENT_EXPERIMENTS, useExperiments } from '@app/providers/experiments'
 import { buildStoreAddonMetrics } from '@entities/addon/lib/storeAddonMetrics'
 import PlayerContext from '@entities/track/model/player.context'
@@ -17,9 +18,8 @@ export default function PlayerProvider({ children }: PlayerProps) {
     const { isExperimentEnabled, loading: experimentsLoading } = useExperiments()
     const [track, setTrack] = useState<Track>(trackInitials)
     const [playbackStatus, setPlaybackStatus] = useState(trackInitials.status)
-    const lastSentTrack = useRef({ title: null as string | null, status: null as string | null, progressPlayed: null as number | null })
+    const lastSentTrack = useRef<SentTrack | undefined>(undefined)
     const lastSentAddonMetrics = useRef('')
-    const lastSendAt = useRef(0)
     const trackInfoRequestedForUserRef = useRef<string | null>(null)
     const backgroundOwned = !!desktopApi.background
     const statusOnly = backgroundOwned && typeof desktopApi.music.onPlaybackStatus === 'function'
@@ -72,23 +72,14 @@ export default function PlayerProvider({ children }: PlayerProps) {
     }, [user.id])
 
     useEffect(() => {
-        if (backgroundOwned || !socketConnected || !trackSendingEnabled) return
-        const title = track.title
-        const status = track.status ?? ''
-        const sourceType = track.sourceType
-        const progressPlayed = track.progress?.position ?? null
-        if (!title || sourceType === 'ynison' || !['playing', 'paused'].includes(status)) return
-
-        const now = Date.now()
-        if (now - lastSendAt.current < 1000) return
-
-        const last = lastSentTrack.current
-        if (last.title === title && last.status === status && last.progressPlayed === progressPlayed) return
-
-        emitGateway(OutgoingGatewayEvents.SEND_TRACK, track)
-
-        lastSentTrack.current = { title, status, progressPlayed }
-        lastSendAt.current = now
+        if (backgroundOwned || !socketConnected) {
+            lastSentTrack.current = undefined
+            return
+        }
+        const update = nextTrackUpdate(track, trackSendingEnabled, lastSentTrack.current)
+        if (!update) return
+        emitGateway(OutgoingGatewayEvents.SEND_TRACK, update.payload)
+        lastSentTrack.current = update.sent
     }, [backgroundOwned, socketConnected, track, emitGateway, trackSendingEnabled])
 
     useEffect(() => {

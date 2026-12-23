@@ -8,12 +8,8 @@ import path from 'node:path'
 import semver from 'semver'
 
 import { fetchWithRetry } from './network-retry.js'
+import { manifestName, platforms, targetRunners } from './release-state.js'
 
-const platforms: Record<string, [string, string]> = {
-    'macos-26': ['desktop-update-hybrid-darwin-universal.json', 'darwin-universal'],
-    'ubuntu-latest': ['desktop-update-linux-x64.json', 'linux-x64'],
-    'windows-2025': ['desktop-update-win32-x64.json', 'win32-x64'],
-}
 const components = ['desktopCore', 'artifactWorker', 'pulsesyncNative', 'bootstrapper']
 
 function requiredEnv(name: string): string {
@@ -73,9 +69,8 @@ function resolveRelease(): void {
     const mode = requiredEnv('RELEASE_MODE')
     if (!['dev', 'beta'].includes(channel)) throw new Error(`Unsupported channel: ${channel}`)
     if (!components.includes(component)) throw new Error(`Unsupported component: ${component}`)
-    if (buildOs !== 'all' && !Object.hasOwn(platforms, buildOs)) throw new Error(`Unsupported platform: ${buildOs}`)
     if (!['new', 'reuse-latest'].includes(mode)) throw new Error(`Unsupported release mode: ${mode}`)
-    const matrix = buildOs === 'all' ? ['ubuntu-latest', 'windows-2025', 'macos-26'] : [buildOs]
+    const matrix = targetRunners(buildOs)
     let tag: string
     if (mode === 'reuse-latest') {
         if (!['dev', 'beta'].includes(channel) || component !== 'bootstrapper') {
@@ -89,7 +84,7 @@ function resolveRelease(): void {
                 release.draft === false &&
                 release.prerelease === (channel === 'dev') &&
                 tagPattern.test(release.tag_name) &&
-                matrix.every(os => release.assets?.some((asset: { name: string }) => asset.name === platforms[os][0])),
+                matrix.every(os => release.assets?.some((asset: { name: string }) => asset.name === manifestName(platforms[os]))),
         )
 
         if (!release) {
@@ -126,7 +121,7 @@ function resolveRelease(): void {
     }
     output({
         matrix: JSON.stringify(matrix),
-        targets: JSON.stringify(matrix.map(os => platforms[os][1])),
+        targets: JSON.stringify(matrix.map(os => platforms[os])),
         tag,
         build_version: tag.replace(/^v/u, ''),
         prerelease: String(channel !== 'beta'),
@@ -154,7 +149,7 @@ async function validateRelease(): Promise<void> {
     if (!matrix.length || new Set(matrix).size !== matrix.length || matrix.some(os => !Object.hasOwn(platforms, os))) {
         throw new Error('Invalid release platform matrix')
     }
-    const expected = matrix.map(os => platforms[os])
+    const expected = matrix.map(os => [manifestName(platforms[os]), platforms[os]])
     const versions = new Set<string>()
     for (const root of ['component-s3-assets', 'component-release-assets']) {
         const files = filesIn(root)
@@ -162,8 +157,12 @@ async function validateRelease(): Promise<void> {
         if (manifests.length !== expected.length) throw new Error(`${root}: unexpected platform manifest count`)
         for (const [name, dist] of expected) {
             const manifest = JSON.parse(fs.readFileSync(uniqueFile(manifests, name), 'utf8'))
-            if (String(manifest.metadataVersion) !== requiredEnv('METADATA_VERSION') || manifest.channel !== channel) {
-                throw new Error(`${name}: incorrect metadataVersion or channel`)
+            if (
+                String(manifest.metadataVersion) !== requiredEnv('METADATA_VERSION') ||
+                manifest.channel !== channel ||
+                manifest.sourceSha !== requiredEnv('SOURCE_SHA')
+            ) {
+                throw new Error(`${name}: incorrect metadataVersion, source SHA or channel`)
             }
             const target = manifest.targets?.[dist]
             const selected = component === 'bootstrapper' ? target?.bootstrapper : target?.components?.[component]
@@ -182,7 +181,7 @@ async function validateRelease(): Promise<void> {
                 )
                 if (!response.ok) throw new Error(`Cannot verify current S3 baseline (${response.status}): ${name}`)
                 const current = await response.json()
-                if (JSON.stringify(current) !== JSON.stringify(baseline))
+                if (JSON.stringify(current) !== JSON.stringify(baseline) && JSON.stringify(current) !== JSON.stringify(manifest))
                     throw new Error(`S3 baseline changed during build: ${name}; rebuild before publishing`)
             }
             versions.add(selected.version)
@@ -195,7 +194,7 @@ async function validateRelease(): Promise<void> {
     }
     if (versions.size !== 1) throw new Error(`Component versions differ: ${[...versions].join(', ')}`)
     fs.mkdirSync('component-s3-publish')
-    for (const file of filesIn('component-s3-assets').filter(file => !path.basename(file).startsWith('baseline-'))) {
+    for (const file of filesIn('component-s3-assets')) {
         const destination = path.join('component-s3-publish', path.basename(file))
         if (fs.existsSync(destination) && !fs.readFileSync(destination).equals(fs.readFileSync(file)))
             throw new Error(`S3 asset collision: ${destination}`)

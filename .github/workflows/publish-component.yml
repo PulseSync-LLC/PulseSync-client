@@ -2,7 +2,26 @@ name: Publish Runtime Component
 
 on:
   workflow_call:
+    secrets:
+      ENV_FILE:
+        required: true
+      RENDERER_REPO_TOKEN:
+        required: true
+      PULSESYNC_WINDOWS_PFX_BASE64:
+        required: true
+      PULSESYNC_WINDOWS_PFX_PASSWORD:
+        required: true
+      CLIENT_BUILD_IDENTITY_PRIVATE_KEY:
+        required: true
+      GLITCHTIP_AUTH_TOKEN:
+        required: true
     inputs:
+      publish_renderer:
+        type: boolean
+        default: false
+      automatic:
+        type: boolean
+        default: false
       ref:
         description: "Branch, tag, or commit to publish"
         required: true
@@ -74,69 +93,65 @@ on:
 
 permissions:
   actions: read
-  contents: write
+  contents: read
 
 concurrency:
   group: runtime-component-publish-${{ inputs.channel }}
   cancel-in-progress: false
 
 jobs:
-  prepare:
-    name: Prepare component release
-    if: ${{ inputs.component != 'desktopCore' }}
+  source:
     runs-on: ubuntu-latest
-    environment: BUILD_PRODUCTION
+    timeout-minutes: 5
+    permissions:
+      contents: read
     outputs:
+      sha: ${{ steps.pin.outputs.sha }}
+    steps:
+      - id: pin
+        uses: $/.github/actions/trusted-source
+        with:
+          ref: ${{ inputs.ref }}
+
+  prepare:
+    needs: source
+    timeout-minutes: 15
+    # Include reserved draft versions in release discovery.
+    permissions:
+      contents: write
+    name: Prepare component release
+    runs-on:
+      group: pulsesync
+      labels: Linux
+    environment: DEPLOY
+    outputs:
+      sha: ${{ needs.source.outputs.sha }}
       matrix: ${{ steps.release.outputs.matrix }}
       prerelease: ${{ steps.release.outputs.prerelease }}
       tag: ${{ steps.release.outputs.tag }}
       build_version: ${{ steps.release.outputs.build_version }}
+      targets: ${{ steps.release.outputs.targets }}
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.ref }}
+          ref: ${{ needs.source.outputs.sha }}
           fetch-depth: 0
+          persist-credentials: false
 
-      - name: Set up Node.js for Corepack
-        uses: actions/setup-node@v7
+      - uses: $/.github/actions/setup-node-yarn
+
+      - uses: $/.github/actions/setup-release-runner
         with:
-          node-version: 24
-          check-latest: true
+          env-file: ${{ secrets.ENV_FILE }}
+          github-cli: 'true'
 
-      - name: Prepare Yarn with retries
-        shell: bash
-        run: bash .github/scripts/prepare-corepack.sh
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: yarn
-
-      - name: Create environment
-        shell: bash
+      - name: Verify published bootstrapper version and inputs
+        if: inputs.component == 'bootstrapper'
         env:
-          ENV_FILE: ${{ secrets.ENV_FILE }}
-        run: |
-          if [ -n "$ENV_FILE" ]; then
-            printf '%s' "$ENV_FILE" > .env
-          fi
-
-      - name: Install dependencies
-        run: yarn install --immutable
-
-      - name: Set up Rust for bootstrapper validation
-        if: ${{ inputs.component == 'bootstrapper' }}
-        shell: bash
-        run: |
-          rustup toolchain install 1.99.1 --profile minimal --component rustfmt --no-self-update
-          rustup default 1.99.1
-
-      - name: Validate bootstrapper
-        if: ${{ inputs.component == 'bootstrapper' }}
-        run: |
-          cargo fmt --manifest-path packages/bootstrapper/Cargo.toml --check
-          cargo check --manifest-path packages/bootstrapper/Cargo.toml
-          cargo test --manifest-path packages/bootstrapper/Cargo.toml
+          CHANNEL: ${{ inputs.channel }}
+          BUILD_OS: ${{ inputs.build_os }}
+          COMPONENT: ${{ inputs.component }}
+        run: yarn tsx scripts/release-routing.mjs verify
 
       - id: release
         name: Resolve release matrix and tag
@@ -150,12 +165,112 @@ jobs:
           COMPONENT: ${{ inputs.component }}
         run: yarn tsx scripts/component-release.ts resolve
 
-  build:
-    name: Build ${{ inputs.component }} (${{ matrix.os }})
+  build_linux:
+    timeout-minutes: 30
+    name: Validate or build ${{ inputs.component }} on Linux
     needs: prepare
-    if: ${{ inputs.component != 'desktopCore' }}
+    # Automatic dev releases already passed Desktop Tests on the same SHA.
+    if: inputs.component == 'desktopCore' || (inputs.component == 'bootstrapper' && !inputs.automatic)
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.component == 'desktopCore' && 'SIGNING' || 'BUILD' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: ${{ needs.prepare.outputs.sha }}
+          fetch-depth: 0
+
+      - uses: $/.github/actions/setup-node-yarn
+        with:
+          install-mode: none
+
+      - name: Install dependencies
+        run: yarn install --immutable
+
+      - name: Set up Rust for bootstrapper validation
+        if: ${{ inputs.component == 'bootstrapper' }}
+        uses: $/.github/actions/setup-rust
+        with:
+          rustfmt: 'true'
+
+      - name: Validate bootstrapper
+        if: ${{ inputs.component == 'bootstrapper' }}
+        run: |
+          cargo fmt --manifest-path packages/bootstrapper/Cargo.toml --check
+          cargo check --manifest-path packages/bootstrapper/Cargo.toml
+          cargo test --manifest-path packages/bootstrapper/Cargo.toml
+
+      - name: Validate Desktop Core
+        if: inputs.component == 'desktopCore' && !inputs.automatic
+        env:
+          BASE_SHA: ${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' && github.event.before || '' }}
+          HEAD_SHA: ${{ needs.prepare.outputs.sha }}
+        run: |
+          node scripts/verify-desktop-api-version.mjs
+          yarn typecheck
+
+      - name: Set up Rust for desktop deltas
+        if: ${{ inputs.component == 'desktopCore' }}
+        uses: $/.github/actions/setup-rust
+
+      - uses: $/.github/actions/cache-build-deps
+        if: ${{ inputs.component == 'desktopCore' }}
+
+      - name: Build and stage Desktop Core for selected targets
+        if: ${{ inputs.component == 'desktopCore' }}
+        shell: bash
+        env:
+          S3_URL: https://s3.pulsesync.dev
+          CLIENT_BUILD_IDENTITY_PRIVATE_KEY: ${{ secrets.CLIENT_BUILD_IDENTITY_PRIVATE_KEY }}
+          TARGETS: ${{ needs.prepare.outputs.targets }}
+          BUILD_VERSION: ${{ needs.prepare.outputs.build_version }}
+          CHANNEL: ${{ inputs.channel }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          DESKTOP_METADATA_VERSION: ${{ github.run_id }}
+          GITHUB_TOKEN: ${{ github.token }}
+          GLITCHTIP_SOURCEMAPS: "0"
+          GLITCHTIP_SOURCEMAPS_UPLOAD: "0"
+          PULSESYNC_DEFER_S3_PUBLISH: "1"
+          PULSESYNC_DISABLE_FILE_INVENTORIES: "0"
+        run: |
+          : "${CLIENT_BUILD_IDENTITY_PRIVATE_KEY:?Missing SIGNING build identity}"
+          targets=$(jq -er '.[]' <<< "$TARGETS")
+          while IFS= read -r dist; do
+            yarn component:publish --component desktopCore --channel "$CHANNEL" \
+              --repository "$GITHUB_REPOSITORY" --github-tag "$TAG" --dist "$dist"
+          done <<< "$targets"
+
+      - name: Upload prepared GitHub assets
+        if: inputs.component == 'desktopCore'
+        uses: actions/upload-artifact@v7
+        with:
+          name: component-release-${{ runner.os }}-${{ runner.arch }}
+          retention-days: 3
+          compression-level: 0
+          path: out/component-github-release/**/*
+          if-no-files-found: error
+
+      - name: Upload staged S3 assets
+        if: inputs.component == 'desktopCore'
+        uses: actions/upload-artifact@v7
+        with:
+          name: component-s3-${{ runner.os }}-${{ runner.arch }}
+          retention-days: 3
+          compression-level: 0
+          path: out/component-s3-release/**/*
+          if-no-files-found: error
+
+  build:
+    timeout-minutes: 45
+    name: Build ${{ inputs.component }} (${{ matrix.os }})
+    needs: [prepare, build_linux]
+    if: >-
+      ${{
+        !cancelled() && needs.prepare.result == 'success' && inputs.component != 'desktopCore' &&
+        (inputs.component != 'bootstrapper' || inputs.automatic || needs.build_linux.result == 'success')
+      }}
     runs-on: ${{ matrix.os }}
-    environment: BUILD_PRODUCTION
+    environment: SIGNING
     strategy:
       fail-fast: false
       matrix:
@@ -164,54 +279,30 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.ref }}
+          persist-credentials: false
+          ref: ${{ needs.prepare.outputs.sha }}
 
-      - name: Set up Node.js for Corepack
-        uses: actions/setup-node@v7
+      - uses: $/.github/actions/setup-node-yarn
         with:
-          node-version: 24
-          check-latest: true
+          install-mode: none
 
-      - name: Prepare Yarn with retries
-        shell: bash
-        run: bash .github/scripts/prepare-corepack.sh
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          check-latest: true
-          cache: yarn
-          cache-dependency-path: "**/yarn.lock"
-
-      - name: Set up Rust
-        shell: bash
-        run: |
-          rustup toolchain install 1.99.1 --profile minimal --no-self-update
-          rustup default 1.99.1
-          if [ "$RUNNER_OS" = "macOS" ]; then rustup target add x86_64-apple-darwin aarch64-apple-darwin; fi
+      - uses: $/.github/actions/setup-rust
 
       - uses: $/.github/actions/cache-build-deps
-
-      - name: Create environment
-        shell: bash
-        env:
-          ENV_FILE: ${{ secrets.ENV_FILE }}
-        run: |
-          if [ -n "$ENV_FILE" ]; then
-            printf '%s' "$ENV_FILE" > .env
-          fi
 
       - name: Install dependencies
         run: yarn install --immutable
 
       - name: Typecheck
+        if: ${{ !inputs.automatic }}
         run: yarn typecheck
 
       - name: Build component and prepare GitHub assets
         env:
           BUILD_VERSION: ${{ needs.prepare.outputs.build_version }}
-          PULSESYNC_WINDOWS_PFX_BASE64: ${{ secrets.PULSESYNC_WINDOWS_PFX_BASE64 }}
-          PULSESYNC_WINDOWS_PFX_PASSWORD: ${{ secrets.PULSESYNC_WINDOWS_PFX_PASSWORD }}
+          S3_URL: https://s3.pulsesync.dev
+          PULSESYNC_WINDOWS_PFX_BASE64: ${{ runner.os == 'Windows' && secrets.PULSESYNC_WINDOWS_PFX_BASE64 || '' }}
+          PULSESYNC_WINDOWS_PFX_PASSWORD: ${{ runner.os == 'Windows' && secrets.PULSESYNC_WINDOWS_PFX_PASSWORD || '' }}
           DESKTOP_METADATA_VERSION: ${{ github.run_id }}
           GITHUB_TOKEN: ${{ github.token }}
           GLITCHTIP_SOURCEMAPS: "0"
@@ -230,6 +321,8 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: component-release-${{ runner.os }}-${{ runner.arch }}
+          retention-days: 3
+          compression-level: 0
           path: out/component-github-release/**/*
           if-no-files-found: error
 
@@ -237,223 +330,48 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: component-s3-${{ runner.os }}-${{ runner.arch }}
+          retention-days: 3
+          compression-level: 0
           path: out/component-s3-release/**/*
           if-no-files-found: error
 
-  cleanup_desktop_s3:
-    name: Cleanup Desktop S3
-    needs: [build, release]
-    if: >-
-      ${{
-        always() &&
-        (inputs.channel == 'dev' || inputs.channel == 'beta') &&
-        needs.release.result == 'success'
-      }}
-    uses: ./.github/workflows/desktop-s3-cleanup.yml
+  stage_renderer:
+    needs: prepare
+    if: inputs.publish_renderer
+    uses: ./.github/workflows/publish-renderer.yml
+    secrets:
+      GLITCHTIP_AUTH_TOKEN: ${{ secrets.GLITCHTIP_AUTH_TOKEN }}
+      ENV_FILE: ${{ secrets.ENV_FILE }}
+      RENDERER_REPO_TOKEN: ${{ secrets.RENDERER_REPO_TOKEN }}
     with:
-      checkout_ref: ${{ inputs.ref }}
-    secrets: inherit
+      channel: ${{ inputs.channel }}
+      checkout_ref: ${{ needs.prepare.outputs.sha }}
+      stage_only: true
 
   release:
-    name: ${{ inputs.component == 'desktopCore' && 'Build and publish Desktop Core' || 'Publish component GitHub assets' }}
-    needs: [prepare, build]
+    name: Publish prepared component
+    permissions:
+      actions: read
+      contents: write
+    needs: [prepare, build_linux, build, stage_renderer]
     if: >-
       ${{
-        !cancelled() &&
-        (inputs.component == 'desktopCore' || (needs.prepare.result == 'success' && needs.build.result == 'success'))
+        !cancelled() && needs.prepare.result == 'success' &&
+        (needs.stage_renderer.result == 'success' || (!inputs.publish_renderer && needs.stage_renderer.result == 'skipped')) &&
+        (inputs.component == 'desktopCore' && needs.build_linux.result == 'success' || needs.build.result == 'success')
       }}
-    runs-on: ubuntu-latest
-    environment: BUILD_PRODUCTION
-    concurrency:
-      group: desktop-manifest-publish-${{ inputs.channel }}
-      cancel-in-progress: false
-    steps:
-      - name: Checkout component release tooling
-        uses: actions/checkout@v7
-        with:
-          ref: ${{ inputs.ref }}
-          fetch-depth: ${{ inputs.component == 'desktopCore' && '0' || '1' }}
-
-      - name: Set up Node.js for Corepack
-        uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          check-latest: true
-
-      - name: Prepare Yarn with retries
-        shell: bash
-        run: bash .github/scripts/prepare-corepack.sh
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          check-latest: true
-          cache: yarn
-          cache-dependency-path: "**/yarn.lock"
-
-      - name: Create environment
-        shell: bash
-        env:
-          ENV_FILE: ${{ secrets.ENV_FILE }}
-        run: |
-          if [ -n "$ENV_FILE" ]; then
-            printf '%s' "$ENV_FILE" > .env
-          fi
-
-      - name: Install dependencies
-        run: yarn install --immutable
-
-      - name: Validate Desktop Core
-        if: ${{ inputs.component == 'desktopCore' }}
-        run: |
-          node scripts/verify-desktop-api-version.mjs
-          yarn typecheck
-
-      - id: core_release
-        name: Resolve Desktop Core targets and tag
-        if: ${{ inputs.component == 'desktopCore' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BUILD_VERSION: ${{ inputs.build_version }}
-          CHANNEL: ${{ inputs.channel }}
-          BUILD_OS: ${{ inputs.build_os }}
-          RELEASE_MODE: ${{ inputs.release_mode }}
-          COMPONENT: ${{ inputs.component }}
-        run: yarn tsx scripts/component-release.ts resolve
-
-      - name: Set up Rust for desktop deltas
-        if: ${{ inputs.component == 'desktopCore' }}
-        shell: bash
-        run: |
-          rustup toolchain install 1.99.1 --profile minimal --no-self-update
-          rustup default 1.99.1
-
-      - uses: $/.github/actions/cache-build-deps
-        if: ${{ inputs.component == 'desktopCore' }}
-
-      - name: Build and stage Desktop Core for selected targets
-        if: ${{ inputs.component == 'desktopCore' }}
-        shell: bash
-        env:
-          TARGETS: ${{ steps.core_release.outputs.targets }}
-          BUILD_VERSION: ${{ steps.core_release.outputs.build_version }}
-          CHANNEL: ${{ inputs.channel }}
-          TAG: ${{ steps.core_release.outputs.tag }}
-          DESKTOP_METADATA_VERSION: ${{ github.run_id }}
-          GITHUB_TOKEN: ${{ github.token }}
-          GLITCHTIP_SOURCEMAPS: "0"
-          GLITCHTIP_SOURCEMAPS_UPLOAD: "0"
-          PULSESYNC_DEFER_S3_PUBLISH: "1"
-          PULSESYNC_DISABLE_FILE_INVENTORIES: "0"
-        run: |
-          targets=$(jq -er '.[]' <<< "$TARGETS")
-          while IFS= read -r dist; do
-            yarn component:publish --component desktopCore --channel "$CHANNEL" \
-              --repository "$GITHUB_REPOSITORY" --github-tag "$TAG" --dist "$dist"
-          done <<< "$targets"
-          mv out/component-github-release component-release-assets
-          mv out/component-s3-release component-s3-assets
-
-      - name: Download prepared assets
-        if: ${{ inputs.component != 'desktopCore' }}
-        uses: actions/download-artifact@v8
-        with:
-          pattern: component-release-*
-          path: component-release-assets
-          merge-multiple: true
-
-      - name: Download staged S3 assets
-        if: ${{ inputs.component != 'desktopCore' }}
-        uses: actions/download-artifact@v8
-        with:
-          pattern: component-s3-*
-          path: component-s3-assets
-          merge-multiple: true
-
-      - id: s3_release
-        name: Validate complete staged release
-        shell: bash
-        env:
-          BUILD_MATRIX: ${{ steps.core_release.outputs.matrix || needs.prepare.outputs.matrix }}
-          BUILD_VERSION: ${{ steps.core_release.outputs.build_version || needs.prepare.outputs.build_version }}
-          METADATA_VERSION: ${{ github.run_id }}
-          CHANNEL: ${{ inputs.channel }}
-          COMPONENT: ${{ inputs.component }}
-        run: yarn tsx scripts/component-release.ts validate
-
-      - name: Show release assets
-        shell: bash
-        run: find component-release-assets -type f | sort
-
-      - name: Download current release manifests
-        if: ${{ inputs.release_mode == 'reuse-latest' }}
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release download "${{ needs.prepare.outputs.tag }}" \
-            --repo "$GITHUB_REPOSITORY" \
-            --pattern 'desktop-update-*.json' \
-            --dir current-release-manifests
-
-      - name: Rebase component manifests onto current release
-        if: ${{ inputs.release_mode == 'reuse-latest' }}
-        shell: bash
-        env:
-          TAG: ${{ needs.prepare.outputs.tag }}
-          CHANNEL: ${{ inputs.channel }}
-          COMPONENT: ${{ inputs.component }}
-        run: yarn tsx scripts/component-release.ts rebase
-
-      - name: Update existing GitHub release
-        if: ${{ inputs.release_mode == 'reuse-latest' }}
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mapfile -d '' assets < <(find component-release-assets -type f -print0)
-          if [[ "${#assets[@]}" -eq 0 ]]; then
-            echo "No release assets found" >&2
-            exit 1
-          fi
-          gh release view "${{ needs.prepare.outputs.tag }}" --repo "$GITHUB_REPOSITORY" >/dev/null
-          yarn tsx scripts/github-release-upload.ts "${{ needs.prepare.outputs.tag }}" --repo "$GITHUB_REPOSITORY" --clobber "${assets[@]}"
-
-      - name: Create ordinary GitHub release draft
-        if: ${{ inputs.release_mode != 'reuse-latest' }}
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.core_release.outputs.tag || needs.prepare.outputs.tag }}
-          RELEASE_REF: ${{ inputs.ref }}
-          PRERELEASE: ${{ steps.core_release.outputs.prerelease || needs.prepare.outputs.prerelease }}
-        run: |
-          mapfile -d '' assets < <(find component-release-assets -type f -print0)
-          yarn tsx scripts/component-release.ts check-new
-          options=(--draft --title "$TAG" --notes "" --latest=false --target "$RELEASE_REF")
-          if [[ "$PRERELEASE" == "true" ]]; then options+=(--prerelease); fi
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" "${options[@]}"
-          yarn tsx scripts/github-release-upload.ts "$TAG" --repo "$GITHUB_REPOSITORY" --clobber "${assets[@]}"
-
-      - name: Publish complete S3 release
-        run: >-
-          yarn tsx scripts/s3-upload.ts
-          --branch ${{ inputs.channel }}
-          --dir component-s3-publish
-          --version ${{ steps.s3_release.outputs.version }}
-
-      - name: Publish ordinary GitHub release
-        if: ${{ inputs.release_mode != 'reuse-latest' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.core_release.outputs.tag || needs.prepare.outputs.tag }}
-        run: gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest=false
-
-      - name: Report incomplete publication
-        if: ${{ failure() && steps.s3_release.outcome == 'success' }}
-        shell: bash
-        env:
-          TAG: ${{ steps.core_release.outputs.tag || needs.prepare.outputs.tag }}
-        run: |
-          echo "Publication of $TAG failed. Inspect the GitHub release/draft and S3 manifests before retrying; either destination may be partially updated." >> "$GITHUB_STEP_SUMMARY"
+    uses: ./.github/workflows/publish-release.yml
+    secrets:
+      ENV_FILE: ${{ secrets.ENV_FILE }}
+      RENDERER_REPO_TOKEN: ${{ secrets.RENDERER_REPO_TOKEN }}
+    with:
+      source: ${{ needs.prepare.outputs.sha }}
+      component: ${{ inputs.component }}
+      channel: ${{ inputs.channel }}
+      tag: ${{ needs.prepare.outputs.tag }}
+      release_mode: ${{ inputs.release_mode }}
+      build_version: ${{ needs.prepare.outputs.build_version }}
+      matrix: ${{ needs.prepare.outputs.matrix }}
+      build_os: ${{ inputs.build_os }}
+      renderer_channel: ${{ inputs.publish_renderer && inputs.channel || '' }}
+      automatic: ${{ inputs.automatic == true }}

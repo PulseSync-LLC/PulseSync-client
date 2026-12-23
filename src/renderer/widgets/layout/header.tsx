@@ -6,7 +6,7 @@ import { useLocation, useNavigate } from 'react-router'
 
 import { useModalContext } from '@app/providers/modal'
 import { applyPlayStatusColor, getPlayStatus } from '@widgets/layout/model/playStatus'
-import { uploadProfileMedia } from '@widgets/layout/model/profileUploads'
+import { useProfileUpload } from '@widgets/layout/model/profileUploads'
 import NotificationsBell from '@widgets/layout/NotificationsBell'
 import SubscriptionGiveawaysButton from '@widgets/layout/SubscriptionGiveawaysButton'
 import UserMenuCard from '@widgets/layout/ui/UserMenuCard'
@@ -52,8 +52,6 @@ type GetModUpdatesResponse = {
 const Header: React.FC<p> = ({ title, titleDetail }) => {
     const avatarInputRef = useRef<HTMLInputElement | null>(null)
     const bannerInputRef = useRef<HTMLInputElement | null>(null)
-    const [avatarProgress, setAvatarProgress] = useState(-1)
-    const [bannerProgress, setBannerProgress] = useState(-1)
     const [isCompactAvatarHovered, setIsCompactAvatarHovered] = useState(false)
     const [isUserCardOpen, setIsUserCardOpen] = useState(false)
     const { user, app, setUser, isAutonomousMode } = useContext(userContext)
@@ -151,39 +149,8 @@ const Header: React.FC<p> = ({ title, titleDetail }) => {
         })
     }, [])
 
-    const handleAvatarChange = useCallback(
-        (event: React.ChangeEvent<HTMLInputElement>) => {
-            if (event.target.files) {
-                const selectedFile = event.target.files[0]
-                setAvatarProgress(-1)
-                void uploadProfileMedia({
-                    kind: 'avatar',
-                    file: selectedFile,
-                    setProgress: setAvatarProgress,
-                    setUser,
-                    t,
-                })
-            }
-        },
-        [setUser, t],
-    )
-
-    const handleBannerChange = useCallback(
-        (event: React.ChangeEvent<HTMLInputElement>) => {
-            if (event.target.files) {
-                const selectedFile = event.target.files[0]
-                setBannerProgress(-1)
-                void uploadProfileMedia({
-                    kind: 'banner',
-                    file: selectedFile,
-                    setProgress: setBannerProgress,
-                    setUser,
-                    t,
-                })
-            }
-        },
-        [setUser, t],
-    )
+    const avatarUpload = useProfileUpload('avatar', setUser, t)
+    const bannerUpload = useProfileUpload('banner', setUser, t)
 
     const [appUpdatesInfo, setAppUpdatesInfo] = useState<AppPatchNote[]>([])
     const [appRefreshToken, setAppRefreshToken] = useState(0)
@@ -432,14 +399,14 @@ const Header: React.FC<p> = ({ title, titleDetail }) => {
                                             type={'file'}
                                             accept={'image/*'}
                                             style={{ display: 'none' }}
-                                            onChange={handleAvatarChange}
+                                            onChange={avatarUpload.onChange}
                                         />
                                         <input
                                             ref={bannerInputRef}
                                             type={'file'}
                                             accept={'image/*'}
                                             style={{ display: 'none' }}
-                                            onChange={handleBannerChange}
+                                            onChange={bannerUpload.onChange}
                                         />
                                         <div className={styles.user_avatar}>
                                             <Avatar
@@ -459,9 +426,9 @@ const Header: React.FC<p> = ({ title, titleDetail }) => {
                                         {isUserCardOpen && (
                                             <UserMenuCard
                                                 avatarInputRef={avatarInputRef}
-                                                avatarProgress={avatarProgress}
+                                                avatarProgress={avatarUpload.progress}
                                                 bannerInputRef={bannerInputRef}
-                                                bannerProgress={bannerProgress}
+                                                bannerProgress={bannerUpload.progress}
                                                 isOpen={isUserCardOpen}
                                                 logout={logout}
                                                 onClose={() => setIsUserCardOpen(false)}

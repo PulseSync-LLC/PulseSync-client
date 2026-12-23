@@ -8,34 +8,30 @@
 
     gap: 8px;
 
-    inline-size: min(420px, calc(100% - 32px));
+    inline-size: min(520px, calc(100% - 60px));
 
     margin-inline: auto;
 
     pointer-events: none;
+
+    @media (width < 616px) {
+        inset-inline-end: 48px;
+
+        margin-inline-end: 0;
+    }
 }
 
 .card {
     --toast-accent: var(--text-secondary);
 
-    box-sizing: border-box;
-    display: flex;
+    position: relative;
 
-    gap: 10px;
-
-    align-items: center;
-
-    padding: 10px 12px;
+    min-inline-size: 0;
 
     color: var(--text-primary);
 
     pointer-events: auto;
     cursor: pointer;
-
-    background: var(--surface-elevated);
-    border: 1px solid var(--border);
-    border-radius: var(--ps-radius-lg);
-    box-shadow: 0 8px 24px rgb(0, 0, 0, 0.35);
 
     &[inert] {
         pointer-events: none;
@@ -53,6 +49,31 @@
     &.warning {
         --toast-accent: var(--warning);
     }
+}
+
+.body {
+    display: flex;
+
+    overflow: hidden;
+
+    background: var(--surface-elevated);
+    border: 1px solid var(--border);
+    border-radius: var(--ps-radius-lg);
+    box-shadow: 0 8px 24px rgb(0, 0, 0, 0.35);
+}
+
+.content {
+    display: flex;
+
+    flex: 1 1 auto;
+
+    gap: 10px;
+
+    align-items: center;
+
+    min-inline-size: 0;
+
+    padding: 10px 12px;
 }
 
 .icon {
@@ -73,12 +94,18 @@
     border-radius: var(--ps-radius-sm);
 }
 
+.glyph {
+    display: grid;
+
+    grid-area: 1 / 1;
+}
+
 .text {
     display: grid;
 
     flex: 1 1 auto;
 
-    gap: 6px;
+    grid-template-columns: minmax(0, 1fr);
 
     min-inline-size: 0;
 
@@ -108,13 +135,12 @@
 
 .action,
 .hide {
+    box-sizing: border-box;
     display: grid;
 
     flex: none;
 
     place-items: center;
-
-    min-block-size: 28px;
 
     padding: 0;
 
@@ -124,42 +150,65 @@
 
     cursor: pointer;
 
-    background: transparent;
     border: 0;
-    border-radius: var(--ps-radius-sm);
 
     &:focus-visible {
         outline: 2px solid var(--focus-ring);
-        outline-offset: 2px;
     }
 }
 
 .action {
     max-inline-size: 35%;
 
-    padding: 4px 10px;
+    padding: 8px 16px;
 
     color: var(--text-primary);
 
     overflow-wrap: anywhere;
 
     background: var(--hover);
-    border: 1px solid var(--border);
+    border-inline-start: 1px solid var(--border);
+    border-radius: 0;
+
+    @media (width < 380px) {
+        padding-inline: 8px;
+    }
 
     &:hover {
         background: var(--active);
     }
+
+    &:focus-visible {
+        outline-offset: -3px;
+    }
 }
 
 .hide {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: calc(100% + 8px);
+
     inline-size: 28px;
+    max-inline-size: none;
+    block-size: 28px;
+
+    margin-block: auto;
 
     color: var(--text-secondary);
+
+    background: var(--surface-elevated);
+    border: 1px solid var(--border);
+    border-radius: 50%;
+    box-shadow: 0 4px 12px rgb(0, 0, 0, 0.25);
 
     &:hover {
         color: var(--text-primary);
 
-        background: var(--hover);
+        background: var(--surface-tertiary);
+    }
+
+    &:focus-visible {
+        outline-offset: 2px;
     }
 }
 
@@ -172,29 +221,21 @@
 }
 
 .progress {
+    --progress-fill: var(--toast-accent);
+
     flex: 1 1 auto;
 
     min-inline-size: 0;
     block-size: 4px;
 
-    appearance: none;
+    overflow: hidden;
 
-    border: 0;
+    background: var(--active);
     border-radius: var(--ps-radius-sm);
-
-    &::-webkit-progress-bar {
-        background: var(--active);
-        border-radius: inherit;
-    }
-
-    &::-webkit-progress-value {
-        background: var(--toast-accent);
-        border-radius: inherit;
-    }
 }
 
 .progressText {
-    min-inline-size: 4ch;
+    min-inline-size: 5ch;
 
     font-size: 11px;
     font-weight: 700;
@@ -206,6 +247,16 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
+    .icon {
+        transition:
+            color 0.2s ease,
+            background-color 0.2s ease;
+    }
+
+    .progress > span {
+        transition: background-color 0.2s ease;
+    }
+
     .spinning svg {
         animation: toast-loading-spin 1s linear infinite;
     }

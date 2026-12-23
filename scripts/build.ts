@@ -29,6 +29,7 @@ import { assertGlitchTipSourceMapConfig, prepareDesktopCoreGlitchTipSourceMaps, 
 import { emitLegacyUpdateBridge, isLegacyUpdateBridgeEnabled } from './legacy-update-bridge.js'
 import { resolveReleaseTag } from './release-tag.js'
 import { publishToS3, readPublishedDesktopManifest } from './s3-upload.js'
+import { verifyDesktopCorePackage } from './verify-desktop-core-package.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -288,6 +289,7 @@ async function buildDesktopCoreOnly(): Promise<void> {
     fs.copyFileSync(path.join(viteOutputDir, 'mainWindowPreload.cjs'), path.join(moduleDir, 'mainWindowPreload.cjs'))
     fs.copyFileSync(path.join(viteOutputDir, 'addonWorker.cjs'), path.join(moduleDir, 'addonWorker.cjs'))
     fs.copyFileSync(path.resolve(__dirname, '../packages/desktop-core/package.json'), path.join(moduleDir, 'package.json'))
+    verifyDesktopCorePackage(moduleDir)
     log(LogLevel.SUCCESS, `Built desktopCore ${coreVersion} revision ${component.revision} without Electron packaging`)
     await uploadGlitchTipSourceMaps(coreVersion, coreCommit)
 

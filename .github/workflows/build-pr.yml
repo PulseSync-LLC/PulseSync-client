@@ -19,10 +19,10 @@ jobs:
       use_blacksmith: true
 
   build:
+    timeout-minutes: 60
     needs: tests
     if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ${{ matrix.os }}
-    environment: BUILD_PRODUCTION
     strategy:
       matrix:
         os: [blacksmith-4vcpu-ubuntu-2204, blacksmith-4vcpu-windows-2025, macos-26]
@@ -30,90 +30,40 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Set up Node.js for Corepack
-        uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          check-latest: true
+      - uses: $/.github/actions/setup-rust
 
-      - name: Prepare Yarn with retries
-        shell: bash
-        run: bash .github/scripts/prepare-corepack.sh
+      - uses: $/.github/actions/cache-build-deps
 
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          check-latest: true
-          cache: yarn
-          cache-dependency-path: '**/yarn.lock'
-
-      - name: Set up Rust
-        shell: bash
-        run: |
-          rustup toolchain install 1.99.1 --profile minimal --no-self-update
-          rustup default 1.99.1
-          if [ "$RUNNER_OS" = "macOS" ]; then rustup target add x86_64-apple-darwin aarch64-apple-darwin; fi
-
-      - uses: ./.github/actions/cache-build-deps
-
-      - name: Create .env
-        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
-        shell: bash
-        env:
-          ENV_FILE: ${{ secrets.ENV_FILE }}
-        run: |
-          if [ -n "$ENV_FILE" ]; then
-            printf '%s' "$ENV_FILE" > .env
-          fi
-
-      - name: Install deps
-        run: yarn install --immutable
+      - uses: $/.github/actions/setup-node-yarn
 
       - name: Build (package)
+        if: runner.os != 'Windows'
         run: yarn build:package --nativeModules
-        env:
-          PULSESYNC_WINDOWS_PFX_BASE64: ${{ secrets.PULSESYNC_WINDOWS_PFX_BASE64 }}
-          PULSESYNC_WINDOWS_PFX_PASSWORD: ${{ secrets.PULSESYNC_WINDOWS_PFX_PASSWORD }}
 
-      - name: Verify bootstrapper layout
-        run: yarn bootstrapper:verify-build-layout
+      - name: Build (Windows package with a temporary certificate)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./.github/scripts/prepare-pr-signing.ps1
 
-      - name: Show release contents (debug)
+      - name: Check release output
         shell: bash
         run: |
-          if [ -d release ]; then
-            echo "release/ files:"
-            find release -maxdepth 2 -type f | sort
-          else
-            echo "release/ not found"; exit 1
-          fi
+          test -d release || { echo "::error::Missing release directory"; exit 1; }
+          if [[ "${RUNNER_DEBUG:-}" == 1 ]]; then find release -maxdepth 2 -type f | sort; fi
 
   renderer:
+    timeout-minutes: 20
     name: Build Remote Renderer
     runs-on: blacksmith-2vcpu-ubuntu-2204
 
     steps:
       - uses: actions/checkout@v7
 
-      - name: Set up Node.js for Corepack
-        uses: actions/setup-node@v7
+      - uses: $/.github/actions/verify-actions-lock
         with:
-          node-version: 24
-          check-latest: true
+          token: ${{ github.token }}
 
-      - name: Prepare Yarn with retries
-        shell: bash
-        run: bash .github/scripts/prepare-corepack.sh
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          check-latest: true
-          cache: yarn
-          cache-dependency-path: '**/yarn.lock'
-
-      - name: Install deps
-        run: yarn install --immutable
+      - uses: $/.github/actions/setup-node-yarn
 
       - name: Build remote renderer
         run: yarn renderer:build --channel dev --build-number "${{ github.run_id }}" --out-dir out/remote-renderer-pr

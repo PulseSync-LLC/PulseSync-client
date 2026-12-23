@@ -1,6 +1,6 @@
 import os from 'node:os'
 
-import { app, clipboard, ipcMain, Notification, session as electronSession, session } from 'electron'
+import { app, clipboard, ipcMain, session as electronSession, session } from 'electron'
 
 import { installExtension, updateExtensions } from 'electron-chrome-web-store'
 import path from 'path'
@@ -25,6 +25,7 @@ import isAppDev from '../../shared/utils/isAppDev'
 import { cancelBrowserAuthFlow, openBrowserAuthFlow } from '../auth/browserAuth'
 import { currentAuthSessionId, deleteAuthToken, getAuthToken } from '../auth/session'
 import { registerBackgroundEvents } from '../background'
+import { showBackgroundNotification } from '../backgroundNotifications'
 import { backgroundTasks } from '../backgroundTasks'
 import { applyCloudSnapshot, readCloudLocalState, rememberCloudBaseline, setCloudPendingDelete } from '../cloudSettings'
 import { inSleepMode, mainWindow } from '../createWindow'
@@ -39,6 +40,7 @@ import { realtime } from '../realtime'
 import { checkRendererUpdate, installRendererUpdate, publishRendererUpdateStatus } from '../rendererUpdate'
 import { isAllowedRemoteRendererUrl } from '../security/remoteRendererPolicy'
 import { setAutoStartEnabled } from '../startup/loginItem'
+import { getStartWithMusic, setStartWithMusic } from '../startup/musicStartup'
 import { updated } from '../startup/runtimeState'
 import { getState } from '../state'
 import { isUiReady, markUiReady } from '../uiReady'
@@ -57,7 +59,6 @@ import type { BrowserWindow } from 'electron'
 const updater = getUpdater()
 const State = getState()
 let reqModal = 0
-export let updateAvailable = false
 export let authorized = false
 let pendingAddonOpen: string | null = null
 let updaterStartListenerBound = false
@@ -310,7 +311,6 @@ const registerSystemEvents = (window: BrowserWindow): void => {
                 () => setUpdateChannelOverride(nextOverride, allowDevToBetaSwitch),
                 `channel-switch:${previousEffectiveChannel}->${nextEffectiveChannel}`,
             )
-            updateAvailable = false
         } else {
             setUpdateChannelOverride(nextOverride, allowDevToBetaSwitch)
         }
@@ -331,7 +331,6 @@ const registerSystemEvents = (window: BrowserWindow): void => {
 
         if (previousSource !== nextSource) {
             await updater.changePreferences(() => setUpdateSource(nextSource), `source-switch:${previousSource}->${nextSource}`)
-            updateAvailable = false
         } else {
             setUpdateSource(nextSource)
         }
@@ -388,6 +387,8 @@ const registerSystemEvents = (window: BrowserWindow): void => {
 }
 
 const registerAutoStartEvent = (): void => {
+    ipcMain.handle(MainEvents.GET_START_WITH_MUSIC, () => getStartWithMusic())
+    ipcMain.handle(MainEvents.SET_START_WITH_MUSIC, (_event, enabled: unknown) => setStartWithMusic(enabled))
     ipcMain.on(MainEvents.AUTO_START_APP, (_event, enabled: boolean) => {
         setAutoStartEnabled(enabled)
     })
@@ -414,7 +415,6 @@ const registerUpdateEvents = (): void => {
             updaterStartListenerBound = true
             updater.onUpdate(version => {
                 mainWindow.webContents.send(RendererEvents.UPDATE_AVAILABLE, { kind: 'client', version })
-                updateAvailable = true
             })
         }
         updater.start()
@@ -451,7 +451,7 @@ const registerAuthEvents = (): void => {
 
 const registerNotificationEvents = (): void => {
     ipcMain.on(MainEvents.SHOW_NOTIFICATION, (_event, data: any) => {
-        new Notification({ title: data.title, body: data.body }).show()
+        showBackgroundNotification(data.title, data.body)
     })
     ipcMain.handle(MainEvents.NEED_MODAL_UPDATE, async () => {
         if (reqModal <= 0) {
@@ -496,18 +496,10 @@ export const handleEvents = (window: BrowserWindow): void => {
 export const checkOrFindUpdate = async (hard?: boolean, manual = false) => {
     logger.updater.info('Check update')
     const status = await updater.check(manual, { suppressUpToDateEvent: true })
-    if (status === UpdateStatus.DOWNLOADED) {
-        if (hard) {
-            await updater.install()
-            updateAvailable = updater.getStatus() === UpdateStatus.DOWNLOADED
-            return
-        }
-        updateAvailable = true
-    } else if (status === UpdateStatus.DOWNLOADING) {
-        updateAvailable = true
+    if (status === UpdateStatus.DOWNLOADED && hard) {
+        await updater.install()
     } else if (status === UpdateStatus.IDLE || status === null) {
-        updateAvailable = false
-        const rendererUpdateAvailable = await checkRendererUpdate()
+        const rendererUpdateAvailable = await checkRendererUpdate(manual)
         if (!rendererUpdateAvailable && status === null) {
             mainWindow.webContents.send(RendererEvents.CHECK_UPDATE, { updateAvailable: false, manual })
         }

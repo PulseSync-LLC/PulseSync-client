@@ -14,6 +14,12 @@ const MAX_ID_LENGTH = 96
 
 const readText = (value: unknown): string => (typeof value === 'string' ? value.trim() : '')
 
+export function resolveAddonInstallSource(source: AddonIdentitySource & { installSource?: unknown }, directory: string): 'store' | 'local' {
+    if (source.installSource === 'store' || source.installSource === 'local') return source.installSource
+    const storeId = readText(source.storeAddonId)
+    return storeId && [directory, readText(source.id)].includes(storeId) ? 'store' : 'local'
+}
+
 const normalizeLocalAddonId = (value: string): string =>
     value
         .trim()

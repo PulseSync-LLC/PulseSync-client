@@ -1,5 +1,4 @@
 import * as fs from 'original-fs'
-import os from 'os'
 import * as path from 'path'
 
 import { DESKTOP_CORE_VERSION } from '@common/desktopRuntime/version'
@@ -10,14 +9,13 @@ import logger from '../../shared/logger'
 import { CACHE_DIR } from '../constants/paths'
 import { nativeDeleteFile, nativeFileExists } from '../nativeModules'
 import { getState } from '../state'
-import { closeYandexMusic, getInstalledYmMetadata, getYandexMusicProcesses, isYandexMusicRunning, launchYandexMusic } from '../utils/appUtils'
+import { closeYandexMusic, getYandexMusicProcesses, isYandexMusicRunning, launchYandexMusic } from '../utils/appUtils'
 import { resetProgress, sendProgress, sendToRenderer, setProgress } from './download.helpers'
-import { downloadAndUpdateFile, prepareAndInstallAsarArtifact } from './network'
+import { downloadAndPrepareAsar, prepareAsarArtifact } from './network'
 import { hashArtifactInWorker } from './network/artifactWorkerClient'
 
 import type { RendererEvent } from '../../../common/types/rendererEvents'
 import type { Paths } from './mod-files'
-import type { ModReleaseEntry } from './network/releaseCatalog'
 import type { BrowserWindow } from 'electron'
 
 const State = getState()
@@ -76,11 +74,12 @@ export async function tryUseCacheOrDownload(
     cacheFile: string,
     tempFilePath: string,
     link: string,
-    paths: Paths,
+    preparedFilePath: string,
     checksum: string,
     cacheDir: string,
     progress?: { base?: number; scale?: number; resetOnComplete?: boolean },
     onFailure?: (failure: { error: string; type: string }) => void,
+    allowDownload = true,
 ): Promise<string | null> {
     if (fileExists(cacheFile)) {
         try {
@@ -90,13 +89,12 @@ export async function tryUseCacheOrDownload(
             const processingProgress = progressBase + progressScale * 0.85
             setProgress(window, processingProgress)
             sendProgress(window, Math.round(processingProgress * 100), 'app.asar')
-            const preparedFilePath = `${tempFilePath}.prepared.${process.pid}.${Date.now()}.asar`
-            const preparedChecksum = await prepareAndInstallAsarArtifact(cacheFile, preparedFilePath, link, paths.modAsar, paths.backupAsar, checksum)
+            const preparedChecksum = await prepareAsarArtifact(cacheFile, preparedFilePath, link, checksum)
             if (preparedChecksum) {
                 const completedProgress = progressBase + progressScale
                 setProgress(window, completedProgress)
                 sendProgress(window, Math.round(completedProgress * 100), 'app.asar')
-                logger.modManager.info('Successfully restored app.asar from cache')
+                logger.modManager.info('Prepared app.asar from cache')
                 return preparedChecksum
             }
             logger.modManager.warn('Failed to apply cached file, redownloading')
@@ -105,18 +103,11 @@ export async function tryUseCacheOrDownload(
             resetProgress(window)
         }
     }
-    return await downloadAndUpdateFile(
-        window,
-        link,
-        tempFilePath,
-        paths.modAsar,
-        paths.backupAsar,
-        checksum,
-        cacheDir,
-        progress,
-        'app.asar',
-        onFailure,
-    )
+    if (!allowDownload) {
+        onFailure?.({ error: t('main.modNetwork.patchError'), type: 'file_copy_error' })
+        return null
+    }
+    return await downloadAndPrepareAsar(window, link, tempFilePath, preparedFilePath, checksum, cacheDir, progress, 'app.asar', onFailure)
 }
 
 export async function readChecksum(filePath: string): Promise<string | null> {
@@ -154,47 +145,6 @@ export async function cleanupModArtifacts(paths: Paths): Promise<void> {
         }
     } catch (e) {
         logger.modManager.warn('Failed to delete unpacked dir:', e)
-    }
-}
-
-export async function persistInstalledModState(
-    paths: Paths,
-    matchedMod: ModReleaseEntry,
-    preparedChecksum: string,
-    releaseChecksum: string,
-): Promise<void> {
-    const ymMetadata = await getInstalledYmMetadata()
-    const prevMod = (State.get('mod') as Record<string, unknown> | undefined) ?? {}
-
-    State.set('mod', {
-        ...prevMod,
-        version: matchedMod.modVersion,
-        musicVersion: ymMetadata?.version ?? matchedMod.musicVersion,
-        realMusicVersion: matchedMod.realMusicVersion,
-        name: matchedMod.name,
-        installed: true,
-        checksum: preparedChecksum,
-        releaseChecksum,
-        releaseSource: matchedMod.source,
-        asarPath: paths.modAsar,
-        unpackedChecksum: matchedMod.unpackedChecksum ?? '',
-        sourceType: matchedMod.channel === 'branch' ? 'branch' : 'stable',
-        branch: matchedMod.channel === 'branch' ? (matchedMod.branch ?? '') : '',
-        commit: matchedMod.channel === 'branch' ? (matchedMod.commit ?? '') : '',
-    })
-
-    const targetMusicVersion = matchedMod.realMusicVersion || matchedMod.musicVersion
-    if (!targetMusicVersion) return
-
-    const versionFilePath = path.join(paths.music, 'version.bin')
-    const tempVersionFilePath = path.join(os.tmpdir(), `pulsesync-version.${Date.now()}.${process.pid}.bin`)
-    await fs.promises.writeFile(tempVersionFilePath, targetMusicVersion)
-    try {
-        await fs.promises.copyFile(tempVersionFilePath, versionFilePath)
-    } finally {
-        try {
-            await fs.promises.unlink(tempVersionFilePath)
-        } catch {}
     }
 }
 

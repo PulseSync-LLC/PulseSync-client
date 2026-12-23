@@ -225,7 +225,6 @@ export function useLayoutInstallers({ app, modInfo, musicInstalled, openModal, s
                         msg: details,
                         sticky: false,
                         duration: 15000,
-                        value: 0,
                     })
                     downloadToastIdRef.current = null
                 } else {
@@ -293,7 +292,7 @@ export function useLayoutInstallers({ app, modInfo, musicInstalled, openModal, s
             preparedUpdateRef.current = null
             isApplyingPreparedUpdateRef.current = false
 
-            toast.custom('error', errorPresentation.title, errorPresentation.details, { id: MOD_DOWNLOAD_TOAST_ID }, 0, 15000)
+            toast.custom('error', errorPresentation.title, errorPresentation.details, { id: MOD_DOWNLOAD_TOAST_ID }, undefined, 15000)
             downloadToastIdRef.current = null
 
             desktopApi.getRuntimeInfo().then(runtimeInfo => {

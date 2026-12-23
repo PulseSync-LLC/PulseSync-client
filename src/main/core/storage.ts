@@ -65,6 +65,12 @@ const schema = {
                 description: 'Automatically update store addons when Yandex Music is closed',
                 default: true,
             },
+            windowsNotificationSound: {
+                $comment: 'device-local',
+                type: 'boolean',
+                description: 'Play a sound for Windows notifications',
+                default: true,
+            },
             closeAppInTray: {
                 type: 'boolean',
                 description: t('main.storage.settings.closeAppInTray'),
@@ -203,6 +209,7 @@ const schema = {
             hardwareAcceleration: true,
             deletePextAfterImport: false,
             autoUpdateStoreAddons: true,
+            windowsNotificationSound: true,
             closeAppInTray: false,
             devSocket: true,
             showDevFrame: true,

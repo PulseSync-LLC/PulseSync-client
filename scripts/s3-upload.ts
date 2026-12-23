@@ -21,6 +21,7 @@ import fs from 'fs'
 import path from 'path'
 
 import { fetchWithRetry, isTransientNetworkError, retryNetworkOperation } from './network-retry.js'
+import { rendererEntries, type RendererManifest } from './renderer/manifest.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const S3_MULTIPART_MIN_PART_SIZE = 5 * 1024 * 1024
@@ -53,6 +54,7 @@ type UploadHeaders = {
 }
 
 type UploadFileOptions = {
+    immutable?: boolean
     skipIfUnchanged?: boolean
     metadata?: Record<string, string>
 }
@@ -109,7 +111,7 @@ function getS3RetryOptions(label: string) {
     }
 }
 
-function createS3Client(): S3Client {
+export function createS3Client(): S3Client {
     const bucket = process.env.S3_BUCKET
     if (!bucket) {
         log(LogLevel.ERROR, 'S3_BUCKET is not set in env')
@@ -183,7 +185,7 @@ function isLegacyUpdateBridgeMetadata(filePath: string): boolean {
     return fileName === 'download.json' || fileName === 'latest.yml' || fileName === 'latest-linux.yml'
 }
 
-async function hashFileSha256(filePath: string): Promise<string> {
+export async function hashFileSha256(filePath: string): Promise<string> {
     return await new Promise<string>((resolve, reject) => {
         const hash = crypto.createHash('sha256')
         const stream = fs.createReadStream(filePath)
@@ -499,7 +501,7 @@ function parseStructuredArtifactDescriptor(fileName: string): VersionedArtifactD
     return null
 }
 
-function isMissingS3Object(error: unknown): boolean {
+export function isMissingS3Object(error: unknown): boolean {
     const value = error as { $metadata?: { httpStatusCode?: number }; name?: string }
     return value.$metadata?.httpStatusCode === 404 || value.name === 'NotFound' || value.name === 'NoSuchKey'
 }
@@ -528,7 +530,7 @@ async function hasMatchingS3Object(
     }
 }
 
-async function uploadFileToS3(
+export async function uploadFileToS3(
     client: S3Client,
     bucket: string,
     key: string,
@@ -557,6 +559,15 @@ async function uploadFileToS3(
         log(LogLevel.INFO, `Skipped unchanged ${key}`)
         return
     }
+    if (options?.immutable) {
+        try {
+            const existing = await client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }))
+            if (existing.ContentLength === size && existing.Metadata?.sha256 === sha256) return
+            throw new Error(`Refusing to overwrite immutable S3 content: ${key}`)
+        } catch (error) {
+            if (!isMissingS3Object(error)) throw error
+        }
+    }
     const metadata = sha256 ? { Metadata: { ...options?.metadata, sha256 } } : {}
 
     if (size < threshold) {
@@ -570,6 +581,7 @@ async function uploadFileToS3(
                             Key: key,
                             Body: body,
                             ContentLength: size,
+                            ...(options?.immutable ? { IfNoneMatch: '*' } : {}),
                             ...uploadHeaders,
                             ...metadata,
                         }),
@@ -662,6 +674,7 @@ async function uploadFileToS3(
                 Bucket: bucket,
                 Key: key,
                 UploadId: uploadId,
+                ...(options?.immutable ? { IfNoneMatch: '*' } : {}),
                 MultipartUpload: {
                     Parts: completedParts,
                 },
@@ -882,7 +895,7 @@ export async function publishToS3(
     branch: string,
     dir: string,
     version?: string,
-    opts?: { prefix?: string; legacyUpdateBridge?: boolean; requireBaseline?: boolean; keepRecentVersions?: null },
+    opts?: { prefix?: string; legacyUpdateBridge?: boolean; requireBaseline?: boolean; keepRecentVersions?: null; phase?: 'stage' | 'activate' },
 ): Promise<void> {
     const bucket = process.env.S3_BUCKET
     if (!bucket) {
@@ -919,7 +932,11 @@ export async function publishToS3(
     for (const filePath of artifacts) {
         const key = `${prefix}/${branch}/${await resolveStructuredPublishPath(filePath, version)}`
         artifactKeys.set(filePath, key)
-        await uploadFileToS3(client, bucket, key, filePath, undefined, { skipIfUnchanged: true })
+        if (opts?.phase !== 'activate')
+            await uploadFileToS3(client, bucket, key, filePath, undefined, {
+                skipIfUnchanged: true,
+                immutable: opts?.phase === 'stage' || /\/[a-f0-9]{16}\//u.test(key),
+            })
         const { size } = await fs.promises.stat(filePath)
         const sha256 = await hashFileSha256(filePath)
         if (!(await hasMatchingS3Object(client, bucket, key, size, sha256, {}))) {
@@ -927,6 +944,7 @@ export async function publishToS3(
         }
     }
 
+    if (opts?.phase === 'stage') return
     for (const [filePath, key] of artifactKeys) {
         const latestAliasPath = resolveLatestAliasPublishPath(filePath, version)
         if (latestAliasPath) {
@@ -990,7 +1008,7 @@ export function createRemoteRendererPublishPlan(dir: string): RemoteRendererPubl
         throw new Error(`Remote renderer manifest does not exist: ${manifestPath}`)
     }
 
-    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as { artifactSha256?: unknown; buildNumber?: unknown; url?: unknown }
+    const manifest = rendererEntries(JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as RendererManifest)[0]
     if (typeof manifest.buildNumber !== 'string' || !/^(?:0|[1-9]\d*)$/u.test(manifest.buildNumber)) {
         throw new Error(`Remote renderer manifest has an invalid buildNumber: ${String(manifest.buildNumber)}`)
     }
@@ -1026,7 +1044,7 @@ export function createRemoteRendererPublishPlan(dir: string): RemoteRendererPubl
     }
 }
 
-async function pruneRemoteRendererVersions(client: S3Client, bucket: string, prefix: string, currentBuildNumber: string): Promise<void> {
+async function pruneRemoteRendererVersions(client: S3Client, bucket: string, prefix: string, pinned: string[]): Promise<void> {
     const versionsPrefix = `${prefix}/versions/`
     const keysByVersion = new Map<string, string[]>()
     let continuationToken: string | undefined
@@ -1053,7 +1071,7 @@ async function pruneRemoteRendererVersions(client: S3Client, bucket: string, pre
     } while (continuationToken)
 
     const versions = [...keysByVersion.keys()].sort((left, right) => (BigInt(left) > BigInt(right) ? -1 : BigInt(left) < BigInt(right) ? 1 : 0))
-    const retainedVersions = new Set<string>([currentBuildNumber])
+    const retainedVersions = new Set<string>(pinned)
     for (const version of versions) {
         if (retainedVersions.size >= REMOTE_RENDERER_RETAIN_VERSIONS) break
         retainedVersions.add(version)
@@ -1083,7 +1101,10 @@ async function pruneRemoteRendererVersions(client: S3Client, bucket: string, pre
     )
 }
 
-export async function publishDirectoryToS3(dir: string, opts?: { prefix?: string }): Promise<RemoteRendererPublishPlan> {
+export async function publishDirectoryToS3(
+    dir: string,
+    opts?: { prefix?: string; phase?: 'stage' | 'activate' },
+): Promise<RemoteRendererPublishPlan> {
     const bucket = process.env.S3_BUCKET
     if (!bucket) {
         log(LogLevel.ERROR, 'S3_BUCKET is not set in env')
@@ -1104,8 +1125,14 @@ export async function publishDirectoryToS3(dir: string, opts?: { prefix?: string
     for (const filePath of plan.filesBeforePointers) {
         const relativePath = path.relative(rootDir, filePath).replace(/\\/g, '/')
         const key = `${prefix}/${relativePath}`
-        await uploadFileToS3(client, bucket, key, filePath, getRemoteRendererUploadHeaders(relativePath, filePath), { skipIfUnchanged: true })
+        const headers = getRemoteRendererUploadHeaders(relativePath, filePath)
+        if (opts?.phase !== 'activate')
+            await uploadFileToS3(client, bucket, key, filePath, headers, { skipIfUnchanged: true, immutable: relativePath.startsWith('versions/') })
+        if (!(await hasMatchingS3Object(client, bucket, key, fs.statSync(filePath).size, await hashFileSha256(filePath), headers))) {
+            throw new Error(`Uploaded renderer failed size or SHA-256 verification: ${key}`)
+        }
     }
+    if (opts?.phase === 'stage') return plan
 
     await uploadFileToS3(
         client,
@@ -1121,7 +1148,13 @@ export async function publishDirectoryToS3(dir: string, opts?: { prefix?: string
         plan.manifestPath,
         getRemoteRendererPointerUploadHeaders(plan.manifestPath),
     )
-    await pruneRemoteRendererVersions(client, bucket, prefix, plan.buildNumber)
+    const catalog = JSON.parse(fs.readFileSync(plan.manifestPath, 'utf8')) as RendererManifest
+    await pruneRemoteRendererVersions(
+        client,
+        bucket,
+        prefix,
+        rendererEntries(catalog).map(entry => entry.buildNumber),
+    )
 
     log(LogLevel.SUCCESS, 'Publish directory to S3 completed')
     return plan

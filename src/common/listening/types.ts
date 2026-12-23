@@ -3,6 +3,18 @@ export interface ListeningItem {
     trackId: string
     albumId: string | null
 }
+export interface SuggestedTrack {
+    trackId: string
+    albumId: string | null
+    title: string
+}
+export interface ModTrackSuggestion {
+    roomId: string
+    epoch: number
+    suggestionId: string
+    track: SuggestedTrack
+    validForMs: number
+}
 export interface ListeningActual {
     itemId: string
     status: 'playing' | 'paused' | 'buffering'
@@ -47,11 +59,23 @@ export type ListeningAction =
     | { type: 'next' | 'previous' }
     | { type: 'setRate'; playbackRate: number }
 export type ListeningOperation =
-    | { type: 'create' | 'leave' | 'close' | 'invite' | 'accept' | 'decline' }
+    | { type: 'create' | 'close' | 'invite' | 'accept' | 'decline' }
+    | { type: 'leave'; successorUserId?: string }
     | { type: 'join'; invitation: string }
     | { type: 'offer'; userId: string }
     | { type: 'transfer' | 'kick'; userId: string }
+    | { type: 'friendRoomStatus'; userId: string }
+    | { type: 'inviteFriendToRoom'; userId: string; roomId: string }
+    | { type: 'requestFriendRoom'; userId: string; roomId?: string }
     | { type: 'control'; action: ListeningAction }
+
+export type ListeningOperationResult = { ok: boolean; error?: string; invitation?: string; friendRoomId?: string | null }
+export interface ListeningRequestFailures {
+    unsentRequests: number
+    ackTimeouts: number
+    ackDisconnects: number
+}
+
 export interface ListeningView {
     available: boolean
     canCreateRoom?: boolean
@@ -61,6 +85,9 @@ export interface ListeningView {
     modReady: boolean
     error: string | null
     moderationAvailable?: boolean
+    friendRoomsAvailable?: boolean
+    ownerSuccessionAvailable?: boolean
+    multiParticipantSuccessionAvailable?: boolean
     diagnostics?: {
         rttMs: number | null
         clockUncertaintyMs: number | null
@@ -71,6 +98,12 @@ export interface ListeningView {
         lastDisconnectReason: string | null
         sourceError: string | null
         synchronization?: ModListeningSource['synchronization']
+        unsentRequests?: number
+        ackTimeouts?: number
+        ackDisconnects?: number
+        requestFailures?: Record<string, ListeningRequestFailures>
+        resumeAckMs?: number | null
+        resumeSyncMs?: number | null
     }
 }
 export const LISTENING_IPC = { get: 'listening:get', run: 'listening:run', stop: 'listening:stop', changed: 'listening:changed' } as const
@@ -83,6 +116,8 @@ export const LISTENING_MOD = {
     leave: 'LISTENING_LEAVE',
     room: 'LISTENING_ROOM',
     member: 'LISTENING_MEMBER',
+    suggest: 'LISTENING_TRACK_SUGGEST',
+    suggestion: 'LISTENING_TRACK_SUGGESTION',
 } as const
 export interface ModListeningRoom {
     roomId: string
@@ -101,6 +136,7 @@ export interface ModListeningRoom {
 export type ModListeningRoomResult = { ok: true; room: ModListeningRoom } | { ok: false; error: string }
 export interface ModListeningSource {
     synchronization?: 'preparing' | 'timeout' | null
+    confirmedTargetId?: string | null
     repeatMode?: 'none' | 'context' | 'one'
     shuffle?: boolean
     capturedAtMs: number
@@ -117,6 +153,7 @@ export interface ModListeningFrame {
     enabled: boolean
     canLeave?: boolean
     roomPanel?: boolean
+    trackSuggestions?: boolean
     role: 'host' | 'listener' | null
     roomId: string | null
     epoch: number
@@ -131,6 +168,7 @@ export interface ModListeningFrame {
         playbackRate: number
         durationMs?: number | null
         uncertaintyMs?: number
+        confirmationId?: string
     } | null
     queue: ListeningItem[]
     command: { commandId: string; action: ListeningAction; item?: ListeningItem } | null

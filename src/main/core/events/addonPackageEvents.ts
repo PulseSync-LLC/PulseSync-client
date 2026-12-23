@@ -6,13 +6,13 @@ import fs from 'original-fs'
 import path from 'path'
 import { v4 } from 'uuid'
 
-import { HANDLE_EVENTS_SETTINGS_FILENAME } from '@common/addons/handleEvents'
 import { branch } from '@common/appConfig'
 import MainEvents from '@common/types/mainEvents'
 
 import { HandleErrorsElectron } from '../../shared/handlers/handleErrorsElectron'
 import { t } from '../../shared/i18n'
 import logger from '../../shared/logger'
+import { packageAddonInWorker } from '../addons/addonWorkerClient'
 import { downloadAddonArchive } from '../addons/download'
 import { getAuthToken, isCurrentAuthToken } from '../auth/session'
 import { assertCloudAddonRestoreAllowed } from '../cloudSettings'
@@ -22,59 +22,14 @@ import { listAddonMetadata } from '../utils/addonRegistry'
 import { loadAddons } from '../utils/addonUtils'
 import { assertLegacyAddonUpdateAllowed } from '../utils/legacyAddonUpdatePolicy'
 
-import type { DesktopInstallStoreAddonRequest } from '@common/desktopApi/contract'
+import type {
+    DesktopInstallStoreAddonRequest,
+    DesktopPackageAddonArchiveRequest,
+    DesktopPackageAddonArchiveResult,
+} from '@common/desktopApi/contract'
 
 const ADDON_TEMPLATE_DOWNLOAD_URL = 'https://codeload.github.com/PulseSync-LLC/PulseSync-ExampleAddon/zip/refs/heads/main'
 const ADDON_TEMPLATE_DEFAULT_DIRECTORY_NAME = 'PulseSync-ExampleAddon'
-const EXCLUDED_ADDON_ARCHIVE_DIRECTORIES = new Set(['node_modules', 'bower_components', '__MACOSX'])
-const EXCLUDED_ADDON_ARCHIVE_FILES = new Set([
-    'package-lock.json',
-    'npm-shrinkwrap.json',
-    'yarn.lock',
-    'pnpm-lock.yaml',
-    'bun.lock',
-    'bun.lockb',
-    'Thumbs.db',
-    'desktop.ini',
-    HANDLE_EVENTS_SETTINGS_FILENAME,
-])
-
-const shouldIncludeAddonArchiveEntry = (relativePath: string): boolean => {
-    if (!relativePath) return true
-
-    const parts = relativePath.split(/[\\/]/)
-    if (parts.some(part => part.startsWith('.') || EXCLUDED_ADDON_ARCHIVE_DIRECTORIES.has(part))) {
-        return false
-    }
-
-    const fileName = parts[parts.length - 1]
-    return !EXCLUDED_ADDON_ARCHIVE_FILES.has(fileName) && !fileName.endsWith('.tsbuildinfo')
-}
-
-const createAddonArchive = async (addonPath: string): Promise<AdmZip> => {
-    const zip = new AdmZip()
-    const directories = ['']
-
-    while (directories.length) {
-        const directory = directories.pop()!
-        const entries = await fsp.readdir(path.join(addonPath, directory), { withFileTypes: true })
-        for (const entry of entries) {
-            const relativePath = path.join(directory, entry.name)
-            if (!shouldIncludeAddonArchiveEntry(relativePath) || entry.isSymbolicLink()) continue
-
-            const archivePath = relativePath.split(path.sep).join('/')
-            if (entry.isDirectory()) {
-                zip.addFile(`${archivePath}/`, Buffer.alloc(0))
-                directories.push(relativePath)
-            } else if (entry.isFile()) {
-                zip.addLocalFile(path.join(addonPath, relativePath), path.posix.dirname(archivePath))
-            }
-        }
-    }
-
-    return zip
-}
-
 const getSuggestedAddonTemplatePath = (parentPath = app.getPath('documents')): string => {
     const basePath = path.join(parentPath, ADDON_TEMPLATE_DEFAULT_DIRECTORY_NAME)
 
@@ -201,34 +156,17 @@ export const registerAddonPackageEvents = ({
 
     ipcMain.handle(MainEvents.EXPORT_ADDON, async (_event, data: any) => {
         try {
-            if (!fs.existsSync(data.path)) {
-                logger.main.error(t('main.events.folderNotFound'))
-            }
-
-            const zip = await createAddonArchive(data.path)
-
             const exportsDir = path.join(app.getPath('userData'), 'exports')
-            if (!fs.existsSync(exportsDir)) fs.mkdirSync(exportsDir, { recursive: true })
-
-            const outputFilePath = path.join(exportsDir, data.name)
-            const outputPath = path.format({
-                dir: path.dirname(outputFilePath),
-                name: path.basename(outputFilePath, '.pext'),
-                ext: '.pext',
-            })
-
-            zip.writeZip(outputPath)
+            await fsp.mkdir(exportsDir, { recursive: true })
+            const name = path.basename(data.name, '.pext')
+            const outputPath = path.join(exportsDir, name + '.pext')
+            await packageAddonInWorker(data.path, { format: 'file', outputPath })
             logger.main.info(`Create theme ${outputPath}`)
             shell.showItemInFolder(outputPath)
 
             try {
-                const zipPath = path.format({
-                    dir: path.dirname(outputFilePath),
-                    name: path.basename(outputFilePath, '.pext'),
-                    ext: '.zip',
-                })
-
-                zip.writeZip(zipPath)
+                const zipPath = path.join(exportsDir, name + '.zip')
+                await fsp.copyFile(outputPath, zipPath)
                 logger.main.info(`Create zip ${zipPath}`)
                 shell.showItemInFolder(zipPath)
             } catch (errZip: any) {
@@ -242,24 +180,27 @@ export const registerAddonPackageEvents = ({
         }
     })
 
-    ipcMain.handle(MainEvents.PACKAGE_ADDON_ARCHIVE, async (_event, data: { name?: string; path?: string }) => {
-        try {
-            if (!data?.path || !fs.existsSync(data.path)) {
-                return { success: false, reason: 'ADDON_PATH_NOT_FOUND' }
-            }
+    ipcMain.handle(
+        MainEvents.PACKAGE_ADDON_ARCHIVE,
+        async (_event, data: DesktopPackageAddonArchiveRequest): Promise<DesktopPackageAddonArchiveResult> => {
+            try {
+                if (!data?.path || !fs.existsSync(data.path)) {
+                    return { success: false, reason: 'ADDON_PATH_NOT_FOUND' }
+                }
 
-            const zip = await createAddonArchive(data.path)
+                const archive = await packageAddonInWorker(data.path, { format: data.format === 'bytes' ? 'bytes' : 'base64' })
 
-            return {
-                success: true,
-                fileName: `${(data.name || path.basename(data.path)).replace(/[^\w.-]+/g, '_') || 'addon'}.zip`,
-                base64: zip.toBuffer().toString('base64'),
+                return {
+                    success: true,
+                    fileName: `${(data.name || path.basename(data.path)).replace(/[^\w.-]+/g, '_') || 'addon'}.zip`,
+                    ...archive,
+                }
+            } catch (error: any) {
+                logger.main.error('Failed to package addon archive:', error)
+                return { success: false, reason: error?.message || 'PACKAGE_FAILED' }
             }
-        } catch (error: any) {
-            logger.main.error('Failed to package addon archive:', error)
-            return { success: false, reason: error?.message || 'PACKAGE_FAILED' }
-        }
-    })
+        },
+    )
 
     ipcMain.handle(MainEvents.IMPORT_PEXT_FILE, async (_event, rawPath: string) => {
         try {
@@ -285,7 +226,11 @@ export const registerAddonPackageEvents = ({
 
 export async function installStoreAddon(
     payload: DesktopInstallStoreAddonRequest,
-    { isAuthorized, queueAddonOpen }: { isAuthorized: () => boolean; queueAddonOpen: (addonName: string) => void },
+    {
+        isAuthorized,
+        queueAddonOpen,
+        preserveLocalAddons,
+    }: { isAuthorized: () => boolean; queueAddonOpen: (addonName: string) => void; preserveLocalAddons?: boolean },
 ) {
     let tempArchivePath = ''
 
@@ -302,6 +247,7 @@ export async function installStoreAddon(
         }
 
         let downloadUrl: string | null | undefined
+        let storeReleaseVersion: string | undefined
         const reviewReleaseId = payload.reviewReleaseId?.trim().toLowerCase()
         if (reviewReleaseId) {
             const descriptor = await mainHttpClient.get<{
@@ -318,7 +264,7 @@ export async function installStoreAddon(
         } else {
             const descriptor = await mainHttpClient.post<{
                 ok?: boolean
-                addons?: { id: string; currentRelease?: { downloadUrl?: string | null; status?: string } | null }[]
+                addons?: { id: string; currentRelease?: { downloadUrl?: string | null; status?: string; version?: string } | null }[]
             }>('/extensions/updates', {
                 authToken,
                 headers: { 'x-pulsesync-channel': branch === 'dev' ? 'dev' : 'beta' },
@@ -332,6 +278,7 @@ export async function installStoreAddon(
             const addon = descriptor.data.addons.find(candidate => candidate.id === addonId)
             if (addon?.currentRelease?.status === 'accepted') {
                 downloadUrl = addon.currentRelease.downloadUrl
+                storeReleaseVersion = addon.currentRelease.version
             }
         }
         if (!downloadUrl) {
@@ -362,7 +309,9 @@ export async function installStoreAddon(
             installSource: 'store',
             storeAddonId: addonId,
             releaseChannel,
-            preserveLocalAddons: !!payload.cloudSession,
+            storeReleaseVersion,
+            updateOnly: payload.updateOnly,
+            preserveLocalAddons: !!payload.cloudSession || preserveLocalAddons,
             validateLegacyStoreUpdate: reviewReleaseId
                 ? undefined
                 : () => assertLegacyAddonUpdateAllowed(authToken, payload.legacyAddonRestrictionsOverrideGroup),
@@ -375,7 +324,7 @@ export async function installStoreAddon(
         return { success: true, addonName }
     } catch (error: any) {
         if (error instanceof LocalAddonConflictError) {
-            logger.main.info(`Skipped cloud restore of store addon "${payload?.id}": a local addon would be replaced`)
+            logger.main.info(`Skipped installation of store addon "${payload?.id}": a local addon would be replaced`)
             return { success: false, reason: error.message }
         }
         logger.main.error(`Failed to install store addon "${payload?.title || 'unknown'}":`, error)

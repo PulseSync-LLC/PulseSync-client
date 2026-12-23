@@ -1,20 +1,22 @@
+import { randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
-
-import { app } from 'electron'
 
 import * as fsp from 'fs/promises'
 import fs from 'original-fs'
 import path from 'path'
+
+import { compareAddonVersions, parseAddonVersion, resolveInstalledAddonVersion } from '@common/addons/addonVersion'
 
 import { HandleErrorsElectron } from '../shared/handlers/handleErrorsElectron'
 import logger from '../shared/logger'
 import { AddonWorkerError, extractAddonArchiveInWorker } from './addons/addonWorkerClient'
 import { readPreservedAddonSettings, restorePreservedAddonSettings } from './addonSettingsPreservation'
 import { getState } from './state'
-import { resolveAddonDirectoryKey, resolveAddonPublicationFingerprint, resolveAddonStableId } from './utils/addonIdentity'
-import { getAddonsRoot, resolveExistingFileInsideBase } from './utils/addonPaths'
-import { findAddonByPublicationFingerprint } from './utils/addonRegistry'
+import { resolveAddonDirectoryKey, resolveAddonInstallSource, resolveAddonPublicationFingerprint, resolveAddonStableId } from './utils/addonIdentity'
+import { getAddonsRoot, prepareAddonWorkRoot, resolveExistingFileInsideBase } from './utils/addonPaths'
+import { findStoreInstallTarget } from './utils/addonRegistry'
 import { classifyAddonRuntime } from './utils/addonRuntime'
+import { markBackgroundAddonsChanged } from './utils/backgroundAddonFiles'
 import { AddonUpdatePolicyError } from './utils/legacyAddonUpdatePolicy'
 import { validateWebHostAddonRuntime } from './utils/webHostAddonRuntime'
 
@@ -31,6 +33,8 @@ type ImportAddonArchiveOptions = {
     releaseChannel?: 'stable' | 'dev'
     installSource?: 'store' | 'local'
     storeAddonId?: string | null
+    storeReleaseVersion?: string
+    updateOnly?: boolean
     preserveLocalAddons?: boolean
     validateLegacyStoreUpdate?: () => Promise<void>
 }
@@ -68,40 +72,32 @@ const removeSourcePextIfNeeded = async (filePath: string): Promise<void> => {
     }
 }
 
-const replaceAddonDirectory = async (stagingDir: string, outputDir: string): Promise<void> => {
-    await fsp.mkdir(path.dirname(outputDir), { recursive: true })
-
-    const moveAddonDirectory = async (sourceDir: string, destinationDir: string): Promise<void> => {
-        try {
-            await fsp.rename(sourceDir, destinationDir)
-            return
-        } catch (error: any) {
-            if (error?.code !== 'EXDEV') throw error
-        }
-
-        await fsp.cp(sourceDir, destinationDir, { recursive: true })
-        await fsp.rm(sourceDir, { recursive: true, force: true })
-    }
-
-    if (!fs.existsSync(outputDir)) {
-        await moveAddonDirectory(stagingDir, outputDir)
-        return
-    }
-
-    const backupDir = path.join(path.dirname(outputDir), `.${path.basename(outputDir)}.backup-${Date.now()}-${process.pid}`)
-    await fsp.rename(outputDir, backupDir)
-
+function replaceAddonDirectory(stagingDir: string, outputDir: string, backupDir: string): void {
+    const hasBackup = fs.existsSync(outputDir)
+    if (hasBackup) fs.renameSync(outputDir, backupDir)
     try {
-        await moveAddonDirectory(stagingDir, outputDir)
-        await fsp.rm(backupDir, { recursive: true, force: true })
+        fs.renameSync(stagingDir, outputDir)
     } catch (error) {
-        if (fs.existsSync(outputDir)) {
-            await fsp.rm(outputDir, { recursive: true, force: true })
+        if (hasBackup) {
+            try {
+                fs.renameSync(backupDir, outputDir)
+            } catch (rollbackError) {
+                markBackgroundAddonsChanged(outputDir)
+                throw new AggregateError([error, rollbackError], `Addon rollback failed; backup retained at ${backupDir}`)
+            }
         }
-        await fsp.rename(backupDir, outputDir)
         throw error
     }
+
+    markBackgroundAddonsChanged(outputDir)
+    if (hasBackup) {
+        void fsp.rm(backupDir, { recursive: true, force: true }).catch(error => {
+            logger.main.warn(`Could not clean up addon backup at ${backupDir}:`, error)
+        })
+    }
 }
+
+const activeImportTargets = new Set<string>()
 
 export const importAddonArchive = async (rawPath: string, options: ImportAddonArchiveOptions = {}): Promise<string | null> => {
     const filePath = normalizePextPath(rawPath)
@@ -112,10 +108,11 @@ export const importAddonArchive = async (rawPath: string, options: ImportAddonAr
     }
 
     let tempDir = ''
+    let activeTarget: string | undefined
     const ext = path.extname(filePath).toLowerCase()
 
     try {
-        tempDir = await fsp.mkdtemp(path.join(app.getPath('temp'), 'pext-import-'))
+        tempDir = await fsp.mkdtemp(path.join(prepareAddonWorkRoot(), 'import-'))
         const stagingDir = path.join(tempDir, 'staging')
         await fsp.mkdir(stagingDir)
         const packageHash = await extractAddonArchiveInWorker(path.resolve(filePath), stagingDir)
@@ -127,8 +124,26 @@ export const importAddonArchive = async (rawPath: string, options: ImportAddonAr
         }
 
         const metadata = JSON.parse(fs.readFileSync(metadataPath, 'utf-8'))
+        if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return null
+        const isStoreInstall = options.installSource === 'store'
+        const archiveVersion = parseAddonVersion(metadata.version)
+        if (isStoreInstall) {
+            const releaseVersion = parseAddonVersion(options.storeReleaseVersion)
+            const versionMissing = metadata.version == null || (typeof metadata.version === 'string' && !metadata.version.trim())
+            if (
+                (!archiveVersion && !versionMissing) ||
+                (archiveVersion && releaseVersion && compareAddonVersions(archiveVersion, releaseVersion) !== 0)
+            ) {
+                logger.main.warn('Rejected store addon archive with an invalid or mismatched metadata version')
+                return null
+            }
+            metadata.version = releaseVersion ?? archiveVersion ?? ''
+            if (options.updateOnly && !metadata.version) return null
+        } else {
+            metadata.version = resolveInstalledAddonVersion(metadata.version, 'local')
+        }
         metadata.fromPext = true
-        metadata.installSource = options.installSource === 'store' ? 'store' : 'local'
+        metadata.installSource = isStoreInstall ? 'store' : 'local'
         if (metadata.installSource === 'store') {
             metadata.storeReleaseChannel = options.releaseChannel === 'dev' ? 'dev' : 'stable'
         } else {
@@ -169,32 +184,42 @@ export const importAddonArchive = async (rawPath: string, options: ImportAddonAr
         metadata.id = resolveAddonStableId(metadata)
         metadata.packageHash = packageHash
 
-        let targetDirectoryOverride: string | null = null
-        if (metadata.installSource === 'store') {
-            const publicationFingerprint = resolveAddonPublicationFingerprint(metadata)
-            const existingLocalAddon = findAddonByPublicationFingerprint(publicationFingerprint, 'local')
-
-            if (existingLocalAddon) {
-                if (options.preserveLocalAddons) throw new LocalAddonConflictError()
-                targetDirectoryOverride = existingLocalAddon.directoryName
-                logger.main.info(
-                    `Replacing local addon ${existingLocalAddon.directoryName} with store publication ${String(metadata.storeAddonId || metadata.name)}`,
-                )
-            }
+        const installed =
+            metadata.installSource === 'store'
+                ? findStoreInstallTarget(
+                      metadata.storeAddonId,
+                      resolveAddonPublicationFingerprint(metadata),
+                      options.updateOnly ? metadata.storeReleaseChannel : undefined,
+                  )
+                : undefined
+        if (options.updateOnly) {
+            // The target may have changed while a batch or background update was downloading.
+            if (installed?.installSource !== 'store' || installed.storeReleaseChannel !== metadata.storeReleaseChannel) return null
+            if (!installed.version) return null
+            const comparison = compareAddonVersions(metadata.version, installed.version)
+            if (comparison < 0) return null
+            if (comparison === 0) return installed.directoryName
+        }
+        if (installed?.installSource === 'local') {
+            if (options.preserveLocalAddons) throw new LocalAddonConflictError()
+            logger.main.info(
+                `Replacing local addon ${installed.directoryName} with store publication ${String(metadata.storeAddonId || metadata.name)}`,
+            )
         }
 
         const addonDirectory =
-            targetDirectoryOverride ||
+            installed?.directoryName ||
             resolveAddonDirectoryKey(metadata, metadata.id, {
                 preferStoreId: metadata.installSource === 'store',
             })
         const outputDir = path.join(getAddonsRoot(), addonDirectory)
-        if (options.preserveLocalAddons && fs.existsSync(outputDir)) {
-            const existingMetadata = JSON.parse(await fsp.readFile(path.join(outputDir, 'metadata.json'), 'utf8'))
-            if (existingMetadata.installSource !== 'store' || existingMetadata.storeAddonId !== metadata.storeAddonId) {
-                throw new LocalAddonConflictError()
-            }
+        const target = process.platform === 'win32' ? outputDir.toLowerCase() : outputDir
+        if (activeImportTargets.has(target)) {
+            logger.main.warn(`Addon import already in progress for ${addonDirectory}`)
+            return null
         }
+        activeImportTargets.add(target)
+        activeTarget = target
         if (metadata.installSource === 'store' && options.validateLegacyStoreUpdate && fs.existsSync(outputDir)) {
             const targetRuntime = await classifyAddonRuntime(stagingDir, metadata)
             if (targetRuntime === 'legacy') {
@@ -208,14 +233,37 @@ export const importAddonArchive = async (rawPath: string, options: ImportAddonAr
 
         await restorePreservedAddonSettings(stagingDir, preservedSettings)
         await fsp.writeFile(path.join(stagingDir, 'metadata.json'), JSON.stringify(metadata, null, 4), 'utf8')
-        await replaceAddonDirectory(stagingDir, outputDir)
+        if (options.updateOnly) {
+            const current = findStoreInstallTarget(metadata.storeAddonId, '', metadata.storeReleaseChannel)
+            if (current?.directoryName !== addonDirectory || current.storeReleaseChannel !== metadata.storeReleaseChannel || !current.version)
+                return null
+            const comparison = compareAddonVersions(metadata.version, current.version)
+            if (comparison < 0) return null
+            if (comparison === 0) return addonDirectory
+        }
+
+        if ((options.preserveLocalAddons || installed?.installSource === 'store') && fs.existsSync(outputDir)) {
+            const existingMetadata = JSON.parse(fs.readFileSync(path.join(outputDir, 'metadata.json'), 'utf8'))
+            if (
+                !existingMetadata ||
+                resolveAddonInstallSource(existingMetadata, addonDirectory) !== 'store' ||
+                String(existingMetadata.storeAddonId ?? '')
+                    .trim()
+                    .toLowerCase() !== metadata.storeAddonId
+            ) {
+                throw new LocalAddonConflictError()
+            }
+        }
+
+        const backupDir = path.join(path.dirname(tempDir), `backup-${randomUUID()}`)
+        replaceAddonDirectory(stagingDir, outputDir, backupDir)
         logger.main.info(`Extension imported successfully from ${ext} archive to ${outputDir}`)
 
         if (ext === '.pext') {
             await removeSourcePextIfNeeded(filePath)
         }
 
-        return targetDirectoryOverride ? addonName : addonDirectory
+        return installed?.installSource === 'local' ? addonName : addonDirectory
     } catch (err: any) {
         if (err instanceof AddonWorkerError && err.invalidArchive) {
             logger.main.warn(`Rejected addon archive: ${err.message}`)
@@ -226,6 +274,7 @@ export const importAddonArchive = async (rawPath: string, options: ImportAddonAr
         HandleErrorsElectron.handleError('pextImporter', 'importAddonArchive', 'importAddonArchive', err)
         return null
     } finally {
+        if (activeTarget) activeImportTargets.delete(activeTarget)
         if (tempDir) {
             try {
                 await fsp.rm(tempDir, { recursive: true, force: true })

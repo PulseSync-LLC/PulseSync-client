@@ -1,5 +1,6 @@
 import { dialog, ipcMain } from 'electron'
 
+import { randomUUID } from 'crypto'
 import * as fsp from 'fs/promises'
 import * as fs from 'original-fs'
 import path from 'path'
@@ -14,6 +15,8 @@ import { sendAddonSettings, sendAllAddonSettings } from '../httpServer'
 import { getAddonsRoot, resolveExistingDirectoryInsideBase, resolveExistingPathInsideBase, resolvePathInsideBase } from '../utils/addonPaths'
 import { readBufResilient } from '../utils/readBufResilient'
 import { registerAddonProjectEvents } from './addonProjectEvents'
+
+import type { DesktopAddonConfigReadResult, DesktopAddonFileWriteResult } from '@common/desktopApi/contract'
 
 const mimeByExt: Record<string, string> = {
     '.png': 'image/png',
@@ -120,6 +123,43 @@ const mimeFromExt = (p: string) => {
 
 const handleSettingsFilenames = new Set([HANDLE_EVENTS_FILENAME.toLowerCase(), HANDLE_EVENTS_SETTINGS_FILENAME.toLowerCase()])
 
+async function readConfigText(targetPath: string): Promise<DesktopAddonConfigReadResult> {
+    try {
+        const filePath = resolveAddonFilePath(targetPath)
+        if (!filePath || !handleSettingsFilenames.has(path.basename(filePath).toLowerCase()) || !resolveAddonDirectoryPath(path.dirname(filePath))) {
+            return { status: 'error' }
+        }
+        try {
+            await fsp.lstat(filePath)
+        } catch (error) {
+            if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { status: 'missing' }
+            throw error
+        }
+        const existing = resolveExistingPathInsideBase(getAddonsRoot(), filePath)
+        if (!existing) return { status: 'error' }
+        return { status: 'ok', text: await fsp.readFile(existing, 'utf8') }
+    } catch (error) {
+        logger.main.error('[addon-file:read-config]', error)
+        return { status: 'error' }
+    }
+}
+
+async function writeConfigText(filePath: string, text: string, createOnly: boolean): Promise<void> {
+    const temp = path.join(path.dirname(filePath), `.pulsesync-${randomUUID()}.tmp`)
+    const handle = await fsp.open(temp, 'wx')
+    try {
+        try {
+            await handle.writeFile(text, 'utf8')
+        } finally {
+            await handle.close()
+        }
+        if (createOnly) await fsp.link(temp, filePath)
+        else await fsp.rename(temp, filePath)
+    } finally {
+        await fsp.rm(temp, { force: true }).catch(error => logger.main.warn('[addon-file:temp-cleanup]', error))
+    }
+}
+
 const emitAddonSettingsWriteIfNeeded = (writtenPath: string): void => {
     if (!writtenPath) return
 
@@ -185,20 +225,29 @@ export function registerFileEvents(): void {
         }
     })
 
-    ipcMain.handle(MainEvents.ADDON_FILE_WRITE_TEXT, async (_event, targetPath: string, content: string) => {
-        const filePath = resolveWritableAddonFilePath(targetPath)
-        if (!filePath) return { success: false, error: 'INVALID_ADDON_PATH' }
-
+    ipcMain.handle(MainEvents.ADDON_CONFIG_READ, (_event, targetPath: string) => readConfigText(targetPath))
+    const writeText = async (targetPath: string, content: string, createOnly: boolean): Promise<DesktopAddonFileWriteResult> => {
         try {
-            await ensureDir(filePath)
-            await fsp.writeFile(filePath, String(content ?? ''), 'utf8')
+            const filePath = resolveWritableAddonFilePath(targetPath)
+            if (!filePath || (createOnly && path.basename(filePath) !== HANDLE_EVENTS_FILENAME)) {
+                return { success: false, error: 'INVALID_ADDON_PATH' }
+            }
+            if (handleSettingsFilenames.has(path.basename(filePath).toLowerCase())) {
+                if (!resolveAddonDirectoryPath(path.dirname(filePath))) return { success: false, error: 'INVALID_ADDON_PATH' }
+                await writeConfigText(filePath, String(content ?? ''), createOnly)
+            } else {
+                await ensureDir(filePath)
+                await fsp.writeFile(filePath, String(content ?? ''), 'utf8')
+            }
             emitAddonSettingsWriteIfNeeded(filePath)
             return { success: true }
         } catch (error: any) {
             logger?.main?.error?.('[addon-file:write-text]', error)
-            return { success: false, error: error?.message || String(error) }
+            return { success: false, error: error?.code === 'EEXIST' ? 'EEXIST' : error?.message || String(error) }
         }
-    })
+    }
+    ipcMain.handle(MainEvents.ADDON_SCHEMA_CREATE, (_event, targetPath: string, content: string) => writeText(targetPath, content, true))
+    ipcMain.handle(MainEvents.ADDON_FILE_WRITE_TEXT, (_event, targetPath: string, content: string) => writeText(targetPath, content, false))
 
     ipcMain.handle(MainEvents.ADDON_FILE_READ_BASE64, async (_event, targetPath: string) => {
         const filePath = resolveAddonFilePath(targetPath, { mustExist: true })

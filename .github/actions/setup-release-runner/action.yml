@@ -1,0 +1,43 @@
+name: Prepare release runner
+description: Provide the release configuration and GitHub CLI in the job's temporary directory
+
+inputs:
+  env-file:
+    description: Dotenv content for scripts that access S3
+    default: ''
+  github-cli:
+    description: Make GitHub CLI available to subsequent steps
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    - name: Prepare temporary release configuration
+      if: inputs.env-file != ''
+      shell: bash
+      env:
+        ENV_FILE: ${{ inputs.env-file }}
+      run: |
+        env_file="$(mktemp "$RUNNER_TEMP/pulsesync-release-env.XXXXXX")"
+        printf '%s' "$ENV_FILE" > "$env_file"
+        printf 'DOTENV_CONFIG_PATH=%s\n' "$env_file" >> "$GITHUB_ENV"
+
+    - name: Prepare GitHub CLI
+      if: inputs.github-cli == 'true'
+      shell: bash
+      run: |
+        if command -v gh >/dev/null; then
+          gh --version
+          exit 0
+        fi
+
+        cli_dir="$(mktemp -d "$RUNNER_TEMP/pulsesync-gh.XXXXXX")"
+        archive=gh_2.108.0_linux_amd64
+        curl --fail --silent --show-error --location --retry 3 \
+          --output "$cli_dir/gh.tar.gz" "https://github.com/cli/cli/releases/download/v2.108.0/$archive.tar.gz"
+        printf '%s  %s\n' '09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e' "$cli_dir/gh.tar.gz" | sha256sum --check --status
+        tar -xOzf "$cli_dir/gh.tar.gz" "$archive/bin/gh" > "$cli_dir/gh"
+        rm -- "$cli_dir/gh.tar.gz"
+        chmod 700 "$cli_dir/gh"
+        "$cli_dir/gh" --version
+        printf '%s\n' "$cli_dir" >> "$GITHUB_PATH"

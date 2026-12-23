@@ -453,7 +453,7 @@ dependencies = [
 
 [[package]]
 name = "pulsesync-bootstrapper"
-version = "0.3.49"
+version = "0.3.51"
 dependencies = [
  "fs2",
  "hex",

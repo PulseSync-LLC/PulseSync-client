@@ -166,115 +166,22 @@
     width: 100%;
 }
 
-.friendActionButton {
+.profileRelationship {
+    display: grid;
+
+    gap: 6px;
+
+    color: var(--text-secondary);
+}
+
+.profileRelationshipActions {
     display: flex;
 
-    gap: 8px;
+    flex-wrap: wrap;
+
+    gap: 6px;
 
     align-items: center;
-    justify-content: center;
-
-    width: fit-content;
-
-    padding: 10px 15px;
-
-    font-size: 14px;
-    font-weight: 700;
-
-    line-height: 140%;
-
-    cursor: pointer;
-
-    border-radius: 8px;
-
-    transition: 0.2s;
-
-    svg {
-        margin-right: 5px;
-    }
-
-    &:hover {
-        filter: brightness(1.05);
-    }
-}
-
-.buttonAddFriendWhite {
-    color: var(--accent-foreground);
-
-    background: var(--accent);
-
-    &:hover {
-        filter: brightness(0.85);
-    }
-
-    &:disabled {
-        opacity: 0.5;
-    }
-}
-
-.buttonUnsubscribe {
-    color: var(--accent-foreground);
-
-    background: var(--accent);
-
-    &:hover {
-        filter: brightness(0.85);
-    }
-
-    &:disabled {
-        opacity: 0.5;
-    }
-}
-
-.buttonRemoveFriend {
-    color: var(--text-primary);
-
-    background: var(--danger);
-
-    &:hover {
-        filter: brightness(0.85);
-    }
-
-    &:disabled {
-        opacity: 0.5;
-    }
-}
-
-.buttonAddFriend {
-    display: flex;
-
-    flex-direction: row;
-
-    gap: 10px;
-
-    align-items: flex-start;
-    justify-content: center;
-
-    width: fit-content;
-
-    padding: 10px 15px;
-
-    font-size: 14px;
-    font-weight: 700;
-
-    line-height: 140%;
-
-    color: var(--accent-foreground);
-
-    cursor: pointer;
-
-    background: var(--accent);
-    border-radius: 8px;
-
-    transition: 0.2s;
-
-    &:hover {
-        filter: brightness(0.85);
-    }
-
-    &:disabled {
-        opacity: 0.5;
-    }
 }
 
 .userStatusInfo {

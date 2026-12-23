@@ -1,0 +1,35 @@
+name: Resolve dev version
+description: Select the next dev version after all published and reserved versions
+inputs:
+  env-file:
+    description: Configuration for looking up published S3 versions
+    required: true
+  token:
+    description: GitHub token for reading tags and draft releases
+    required: true
+outputs:
+  build_version:
+    description: Version for the build and its prerelease tag
+    value: ${{ steps.resolve.outputs.build_version }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@v7
+      with:
+        ref: ${{ github.sha }}
+        persist-credentials: false
+    - uses: $/.github/actions/setup-node-yarn
+      with:
+        install-mode: skip-build
+    - uses: $/.github/actions/setup-release-runner
+      with:
+        env-file: ${{ inputs.env-file }}
+    - id: resolve
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+      run: |
+        base="$(node -p "require('./packages/desktop-core/package.json').version.split('-')[0]")"
+        version="$(yarn exec tsx scripts/resolve-dev-version.ts --base-version "$base" --repository "$GITHUB_REPOSITORY")"
+        echo "build_version=$version" >> "$GITHUB_OUTPUT"
+        echo "Using BUILD_VERSION=$version"

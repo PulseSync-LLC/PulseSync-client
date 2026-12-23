@@ -1,11 +1,9 @@
-import { useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { useContext, useEffect, useMemo, useRef } from 'react'
 
 import { useQuery } from '@apollo/client/react'
 import { useTranslation } from 'react-i18next'
 
-import FriendsTab from '@widgets/userProfileModal/tabs/FriendsTab'
 import ProfileTab from '@widgets/userProfileModal/tabs/ProfileTab'
-import SettingsTab from '@widgets/userProfileModal/tabs/SettingsTab'
 import getMeProfileQuery from '@entities/user/api/getMeProfile.query'
 import getUserProfileQuery from '@entities/user/api/getUserProfile.query'
 import userContext from '@entities/user/model/context'
@@ -26,7 +24,6 @@ export default function ProfileView({ profileName }: ProfileViewProps) {
     const { user, achievementCatalogRevision, socketConnected } = useContext(userContext)
     const { achievements: allAchievements, loading: achievementsLoading } = useAchievementCatalog(user.id, achievementCatalogRevision)
     const { t } = useTranslation()
-    const [activeTab] = useState<'profile' | 'friends' | 'settings'>('profile')
 
     const isSelf = useMemo(() => isProfileSlugForUser(profileName, user), [profileName, user])
     const queryDoc = useMemo(() => (isSelf ? getMeProfileQuery : getUserProfileQuery), [isSelf])
@@ -118,11 +115,7 @@ export default function ProfileView({ profileName }: ProfileViewProps) {
     return (
         <Scrollbar className={styles.scrollArea} classNameInner={styles.scrollAreaInner}>
             <div className={styles.content}>
-                {activeTab === 'profile' && (
-                    <ProfileTab userProfile={userProfile} loading={profileLoading} error={normalizedError} profileName={profileName} />
-                )}
-                {activeTab === 'friends' && <FriendsTab userProfile={userProfile} loading={profileLoading} error={normalizedError} />}
-                {activeTab === 'settings' && <SettingsTab loading={profileLoading} error={normalizedError} />}
+                <ProfileTab userProfile={userProfile} loading={profileLoading} error={normalizedError} profileName={profileName} />
             </div>
         </Scrollbar>
     )

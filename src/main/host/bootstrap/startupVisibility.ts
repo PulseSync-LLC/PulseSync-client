@@ -1,9 +1,10 @@
 import ElectronStoreModule from 'electron-store'
 
-import { shouldStartInTray } from '../../shared/startupVisibility'
+import { isMusicStartup, shouldStartInTray } from '../../shared/startupVisibility'
 import { PULSESYNC_STORE_ENCRYPTION_KEY, PULSESYNC_STORE_NAME } from '../../shared/storageIdentity'
 
 export function shouldHideStartupWindow(): boolean {
+    if (isMusicStartup()) return true
     try {
         const store = new ElectronStoreModule({
             name: PULSESYNC_STORE_NAME,

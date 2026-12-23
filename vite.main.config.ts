@@ -20,8 +20,9 @@ export default defineConfig(({ mode, forgeConfigSelf }: any): UserConfig => {
     const isDevMode = mode === 'development'
     const sourceMapMode = isDevMode ? true : process.env.GLITCHTIP_SOURCEMAPS === '1' ? 'hidden' : false
     const entry = forgeConfigSelf?.entry ?? 'src/main/core/desktopCore.ts'
-    const bundleVersion = entry === 'src/main/host/bootstrap.ts' ? packageJson.version : desktopCorePackageJson.version
-    const embeddedCoreVersion = entry === 'src/main/host/bootstrap.ts' && !isDevMode ? 'external' : desktopCorePackageJson.version
+    const isHostEntry = entry === 'src/main/host/bootstrap.ts'
+    const bundleVersion = isHostEntry ? packageJson.version : desktopCorePackageJson.version
+    const embeddedCoreVersion = isHostEntry && !isDevMode ? 'external' : desktopCorePackageJson.version
 
     return {
         build: {
@@ -39,6 +40,8 @@ export default defineConfig(({ mode, forgeConfigSelf }: any): UserConfig => {
                 output: {
                     format: 'cjs' as const,
                     preserveModules: false,
+                    // The desktop core packagers copy one file per entry.
+                    ...(!isHostEntry && { codeSplitting: false }),
                 },
             },
         },

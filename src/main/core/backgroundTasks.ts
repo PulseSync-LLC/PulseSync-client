@@ -1,10 +1,10 @@
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 
+import { getInstalledStoreAddonIds, selectStoreAddonUpdates, storeReleaseChannels } from '@common/addons/storeUpdates'
 import { branch } from '@common/appConfig'
 import { GET_CLOUD_SETTINGS, SAVE_CLOUD_SETTINGS, SET_CLOUD_SETTINGS_ENABLED } from '@common/cloudSettingsQueries'
 import { createCloudSettingsSynchronizer } from '@common/cloudSettingsSync'
-import { compareVersions } from '@common/compareVersions'
 
 import logger from '../shared/logger'
 import { getAuthToken, isCurrentAuthToken } from './auth/session'
@@ -35,7 +35,8 @@ type StoreUpdate = {
     id: string
     name: string
     type: string
-    currentRelease?: { version: string; downloadUrl?: string; status?: string }
+    requestedChannel?: (typeof storeReleaseChannels)[number]
+    currentRelease?: { version: string; downloadUrl?: string; status?: string; releaseChannels?: (typeof storeReleaseChannels)[number][] }
 }
 
 async function graphql<T>(token: string, query: string, variables?: object): Promise<T> {
@@ -67,7 +68,7 @@ class BackgroundTasks {
         const userId = this.userId
         const result = await installStoreAddon(
             { ...request, openAfterInstall: false },
-            { isAuthorized: () => !!userId && this.userId === userId, queueAddonOpen: () => {} },
+            { isAuthorized: () => !!userId && this.userId === userId, queueAddonOpen: () => {}, preserveLocalAddons: true },
         )
         if (result.success && this.userId === userId) this.onNotice({ type: 'addons-changed' })
         return result
@@ -197,12 +198,11 @@ class BackgroundTasks {
         if (!userId || !preferences) return
         this.addonCheckAt = Date.now()
         const token = await getAuthToken()
-        const installed = listAddonMetadata().filter(addon => addon.installSource === 'store' && addon.storeAddonId)
-        const installedById = new Map(installed.map(addon => [addon.storeAddonId, addon]))
+        const installed = listAddonMetadata(true)
         if (!installed.length || !token || this.userId !== userId) return
         const updates: StoreUpdate[] = []
-        for (const channel of ['stable', 'dev'] as const) {
-            const ids = [...new Set(installed.filter(addon => addon.storeReleaseChannel === channel).map(addon => addon.storeAddonId!))]
+        for (const channel of storeReleaseChannels) {
+            const ids = getInstalledStoreAddonIds(installed, channel)
             if (!ids.length) continue
             const response = await mainHttpClient.post<{ ok?: boolean; addons?: StoreUpdate[] }>('/extensions/updates', {
                 authToken: token,
@@ -211,22 +211,21 @@ class BackgroundTasks {
                 timeoutMs: 15_000,
             })
             if (!response.ok || response.data.ok === false || !Array.isArray(response.data.addons)) throw new Error('STORE_LOOKUP_FAILED')
-            updates.push(...response.data.addons)
+            updates.push(...response.data.addons.map(addon => ({ ...addon, requestedChannel: channel })))
         }
         if (this.userId !== userId || !isCurrentAuthToken(token)) return
         const state = getState()
         const autoUpdate = state.get('settings.autoUpdateStoreAddons') !== false
         const musicRunning = !autoUpdate || (await isYandexMusicRunning())
-        for (const addon of updates) {
-            const local = installedById.get(addon.id)
-            const release = addon.currentRelease
-            if (!local || !release?.downloadUrl || !local.version || compareVersions(release.version, local.version) <= 0) continue
+        for (const { addon: local, publication: addon, channel, version } of selectStoreAddonUpdates(installed, updates)) {
+            const updateKey = channel === 'dev' ? `dev:${addon.id}` : addon.id
             if (this.userId !== userId || !isCurrentAuthToken(token)) return
             const notified = state.get('app.notifiedStoreAddonVersions') ?? {}
             if (!musicRunning && autoUpdate) {
                 const result = await this.install({
                     id: addon.id,
-                    releaseChannel: local.storeReleaseChannel,
+                    updateOnly: true,
+                    releaseChannel: channel,
                     title: addon.name,
                     legacyAddonRestrictionsOverrideGroup: preferences.legacyAddonRestrictionsOverrideGroup,
                 })
@@ -241,13 +240,13 @@ class BackgroundTasks {
                     const metadata = JSON.parse(await readFile(path.join(directory, 'metadata.json'), 'utf8'))
                     if ((await classifyAddonRuntime(directory, metadata)) === 'legacy') continue
                 }
-                if (notified[addon.id] === release.version) continue
+                if (notified[updateKey] === version) continue
                 const title = translateRenderer('extensions.storeUpdateAvailableTitle')
-                const body = translateRenderer('extensions.storeUpdateAvailableMessage', { name: addon.name, version: release.version })
+                const body = translateRenderer('extensions.storeUpdateAvailableMessage', { name: addon.name, version })
                 showBackgroundNotification(title, body)
                 this.onNotice({ type: 'notice', tone: 'info', title, body })
             }
-            state.set('app.notifiedStoreAddonVersions', { ...notified, [addon.id]: release.version })
+            state.set('app.notifiedStoreAddonVersions', { ...notified, [updateKey]: version })
         }
     }
 }

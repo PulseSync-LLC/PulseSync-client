@@ -1,9 +1,11 @@
 type UiReadyTask = () => void
 
 let uiReady = false
+let readyAt = 0
 const pendingUiReadyTasks: UiReadyTask[] = []
 
 export const isUiReady = (): boolean => uiReady
+export const millisecondsSinceUiReady = (): number | null => (uiReady ? Math.round(performance.now() - readyAt) : null)
 
 export const markUiNotReady = (): void => {
     uiReady = false
@@ -19,6 +21,7 @@ export const runWhenUiReady = (task: UiReadyTask): void => {
 }
 
 export const markUiReady = (): void => {
+    readyAt = performance.now()
     if (uiReady) return
 
     uiReady = true

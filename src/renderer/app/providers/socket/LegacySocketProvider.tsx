@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 
 import { useTranslation } from 'react-i18next'
 
@@ -23,6 +23,7 @@ export default function LegacySocketProvider({
     appVersion,
     setUser,
     onLogout,
+    onReconnect,
     onAchievementsUpdate,
     onAddonStoreUpdated,
     onNotificationCreated,
@@ -41,6 +42,10 @@ export default function LegacySocketProvider({
     const connectionErrorAttemptsRef = useRef(0)
     const unavailableToastShownRef = useRef(false)
     const authExpiredRef = useRef(false)
+    const interrupted = useRef(false)
+    const handleReconnect = useEffectEvent((socketUserId: string) => {
+        if (socketUserId === userId) void onReconnect?.()
+    })
 
     const emitGateway = useCallback(
         (event: OutgoingGatewayEvent, payload: unknown) => {
@@ -122,6 +127,8 @@ export default function LegacySocketProvider({
         const onGatewayMessage = (buf: ArrayBuffer | Uint8Array) => handleGatewayMessage(parseGatewayFrame(buf, zstdRef.current))
 
         const onConnect = () => {
+            if (interrupted.current) handleReconnect(userId)
+            interrupted.current = false
             resetSocketFailures()
             connectionErrorAttemptsRef.current = 0
             setSocketConnected(true)
@@ -129,6 +136,7 @@ export default function LegacySocketProvider({
         }
 
         const onConnectionLost = () => {
+            interrupted.current = true
             if (!authExpiredRef.current) notifyUnavailableIfNeeded()
             authExpiredRef.current = false
             setSocketConnected(false)
@@ -159,6 +167,7 @@ export default function LegacySocketProvider({
         openModal,
         setUser,
         t,
+        userId,
         zstdReady,
         desktopRuntimeInfo,
     ])
@@ -166,6 +175,7 @@ export default function LegacySocketProvider({
     useEffect(() => {
         const currentSocket = socketRef.current
         if (!currentSocket || !zstdReady || !desktopRuntimeInfo || userId === '-1') return
+        interrupted.current = false
         const stopReconnecting = reconnectOnAuthExpiry(currentSocket, () => {
             authExpiredRef.current = true
         })

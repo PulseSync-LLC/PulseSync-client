@@ -1,5 +1,5 @@
 import logger from '../shared/logger'
-import { shouldStartInTray } from '../shared/startupVisibility'
+import { isMusicStartup, shouldStartInTray } from '../shared/startupVisibility'
 import { mainWindow } from './createWindow'
 import { queueAddonOpen } from './events'
 import { createDeeplinkCommandsHandler, findDeepLinkArg, navigateToDeeplink } from './handleDeeplinks'
@@ -38,7 +38,8 @@ export async function createApplicationLaunchRequestHandler(): Promise<(request:
         const deepLinkArg = findDeepLinkArg(request.argv)
         const pextPath = findPextArg(request.argv)
         const startInTray = shouldStartInTray(getState().get('settings'), request.argv)
-        const keepInTray = !initialLaunchHandled && startInTray && !deepLinkArg && !pextPath
+        // A music request may be queued while the first instance is still starting its socket.
+        const keepInTray = !deepLinkArg && !pextPath && (isMusicStartup(request.argv) || (!initialLaunchHandled && startInTray))
         initialLaunchHandled = true
 
         if (keepInTray) return

@@ -3,8 +3,7 @@ export const staticAsset = (assetPath: string): string => {
     const assetPathNormalized = normalized.startsWith('assets/') ? normalized : `assets/${normalized}`
     if (import.meta.env.DEV || window.location.protocol === 'http:' || window.location.protocol === 'https:') {
         const base = import.meta.env.BASE_URL.endsWith('/') ? import.meta.env.BASE_URL : `${import.meta.env.BASE_URL}/`
-        const assetBase = base.replace(/versions\/[^/]+\/?$/u, '')
-        return `${assetBase}${assetPathNormalized}`
+        return `${base}${assetPathNormalized}`
     }
     const url = new URL(window.location.href)
     url.hash = ''

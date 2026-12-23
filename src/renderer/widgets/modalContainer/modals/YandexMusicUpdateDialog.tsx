@@ -7,6 +7,8 @@ import { desktopApi } from '@shared/desktop/desktopApi'
 import CustomModalPS from '@shared/ui/PSUI/CustomModalPS'
 import toast from '@shared/ui/toast'
 
+const DELETE_TOAST_ID = 'yandex-music-delete'
+
 const YandexMusicUpdateDialog: React.FC = () => {
     const { t } = useTranslation()
     const { Modals, openModal, closeModal, isModalOpen } = useModalContext()
@@ -29,6 +31,7 @@ const YandexMusicUpdateDialog: React.FC = () => {
         const handleDeleteResult = (data: { message?: string; success: boolean }) => {
             if (data.success) {
                 toast.custom('success', t('modals.yandexMusicUpdate.toasts.successTitle'), t('modals.yandexMusicUpdate.toasts.deleteSuccess'), {
+                    id: DELETE_TOAST_ID,
                     duration: 3000,
                 })
             } else {
@@ -36,7 +39,7 @@ const YandexMusicUpdateDialog: React.FC = () => {
                     'error',
                     t('modals.yandexMusicUpdate.toasts.errorTitle'),
                     data.message || t('modals.yandexMusicUpdate.toasts.deleteFailed'),
-                    { duration: 3000 },
+                    { id: DELETE_TOAST_ID, duration: 3000 },
                 )
             }
             setIsDeleting(false)
@@ -65,7 +68,7 @@ const YandexMusicUpdateDialog: React.FC = () => {
             'loading',
             t('modals.yandexMusicUpdate.toasts.deletingTitle'),
             t('modals.yandexMusicUpdate.toasts.deletingDescription'),
-            { duration: 3000 },
+            { id: DELETE_TOAST_ID, duration: 3000 },
         )
 
         try {
