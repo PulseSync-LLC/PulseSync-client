@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next'
-import { MdCircle, MdPauseCircleOutline, MdSync, MdWarningAmber, MdWifiOff } from 'react-icons/md'
+import { LuAudioLines } from 'react-icons/lu'
+import { MdPauseCircleOutline, MdSync, MdWarningAmber, MdWifiOff } from 'react-icons/md'
 
 import * as styles from '../joint.module.scss'
 
@@ -15,7 +16,7 @@ const statusIcons = {
     reconnecting: MdWifiOff,
     unavailable: MdWarningAmber,
     paused: MdPauseCircleOutline,
-    playing: MdCircle,
+    playing: LuAudioLines,
     waiting: MdSync,
     suspended: MdPauseCircleOutline,
     buffering: MdSync,
@@ -26,7 +27,6 @@ export default function ParticipantStatus({ participant, connected, playbackStat
     const disconnected = !connected || participant.connection === 'reconnecting'
     const status = disconnected ? 'reconnecting' : participant.following === 'following' ? playbackStatus : participant.following
     const Icon = statusIcons[status]
-    const indicator = <Icon size={status === 'playing' ? 10 : 18} aria-hidden="true" />
 
     let label = 'pages.joint.following.' + participant.following
     if (disconnected) label = 'pages.joint.ui.reconnecting'
@@ -34,14 +34,9 @@ export default function ParticipantStatus({ participant, connected, playbackStat
     else if (participant.following === 'following' && playbackStatus !== 'playing') label = 'pages.joint.ui.playback.' + playbackStatus
 
     return (
-        <>
-            <span className={styles.rowIndicator} data-status={status}>
-                {indicator}
-            </span>
-            <span className={styles.participantStatus} data-status={status}>
-                {indicator}
-                <span>{t(label)}</span>
-            </span>
-        </>
+        <span className={styles.participantStatus} data-status={status}>
+            <Icon size={22} aria-hidden="true" />
+            <span>{t(label)}</span>
+        </span>
     )
 }

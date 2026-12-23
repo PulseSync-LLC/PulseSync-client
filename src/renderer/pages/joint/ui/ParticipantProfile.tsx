@@ -3,6 +3,7 @@ import { useContext } from 'react'
 import { useQuery } from '@apollo/client/react'
 import { Avatar } from '@pulsesync/uikit/data-display'
 import { useTranslation } from 'react-i18next'
+import { PiCrownSimple } from 'react-icons/pi'
 
 import getUserIdentityQuery from '@entities/user/api/getUserIdentity.query'
 import UserContext from '@entities/user/model/context'
@@ -74,6 +75,7 @@ export default function ParticipantProfile({ index, playbackStatus, ...actions }
                 <TooltipButton as="span" side="top" className={styles.participantName} tooltipText={name}>
                     {name}
                 </TooltipButton>
+                {participant.role === 'host' && <PiCrownSimple className={styles.hostIcon} size={22} aria-hidden="true" />}
                 {self && name !== t('pages.joint.you') && <span className={styles.self}>{t('pages.joint.you')}</span>}
             </div>
             <span className={styles.role}>

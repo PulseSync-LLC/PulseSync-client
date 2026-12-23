@@ -14,7 +14,7 @@ import * as styles from '../joint.module.scss'
 
 interface Props {
     title: string
-    playing?: boolean
+    nowPlaying?: ReactNode
     detail?: ReactNode
     actions?: ReactNode
     children: ReactNode
@@ -22,7 +22,7 @@ interface Props {
     footerAction?: ReactNode
 }
 
-export default function ListeningLayout({ title, playing, detail, actions, children, tools, footerAction }: Props) {
+export default function ListeningLayout({ title, nowPlaying, detail, actions, children, tools, footerAction }: Props) {
     const { t } = useTranslation()
     const { room, connection, loading, modReady, diagnostics, userId } = useListening()
     const [diagnosticsOpen, setDiagnosticsOpen] = useState(false)
@@ -37,11 +37,13 @@ export default function ListeningLayout({ title, playing, detail, actions, child
 
     return (
         <div className={styles.room}>
-            <header className={styles.toolbar}>
-                <div className={styles.playback} data-playing={playing} role="status">
-                    <FaHeadphones aria-hidden="true" size={24} />
-                    <strong>{title}</strong>
-                </div>
+            <header className={styles.toolbar} data-track={Boolean(nowPlaying)}>
+                {nowPlaying || (
+                    <div className={styles.playback} role="status">
+                        <FaHeadphones aria-hidden="true" size={24} />
+                        <strong>{title}</strong>
+                    </div>
+                )}
                 {detail && <span className={room ? styles.hostName : styles.createDescription}>{detail}</span>}
                 {actions && <div className={styles.roomActions}>{actions}</div>}
             </header>

@@ -14,6 +14,7 @@ import ListeningLayout from './ListeningLayout'
 import ParticipantProfile, { ParticipantName } from './ParticipantProfile'
 import RoomActionMenu from './RoomActionMenu'
 import RoomInviteMenu from './RoomInviteMenu'
+import RoomPlayback from './RoomPlayback'
 import RoomRequests from './RoomRequests'
 
 import * as styles from '../joint.module.scss'
@@ -69,6 +70,8 @@ export default function ActiveRoom({ room, busy, roomFull, run, inviteCode, expi
                 ? 'buffering'
                 : (room.playback?.actual.status ?? 'waiting')
             : 'waiting'
+    const playbackLabel = t('pages.joint.ui.playback.' + playback)
+    const item = room.queue.items.find(entry => entry.itemId === room.playback?.actual.itemId)
     const successors =
         owner && state.ownerSuccessionAvailable && (state.multiParticipantSuccessionAvailable || room.participants.length === 2)
             ? room.participants.filter(member => member.userId !== userId && member.connection === 'online')
@@ -92,8 +95,20 @@ export default function ActiveRoom({ room, busy, roomFull, run, inviteCode, expi
     return (
         <>
             <ListeningLayout
-                title={t('pages.joint.ui.playback.' + playback)}
-                playing={playback === 'playing'}
+                title={playbackLabel}
+                nowPlaying={
+                    playback !== 'waiting' &&
+                    item &&
+                    room.playback && (
+                        <RoomPlayback
+                            trackId={item.trackId}
+                            status={playback}
+                            label={playbackLabel}
+                            actual={room.playback.actual}
+                            ageMs={room.serverNowMs - room.playback.anchorServerMs + (state.diagnostics?.snapshotAgeMs ?? 0)}
+                        />
+                    )
+                }
                 detail={
                     host && (
                         <>
@@ -159,7 +174,7 @@ export default function ActiveRoom({ room, busy, roomFull, run, inviteCode, expi
                         </div>
                     ) : (
                         <Button
-                            className={styles.createCode}
+                            className={canInviteFriends ? styles.copyCode : styles.createCode}
                             size="sm"
                             variant={canInviteFriends ? 'ghost' : 'primary'}
                             uppercase={false}
@@ -167,7 +182,7 @@ export default function ActiveRoom({ room, busy, roomFull, run, inviteCode, expi
                             icon={<MdLink />}
                             onClick={() => void copyCode()}
                         >
-                            {inviteLabel}
+                            {t('pages.joint.copyInvite')}
                         </Button>
                     ))
                 }
