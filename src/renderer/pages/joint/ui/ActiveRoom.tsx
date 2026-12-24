@@ -12,7 +12,6 @@ import TooltipButton from '@shared/ui/tooltip_button'
 
 import ListeningLayout from './ListeningLayout'
 import ParticipantProfile, { ParticipantName } from './ParticipantProfile'
-import RoomActionMenu from './RoomActionMenu'
 import RoomInviteMenu from './RoomInviteMenu'
 import RoomPlayback from './RoomPlayback'
 import RoomRequests from './RoomRequests'
@@ -79,7 +78,7 @@ export default function ActiveRoom({ room, busy, roomFull, run, inviteCode, expi
     const transfer = exitAction === 'leave'
     const canConfirm = owner && !disabled && (!transfer || successors.some(member => member.userId === successorId))
     const closeLabel = t(room.participants.length > 1 ? 'pages.joint.ui.closeForAll' : 'pages.joint.close')
-    const inviteLabel = t(inviteCode ? 'pages.joint.copyInvite' : 'pages.joint.ui.createAndCopy')
+    const inviteLabel = t('pages.joint.copyInvite')
 
     function leave() {
         if (!owner) {
@@ -87,8 +86,6 @@ export default function ActiveRoom({ room, busy, roomFull, run, inviteCode, expi
         } else if (successors.length) {
             setSuccessorId(successors[0].userId)
             setExitAction('leave')
-        } else {
-            setExitAction('close')
         }
     }
 
@@ -117,37 +114,13 @@ export default function ActiveRoom({ room, busy, roomFull, run, inviteCode, expi
                     )
                 }
                 actions={
-                    owner && (
-                        <>
-                            {canInviteFriends && (
-                                <RoomInviteMenu
-                                    disabled={disabled || roomFull}
-                                    participants={room.participants}
-                                    onInviteFriend={id => run({ type: 'inviteFriendToRoom', roomId: room.roomId, userId: id })}
-                                />
-                            )}
-                            <RoomActionMenu
-                                header
-                                label={t('pages.joint.ui.roomActions')}
-                                items={[
-                                    {
-                                        key: 'code',
-                                        icon: <MdContentCopy />,
-                                        label: inviteLabel,
-                                        disabled: disabled || roomFull,
-                                        onClick: () => void copyCode(),
-                                    },
-                                    {
-                                        key: 'close',
-                                        icon: <MdClose />,
-                                        label: closeLabel,
-                                        disabled,
-                                        danger: true,
-                                        onClick: () => setExitAction('close'),
-                                    },
-                                ]}
-                            />
-                        </>
+                    owner &&
+                    canInviteFriends && (
+                        <RoomInviteMenu
+                            disabled={disabled || roomFull}
+                            participants={room.participants}
+                            onInviteFriend={id => run({ type: 'inviteFriendToRoom', roomId: room.roomId, userId: id })}
+                        />
                     )
                 }
                 tools={
@@ -182,22 +155,30 @@ export default function ActiveRoom({ room, busy, roomFull, run, inviteCode, expi
                             icon={<MdLink />}
                             onClick={() => void copyCode()}
                         >
-                            {t('pages.joint.copyInvite')}
+                            {inviteLabel}
                         </Button>
                     ))
                 }
                 footerAction={
-                    <Button
-                        size="sm"
-                        variant="ghost"
-                        uppercase={false}
-                        icon={<MdLogout />}
-                        className={styles.leaveButton}
-                        disabled={disabled}
-                        onClick={leave}
-                    >
-                        {owner && !successors.length ? closeLabel : t('pages.joint.ui.exit')}
-                    </Button>
+                    <div className={styles.exitActions}>
+                        {owner && (
+                            <Button
+                                size="sm"
+                                variant="ghost"
+                                uppercase={false}
+                                icon={<MdClose />}
+                                disabled={disabled}
+                                onClick={() => setExitAction('close')}
+                            >
+                                {closeLabel}
+                            </Button>
+                        )}
+                        {(!owner || successors.length > 0) && (
+                            <Button size="sm" variant="ghost" uppercase={false} icon={<MdLogout />} disabled={disabled} onClick={leave}>
+                                {t('pages.joint.ui.exit')}
+                            </Button>
+                        )}
+                    </div>
                 }
             >
                 {children}

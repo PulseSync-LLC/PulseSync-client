@@ -1,3 +1,5 @@
+@use './ui/roomPopover';
+
 .page {
     container-type: inline-size;
 }
@@ -205,18 +207,12 @@
 
     color: var(--text-primary);
 
-    pointer-events: none;
-
     background: var(--surface-secondary);
     border: 1px solid var(--border);
     border-radius: 12px;
     box-shadow: 0 12px 30px rgb(0 0 0 / 40%);
 
-    &:popover-open {
-        display: flex;
-
-        pointer-events: auto;
-    }
+    @include roomPopover.behavior;
 }
 
 .inviteTrigger {
@@ -228,32 +224,6 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-    .inviteMenu {
-        opacity: 0;
-
-        translate: 0 -4px;
-
-        transition:
-            opacity 160ms ease-out,
-            translate 160ms ease-out,
-            display 160ms allow-discrete,
-            overlay 160ms allow-discrete;
-
-        &:popover-open {
-            opacity: 1;
-
-            translate: 0 0;
-        }
-
-        @starting-style {
-            &:popover-open {
-                opacity: 0;
-
-                translate: 0 -4px;
-            }
-        }
-    }
-
     .inviteRecipient {
         transition: background-color 160ms ease-out;
     }
@@ -450,7 +420,7 @@
 }
 
 .room {
-    --room-gutter: 32px;
+    --room-gutter: max(32px, (100% - 1440px) / 2);
     display: flex;
 
     flex-direction: column;
@@ -721,10 +691,6 @@
     flex-direction: column;
 
     gap: 16px;
-
-    max-width: 1440px;
-
-    margin-inline: auto;
 }
 
 .joinForm {
@@ -786,7 +752,7 @@
 .members {
     display: grid;
 
-    gap: 20px;
+    gap: 12px;
 }
 
 .memberList {
@@ -800,8 +766,8 @@
     box-sizing: border-box;
     display: grid;
 
-    grid-template-areas: 'identity role status actions';
-    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(205px, 26%) 32px;
+    grid-template-areas: 'identity role status';
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 2fr);
 
     gap: 14px;
 
@@ -809,7 +775,7 @@
 
     min-height: 66px;
 
-    padding: 5px 0;
+    padding: 10px 0;
 
     border-bottom: 1px solid var(--border);
 }
@@ -820,6 +786,8 @@
     gap: 12px;
 
     min-width: 0;
+
+    anchor-scope: --participant-actions;
 
     .avatar {
         flex: none;
@@ -865,6 +833,8 @@
 .role {
     grid-area: role;
 
+    text-align: center;
+
     &::first-letter {
         text-transform: uppercase;
     }
@@ -875,8 +845,12 @@
 
     gap: 12px;
 
+    justify-content: flex-end;
+
     font-size: 16px;
     font-weight: 650;
+
+    text-align: end;
 
     > span::first-letter {
         text-transform: uppercase;
@@ -898,16 +872,6 @@
     }
 }
 
-.participantActions {
-    grid-area: actions;
-}
-
-@media (hover: hover) and (pointer: fine) {
-    .participantRow:not(:hover, :focus-within) .participantActions:not(:has([aria-expanded='true'])) {
-        opacity: 0;
-    }
-}
-
 @media (prefers-reduced-motion: no-preference) {
     .nowPlaying[data-playing='true'] > svg path,
     .participantStatus[data-status='playing'] > svg path {
@@ -922,10 +886,6 @@
         &:nth-child(3n) {
             animation-delay: -220ms;
         }
-    }
-
-    .participantActions {
-        transition: opacity 140ms ease-out;
     }
 }
 
@@ -946,6 +906,21 @@
 .room .createCode,
 .room .copyCode {
     font-size: 15px;
+}
+
+.room .copyCode,
+.room .diagnosticsToggle,
+.exitActions button {
+    padding-inline: 12px;
+}
+
+.room .copyCode {
+    margin-inline-start: -12px;
+}
+
+.room .diagnosticsToggle,
+.exitActions {
+    margin-inline-end: -12px;
 }
 
 .room .copyCode:not(:disabled) {
@@ -1001,12 +976,22 @@
 
     color: var(--text-primary);
 
+    @media (prefers-reduced-motion: no-preference) {
+        svg {
+            transition: transform 160ms ease-out;
+        }
+    }
+
     &[aria-expanded='true'] svg {
-        transform: rotate(90deg);
+        transform: rotate(180deg);
     }
 }
 
 .roomFooter {
+    flex-wrap: wrap;
+
+    gap: 4px 16px;
+
     justify-content: space-between;
 
     min-height: 57px;
@@ -1031,11 +1016,23 @@
     }
 }
 
-.room .leaveButton {
-    font-size: 15px;
+.exitActions {
+    display: flex;
 
-    &:not(:disabled):hover {
-        color: var(--danger);
+    flex-wrap: wrap;
+
+    gap: 4px;
+
+    justify-content: flex-end;
+
+    margin-inline-start: auto;
+
+    button {
+        font-size: 15px;
+
+        &:not(:disabled):hover {
+            color: var(--danger);
+        }
     }
 }
 
@@ -1130,8 +1127,6 @@
     }
 
     .participantRow {
-        grid-template-columns: minmax(0, 1.4fr) minmax(110px, 0.7fr) minmax(145px, 1fr) 32px;
-
         gap: 10px;
     }
 
@@ -1183,12 +1178,10 @@
     }
 
     .participantRow {
-        grid-template-areas: 'identity actions' 'role actions' 'status actions';
-        grid-template-columns: minmax(0, 1fr) 32px;
+        grid-template-areas: 'identity' 'role' 'status';
+        grid-template-columns: minmax(0, 1fr);
 
         gap: 4px;
-
-        padding-block: 10px;
     }
 
     .identity {
@@ -1202,9 +1195,13 @@
 
     .role,
     .participantStatus {
+        justify-content: flex-start;
+
         padding-inline-start: 44px;
 
         font-size: 13px;
+
+        text-align: start;
     }
 }
 

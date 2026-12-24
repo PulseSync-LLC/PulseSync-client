@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 
 import { MdMoreHoriz } from 'react-icons/md'
 
@@ -18,18 +18,24 @@ export interface RoomActionMenuItem {
 interface Props {
     label: string
     items: RoomActionMenuItem[]
-    header?: boolean
 }
 
 function enabledItems(menu: HTMLDivElement) {
     return Array.from(menu.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'))
 }
 
-export default function RoomActionMenu({ label, items, header }: Props) {
+export default function RoomActionMenu({ label, items }: Props) {
     const menuId = useId()
     const trigger = useRef<HTMLButtonElement>(null)
     const menu = useRef<HTMLDivElement>(null)
     const [open, setOpen] = useState(false)
+
+    useEffect(() => {
+        const panel = menu.current
+        if (!open || !panel) return
+        const first = enabledItems(panel)[0] ?? panel
+        first.focus({ preventScroll: true })
+    }, [open])
 
     function closeAndRestoreFocus() {
         menu.current?.hidePopover()
@@ -64,7 +70,6 @@ export default function RoomActionMenu({ label, items, header }: Props) {
                 ref={trigger}
                 type="button"
                 className={styles.trigger}
-                data-header={header}
                 aria-label={label}
                 aria-haspopup="menu"
                 aria-expanded={open}
@@ -81,14 +86,8 @@ export default function RoomActionMenu({ label, items, header }: Props) {
                 aria-label={label}
                 tabIndex={-1}
                 popover="auto"
-                onToggle={event => {
-                    setOpen(event.newState === 'open')
-                    if (event.newState === 'open') {
-                        const panel = event.currentTarget
-                        const first = enabledItems(panel)[0] ?? panel
-                        first.focus({ preventScroll: true })
-                    }
-                }}
+                inert={!open}
+                onToggle={event => setOpen(event.newState === 'open')}
                 onKeyDown={handleMenuKey}
                 onBlur={event => {
                     if (event.relatedTarget && event.relatedTarget !== trigger.current && !event.currentTarget.contains(event.relatedTarget)) {

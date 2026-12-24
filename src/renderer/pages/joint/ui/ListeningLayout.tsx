@@ -3,7 +3,7 @@ import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { Button } from '@pulsesync/uikit/actions'
 import { useTranslation } from 'react-i18next'
 import { FaHeadphones } from 'react-icons/fa6'
-import { MdChevronRight, MdCircle } from 'react-icons/md'
+import { MdCircle, MdKeyboardArrowDown } from 'react-icons/md'
 
 import { useListening } from '@app/providers/ListeningProvider'
 import Scrollbar from '@shared/ui/PSUI/Scrollbar'
@@ -59,8 +59,7 @@ export default function ListeningLayout({ title, nowPlaying, detail, actions, ch
                                     size="sm"
                                     variant="ghost"
                                     uppercase={false}
-                                    iconPosition="right"
-                                    icon={<MdChevronRight aria-hidden="true" />}
+                                    icon={<MdKeyboardArrowDown aria-hidden="true" />}
                                     aria-expanded={diagnosticsOpen}
                                     onClick={() => setDiagnosticsOpen(open => !open)}
                                 >

@@ -1,4 +1,7 @@
+@use './roomPopover';
+
 .trigger {
+    box-sizing: border-box;
     display: grid;
 
     flex-shrink: 0;
@@ -9,6 +12,9 @@
     height: 32px;
 
     padding: 0;
+    margin-inline-start: -6px;
+
+    anchor-name: --participant-actions;
 
     color: var(--text-secondary);
 
@@ -17,16 +23,6 @@
     background: transparent;
     border: 1px solid transparent;
     border-radius: 8px;
-
-    &[data-header='true'] {
-        width: 40px;
-        height: 38px;
-
-        color: var(--text-primary);
-
-        border-color: var(--border);
-        border-radius: 10px;
-    }
 
     &:is(:hover, [aria-expanded='true']) {
         color: var(--text-primary);
@@ -50,7 +46,7 @@
 
     gap: 2px;
 
-    justify-self: end;
+    justify-self: start;
 
     width: max-content;
     min-width: min(176px, calc(100vw - 24px));
@@ -60,7 +56,8 @@
     padding: 4px;
     margin: 6px 0;
 
-    position-area: block-end span-inline-start;
+    position-area: block-end span-inline-end;
+    position-anchor: --participant-actions;
     position-try-fallbacks:
         flip-block,
         flip-inline,
@@ -75,9 +72,7 @@
     border-radius: 10px;
     box-shadow: 0 12px 30px rgb(0 0 0 / 40%);
 
-    &:popover-open {
-        display: flex;
-    }
+    @include roomPopover.behavior;
 }
 
 .item {

@@ -77,15 +77,13 @@ export default function ParticipantProfile({ index, playbackStatus, ...actions }
                 </TooltipButton>
                 {participant.role === 'host' && <PiCrownSimple className={styles.hostIcon} size={22} aria-hidden="true" />}
                 {self && name !== t('pages.joint.you') && <span className={styles.self}>{t('pages.joint.you')}</span>}
+                <ParticipantActions {...actions} name={name} />
             </div>
             <span className={styles.role}>
                 {t(participant.role === 'host' ? 'pages.joint.host' : 'pages.joint.listener')}
                 {ownerOnly && <> · {t('pages.joint.ui.owner')}</>}
             </span>
             <ParticipantStatus participant={participant} connected={connected} playbackStatus={playbackStatus} />
-            <div className={styles.participantActions}>
-                <ParticipantActions {...actions} name={name} />
-            </div>
         </li>
     )
 }

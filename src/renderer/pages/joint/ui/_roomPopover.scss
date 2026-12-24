@@ -1,0 +1,35 @@
+@mixin behavior {
+    pointer-events: none;
+
+    &:popover-open {
+        display: flex;
+
+        pointer-events: auto;
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+        opacity: 0;
+
+        translate: 0 -4px;
+
+        transition:
+            opacity 160ms ease-out,
+            translate 160ms ease-out,
+            display 160ms allow-discrete,
+            overlay 160ms allow-discrete;
+
+        &:popover-open {
+            opacity: 1;
+
+            translate: 0 0;
+        }
+
+        @starting-style {
+            &:popover-open {
+                opacity: 0;
+
+                translate: 0 -4px;
+            }
+        }
+    }
+}
