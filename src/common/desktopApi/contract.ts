@@ -249,7 +249,7 @@ export interface PulseSyncDesktopApi {
             snapshot: CloudSettingsSnapshot,
             expected: CloudSettingsSnapshot,
         ): Promise<CloudSettingsSnapshot>
-        onCloudAddonApplied(listener: (addonId: string) => void): DesktopUnsubscribe
+        onAddonSettingsChanged(listener: (addonId: string) => void): DesktopUnsubscribe
         getSnapshot(): Promise<DesktopStateSnapshot>
         updatePreferences(patch: DesktopSettingsPatch): Promise<void>
         getStoreReleaseChannel(): DesktopStoreReleaseChannel | null
@@ -360,7 +360,7 @@ export interface PulseSyncDesktopApi {
             readConfigText(path: string): Promise<DesktopAddonConfigReadResult>
             createSchema(path: string, content: string): Promise<DesktopAddonFileWriteResult>
             readText(path: string, encoding?: string): Promise<string | null>
-            writeText(path: string, content: string): Promise<DesktopAddonFileWriteResult>
+            writeText(path: string, content: string, mergeSettings?: boolean): Promise<DesktopAddonFileWriteResult>
             readBase64(path: string): Promise<string | null>
             writeBase64(path: string, base64: string): Promise<boolean>
             asDataUrl(path: string): Promise<string | null>

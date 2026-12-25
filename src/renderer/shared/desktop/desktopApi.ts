@@ -71,7 +71,8 @@ export const desktopApi = {
             requireDesktopApi().settings.rememberCloudBaseline(...args),
         applyCloudSnapshot: (...args: Parameters<PulseSyncDesktopApi['settings']['applyCloudSnapshot']>) =>
             requireDesktopApi().settings.applyCloudSnapshot(...args),
-        onCloudAddonApplied: (listener: (addonId: string) => void) => requireDesktopApi().settings.onCloudAddonApplied?.(listener) ?? (() => {}),
+        onAddonSettingsChanged: (listener: (addonId: string) => void) =>
+            requireDesktopApi().settings.onAddonSettingsChanged?.(listener) ?? (() => {}),
         getSnapshot: () => requireDesktopApi().settings.getSnapshot(),
         updatePreferences: (patch: Parameters<PulseSyncDesktopApi['settings']['updatePreferences']>[0]) =>
             requireDesktopApi().settings.updatePreferences(patch),
@@ -198,7 +199,8 @@ export const desktopApi = {
             readConfigText: (path: string) => requireDesktopApi().addons.files.readConfigText(path),
             createSchema: (path: string, content: string) => requireDesktopApi().addons.files.createSchema(path, content),
             readText: (path: string, encoding?: string) => requireDesktopApi().addons.files.readText(path, encoding),
-            writeText: (path: string, content: string) => requireDesktopApi().addons.files.writeText(path, content),
+            writeText: (path: string, content: string, mergeSettings?: boolean) =>
+                requireDesktopApi().addons.files.writeText(path, content, mergeSettings),
             readBase64: (path: string) => requireDesktopApi().addons.files.readBase64(path),
             writeBase64: (path: string, base64: string) => requireDesktopApi().addons.files.writeBase64(path, base64),
             asDataUrl: (path: string) => requireDesktopApi().addons.files.asDataUrl(path),

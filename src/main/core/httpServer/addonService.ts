@@ -13,7 +13,7 @@ import { resolveAddonDirectory, resolveAddonIdentity } from '../utils/addonRegis
 import { sanitizeLegacyScript } from '../utils/legacyScriptSanitizer'
 import { recoverWebHostStoreAddonIdentity } from '../utils/storeAddonIdentity'
 import { validateWebHostAddonRuntime } from '../utils/webHostAddonRuntime'
-import { readAddonSettings } from './addonSettings'
+import { readAddonSettings, writeAddonSetting } from './addonSettings'
 
 import type { Server as IOServer, Socket } from 'socket.io'
 
@@ -837,6 +837,15 @@ export const createAddonService = ({ state, logger, getIo, getAuthorized, getSel
         refreshAddons: (theme: 'files' | 'selection') => enqueueSync(() => sendAddonAssets({ theme, extensions: true })),
         sendExtensions: () => enqueueSync(sendExtensions),
         reloadDevelopmentAddon,
+        setAddonSetting: (addonId: string, key: unknown, value: unknown) => {
+            const matches = getSelectedScriptDirectories()
+                .map(resolveAddonIdentity)
+                .filter(identity => identity?.id === addonId)
+            const identity = matches.length === 1 ? matches[0] : null
+            if (!identity || !writeAddonSetting(identity.directoryName, key, value)) return false
+            sendAddonSettings({ addonName: identity.directoryName })
+            return true
+        },
         sendAddonSettings,
         sendAllAddonSettings,
         sendDataToMusic: (options?: DataToMusicOptions) => enqueueSync(() => sendDataToMusic(options)),

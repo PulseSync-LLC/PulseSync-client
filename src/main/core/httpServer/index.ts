@@ -244,6 +244,7 @@ const initializeServer = () => {
             sendDataToMusic: addonService.sendDataToMusic,
             sendUserValidationToken,
             handleWebDeeplink,
+            setAddonSetting: addonService.setAddonSetting,
         })
     })
 

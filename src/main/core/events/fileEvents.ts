@@ -12,6 +12,7 @@ import RendererEvents from '@common/types/rendererEvents'
 
 import logger from '../../shared/logger'
 import { sendAddonSettings, sendAllAddonSettings } from '../httpServer'
+import { mergeAddonSettingsValues } from '../httpServer/addonSettings'
 import { getAddonsRoot, resolveExistingDirectoryInsideBase, resolveExistingPathInsideBase, resolvePathInsideBase } from '../utils/addonPaths'
 import { readBufResilient } from '../utils/readBufResilient'
 import { registerAddonProjectEvents } from './addonProjectEvents'
@@ -226,7 +227,12 @@ export function registerFileEvents(): void {
     })
 
     ipcMain.handle(MainEvents.ADDON_CONFIG_READ, (_event, targetPath: string) => readConfigText(targetPath))
-    const writeText = async (targetPath: string, content: string, createOnly: boolean): Promise<DesktopAddonFileWriteResult> => {
+    const writeText = async (
+        targetPath: string,
+        content: string,
+        createOnly: boolean,
+        mergeSettings = false,
+    ): Promise<DesktopAddonFileWriteResult> => {
         try {
             const filePath = resolveWritableAddonFilePath(targetPath)
             if (!filePath || (createOnly && path.basename(filePath) !== HANDLE_EVENTS_FILENAME)) {
@@ -234,7 +240,15 @@ export function registerFileEvents(): void {
             }
             if (handleSettingsFilenames.has(path.basename(filePath).toLowerCase())) {
                 if (!resolveAddonDirectoryPath(path.dirname(filePath))) return { success: false, error: 'INVALID_ADDON_PATH' }
-                await writeConfigText(filePath, String(content ?? ''), createOnly)
+                if (mergeSettings && path.basename(filePath).toLowerCase() === HANDLE_EVENTS_SETTINGS_FILENAME.toLowerCase()) {
+                    const patch: unknown = JSON.parse(content)
+                    if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
+                        return { success: false, error: 'INVALID_ADDON_SETTINGS' }
+                    }
+                    mergeAddonSettingsValues(filePath, patch as Record<string, unknown>)
+                } else {
+                    await writeConfigText(filePath, String(content ?? ''), createOnly)
+                }
             } else {
                 await ensureDir(filePath)
                 await fsp.writeFile(filePath, String(content ?? ''), 'utf8')
@@ -247,7 +261,9 @@ export function registerFileEvents(): void {
         }
     }
     ipcMain.handle(MainEvents.ADDON_SCHEMA_CREATE, (_event, targetPath: string, content: string) => writeText(targetPath, content, true))
-    ipcMain.handle(MainEvents.ADDON_FILE_WRITE_TEXT, (_event, targetPath: string, content: string) => writeText(targetPath, content, false))
+    ipcMain.handle(MainEvents.ADDON_FILE_WRITE_TEXT, (_event, targetPath: string, content: string, mergeSettings?: boolean) =>
+        writeText(targetPath, content, false, mergeSettings === true),
+    )
 
     ipcMain.handle(MainEvents.ADDON_FILE_READ_BASE64, async (_event, targetPath: string) => {
         const filePath = resolveAddonFilePath(targetPath, { mustExist: true })

@@ -85,7 +85,7 @@ export function useConfig(addon: Addon) {
     useLayoutEffect(() => {
         setSnapshot(previous => (previous?.owner === owner ? previous : null))
         void reload()
-        const unsubscribe = desktopApi.settings.onCloudAddonApplied(addonId => {
+        const unsubscribe = desktopApi.settings.onAddonSettingsChanged(addonId => {
             if (addonId === addon.id) void reload()
         })
         return () => {
@@ -101,22 +101,29 @@ export function useConfig(addon: Addon) {
         try {
             const normalized = normalizeAddonConfig(cfg)
             const newValues = target === 'values' ? collectAddonSettingsValuesFromConfig(normalized) : null
-            const text = JSON.stringify(newValues ?? normalized, null, 4)
+            const previousValues = data.status === 'ready' && newValues ? collectAddonSettingsValuesFromConfig(data.config) : null
+            const patch =
+                newValues && previousValues
+                    ? Object.fromEntries(Object.entries(newValues).filter(([key, value]) => !Object.is(previousValues[key], value)))
+                    : null
+            const text = JSON.stringify(patch ?? normalized, null, 4)
             const files = desktopApi.addons.files
             const result =
                 target === 'create'
                     ? await files.createSchema(schemaPath, text)
-                    : await files.writeText(target === 'values' ? valuesPath : schemaPath, text)
+                    : await files.writeText(target === 'values' ? valuesPath : schemaPath, text, target === 'values')
             if (current.request !== generation.current) return false
             if (target === 'create' && result.error === 'EEXIST') {
                 await reload()
                 return false
             }
             if (!result.success) throw new Error(result.error)
-            if (data.status === 'ready') {
-                const schema = target === 'schema' ? normalized : data.schema
-                const values = newValues ?? data.values
-                setSnapshot({ ...current, data: { status: 'ready', schema, values, config: applyAddonSettingsValuesToConfig(schema, values) } })
+            if (data.status === 'ready' && target === 'schema') {
+                const { values } = data
+                setSnapshot({
+                    ...current,
+                    data: { status: 'ready', schema: normalized, values, config: applyAddonSettingsValuesToConfig(normalized, values) },
+                })
             } else {
                 await reload()
             }

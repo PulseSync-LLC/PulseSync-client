@@ -38,6 +38,7 @@ interface RegisterSocketClientEventsOptions {
     }) => void
     sendUserValidationToken: (targetSocket?: Socket) => Promise<void>
     handleWebDeeplink: (url: string) => Promise<boolean>
+    setAddonSetting: (addonId: string, key: unknown, value: unknown) => boolean
 }
 
 type WebDeeplinkAck = (result: { ok: boolean; error?: 'forbidden' | 'invalid_deeplink' | 'open_failed' }) => void
@@ -54,6 +55,7 @@ export const registerSocketClientEvents = ({
     sendDataToMusic,
     sendUserValidationToken,
     handleWebDeeplink,
+    setAddonSetting,
 }: RegisterSocketClientEventsOptions) => {
     const sendToRenderer = (channel: string, ...args: any[]) => {
         if (mainWindow.isDestroyed() || mainWindow.webContents.isDestroyed()) return
@@ -98,6 +100,33 @@ export const registerSocketClientEvents = ({
                     webHostAddonProtocolVersion: payload?.webHostAddonProtocolVersion,
                 })
             }
+        },
+    )
+
+    socket.on(
+        'ADDON_SETTINGS_SET',
+        (request?: { addonId?: unknown; key?: unknown; value?: unknown }, acknowledge?: (result: { ok: boolean; error?: string }) => void) => {
+            if (typeof acknowledge !== 'function') return
+            if (!isMusicClient() || !getAuthorized()) {
+                acknowledge({ ok: false, error: 'Addon settings access denied' })
+                return
+            }
+
+            const addonId = request?.addonId
+            try {
+                if (typeof addonId !== 'string' || !setAddonSetting(addonId, request?.key, request?.value)) {
+                    acknowledge({ ok: false, error: 'Unknown addon setting or invalid value' })
+                    return
+                }
+            } catch {
+                acknowledge({ ok: false, error: 'Could not save addon setting' })
+                return
+            }
+
+            if (!mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed()) {
+                sendToRenderer(RendererEvents.ADDON_SETTINGS_CHANGED, addonId)
+            }
+            acknowledge({ ok: true })
         },
     )
 
