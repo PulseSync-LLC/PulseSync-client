@@ -161,6 +161,7 @@
         "maintenance": "Maintenance",
         "category": "Sections",
         "searchEmpty": "No settings found",
+        "actionError": "Could not run the addon action. Check that the addon is running in Yandex Music.",
         "searchPlaceholder": "Search settings…",
         "sections": {
             "general": "Application",

@@ -82,12 +82,14 @@ export const registerSocketClientEvents = ({
             addonStateHash?: string
             webHostAddonProtocolVersion?: number
             userValidationProtocolVersion?: number
+            addonSettingsActionsVersion?: number
         }) => {
             logger.http.log('READY received from client')
             if (!isMusicClient()) return
 
             sendToRenderer(RendererEvents.CLIENT_READY)
             ;(socket as any).hasPong = true
+            socket.data.addonSettingsActionsVersion = payload?.addonSettingsActionsVersion
             ;(socket as any).webHostAddonProtocolVersion = payload?.webHostAddonProtocolVersion
             ;(socket as any).userValidationProtocolVersion = payload?.userValidationProtocolVersion
             socket.emit('AUTH_STATUS', { authorized: getAuthorized(), pending: !hasAuthorizationStatus() })

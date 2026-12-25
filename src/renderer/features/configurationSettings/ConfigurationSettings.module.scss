@@ -421,6 +421,21 @@
     padding: 2px;
 }
 
+.actionRow {
+    display: flex;
+
+    flex-wrap: wrap;
+
+    gap: 8px 16px;
+
+    align-items: center;
+    justify-content: flex-end;
+}
+
+.actionRow > span {
+    flex: 1 1 200px;
+}
+
 .root .controlCard {
     outline: none;
 

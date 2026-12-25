@@ -9,11 +9,13 @@ import BufferedSliderInput from '@features/configurationSettings/BufferedSliderI
 import { useCollapsedSections } from '@features/configurationSettings/model/useCollapsedSections'
 import { normalizeAddonConfig } from '@features/configurationSettings/types'
 import ConfigurationNavigation from '@features/configurationSettings/ui/ConfigurationNavigation'
+import ButtonV2 from '@shared/ui/buttonV2'
 import ButtonInput from '@shared/ui/PSUI/ButtonInput'
 import ChangesBar from '@shared/ui/PSUI/ChangesBar'
 import FileInput from '@shared/ui/PSUI/FileInput'
 import SelectInput from '@shared/ui/PSUI/SelectInput'
 import TextInput from '@shared/ui/PSUI/TextInput'
+import toast from '@shared/ui/toast'
 
 import * as css from '@features/configurationSettings/ConfigurationSettings.module.scss'
 
@@ -34,6 +36,7 @@ type Props = {
     configData: AddonConfig
     onChange?: (next: AddonConfig) => void
     save?: SaveAddonConfig
+    onAction?: (id: string) => Promise<boolean>
     filePreviewSrc?: (p: string) => string
 } & Record<string, any>
 
@@ -132,7 +135,7 @@ const Collapse: React.FC<{ open: boolean; id?: string; duration?: number; childr
     )
 }
 
-const ConfigurationSettings: React.FC<Props> = ({ addonId, configData, onChange, save, filePreviewSrc, ...rest }) => {
+const ConfigurationSettings: React.FC<Props> = ({ addonId, configData, onChange, save, onAction, filePreviewSrc, ...rest }) => {
     const { t } = useTranslation()
     const normalizedInitialConfig = normalizeAddonConfig(structuredClone(configData))
     const [cfg, setCfg] = useState<AddonConfig>(normalizedInitialConfig)
@@ -142,23 +145,41 @@ const ConfigurationSettings: React.FC<Props> = ({ addonId, configData, onChange,
     const sectionRefs = useRef<(HTMLDivElement | null)[]>([])
     const sectionHighlightRef = useRef<Animation | null>(null)
     const [pendingSection, setPendingSection] = useState<number | null>(null)
+    const pendingActionRef = useRef<string | null>(null)
+    const [pendingAction, setPendingAction] = useState<string | null>(null)
+    const runAction = async (id: string) => {
+        if (!onAction || pendingActionRef.current !== null) return
+        pendingActionRef.current = id
+        setPendingAction(id)
+        try {
+            if (!(await onAction(id))) throw new Error('Addon action failed')
+        } catch {
+            toast.custom('error', t('common.errorTitleShort'), t('settingsModal.actionError'))
+        } finally {
+            pendingActionRef.current = null
+            setPendingAction(null)
+        }
+    }
+
     const searchTerms = search.toLocaleLowerCase().replace(/ё/g, 'е').trim().split(/\s+/).filter(Boolean)
-    const matches = (sectionTitle: string, item: Item) => {
-        const text = [
+    const matchesText = (...parts: (string | undefined)[]) => {
+        const text = parts.join(' ').toLocaleLowerCase().replace(/ё/g, 'е')
+        return searchTerms.every(term => text.includes(term))
+    }
+
+    const matches = (sectionTitle: string, item: Item) =>
+        matchesText(
             sectionTitle,
             item.name,
             item.description,
             item.id,
             ...(item.type === 'selector' ? Object.values(item.options).map(option => option.name) : []),
-        ]
-            .join(' ')
-            .toLocaleLowerCase()
-            .replace(/ё/g, 'е')
-        return searchTerms.every(term => text.includes(term))
-    }
-    const visibleSections = cfg.sections
-        .map((section, index) => ({ section, index }))
-        .filter(({ section }) => section.items.some(item => matches(section.title, item)))
+        )
+    const actionsFor = (section: AddonConfig['sections'][number]) =>
+        onAction ? (section.actions ?? []).filter(action => matchesText(section.title, action.label, action.description, action.id)) : []
+    const sectionMatches = (section: AddonConfig['sections'][number]) =>
+        section.items.some(item => matches(section.title, item)) || actionsFor(section).length > 0
+    const visibleSections = cfg.sections.map((section, index) => ({ section, index })).filter(({ section }) => sectionMatches(section))
     const hasResults = visibleSections.length > 0
 
     const rootRef = useRef<HTMLDivElement>(null)
@@ -528,7 +549,6 @@ const ConfigurationSettings: React.FC<Props> = ({ addonId, configData, onChange,
                     )}
                     {(cfg.sections ?? []).map((s, si) => {
                         const isCollapsed = searchTerms.length === 0 && !!collapsed[si]
-                        const sectionMatches = s.items.some(item => matches(s.title, item))
                         return (
                             <div
                                 key={si}
@@ -536,7 +556,7 @@ const ConfigurationSettings: React.FC<Props> = ({ addonId, configData, onChange,
                                     sectionRefs.current[si] = element
                                 }}
                                 className={css.section}
-                                hidden={!sectionMatches}
+                                hidden={!sectionMatches(s)}
                             >
                                 <button
                                     type="button"
@@ -558,6 +578,22 @@ const ConfigurationSettings: React.FC<Props> = ({ addonId, configData, onChange,
                                         {(s.items ?? []).map((it, ii) => (
                                             <div key={it.id} hidden={!matches(s.title, it)}>
                                                 {renderItem(si, ii, it)}
+                                            </div>
+                                        ))}
+                                        {actionsFor(s).map(action => (
+                                            <div key={`action:${action.id}`} className={css.actionRow}>
+                                                {action.description && (
+                                                    <span id={`${sectionId}-action-${si}-${action.id}`}>{action.description}</span>
+                                                )}
+                                                <ButtonV2
+                                                    type="button"
+                                                    aria-describedby={action.description ? `${sectionId}-action-${si}-${action.id}` : undefined}
+                                                    aria-busy={pendingAction === action.id}
+                                                    disabled={pendingAction !== null}
+                                                    onClick={() => void runAction(action.id)}
+                                                >
+                                                    {action.label}
+                                                </ButtonV2>
                                             </div>
                                         ))}
                                     </div>

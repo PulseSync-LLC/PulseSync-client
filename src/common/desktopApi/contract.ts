@@ -329,6 +329,7 @@ export interface PulseSyncDesktopApi {
         onClearCacheFailure(listener: (payload: unknown) => void): DesktopUnsubscribe
     }
     addons: {
+        runSettingsAction(addonId: string, actionId: string): Promise<boolean>
         getRecoverySnapshot(): Promise<DesktopAddonRecoverySnapshot>
         retryRecovery(request: DesktopAddonRecoveryRequest): Promise<void>
         onRecoveryChange(listener: (snapshot: DesktopAddonRecoverySnapshot) => void): DesktopUnsubscribe

@@ -304,6 +304,11 @@ const TabContent: React.FC<Props> = ({
                 addonId={addon.directoryName}
                 configApi={configApi}
                 save={configApi.save}
+                onAction={
+                    addon.type === 'web-addon' && Array.isArray(addon.settings?.sections)
+                        ? actionId => desktopApi.addons.runSettingsAction(addon.id, actionId)
+                        : undefined
+                }
                 configData={activeConfig}
                 filePreviewSrc={asset}
             />

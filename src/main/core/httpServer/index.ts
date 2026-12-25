@@ -315,6 +315,7 @@ registerServerIpcEvents({
     sendExtensions: addonService.sendExtensions,
     sendPremiumUserToClients: addonService.sendPremiumUserToClients,
     getCurrentTrack: addonService.getCurrentTrack,
+    runAddonSettingsAction: addonService.runAddonSettingsAction,
 })
 
 const updateData = (newData: PlayerSnapshot) => {

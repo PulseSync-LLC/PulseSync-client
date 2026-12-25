@@ -1,3 +1,5 @@
+import { type AddonSettingsAction, readAddonSettingsActions } from '@common/addons/handleEvents'
+
 export type ButtonAction = {
     id: string
     name: string
@@ -70,6 +72,7 @@ export type Item = ButtonItem | SliderItem | ColorItem | FileItem | SelectorItem
 export type Section = {
     title: string
     items: Item[]
+    actions?: AddonSettingsAction[]
 }
 
 export type SaveAddonConfig = (next: AddonConfig) => Promise<void | boolean> | void
@@ -167,6 +170,7 @@ type NormalizableItem =
 type NormalizableSection = {
     title: string
     items: NormalizableItem[]
+    actions?: AddonSettingsAction[]
 }
 
 type NormalizableConfig = {
@@ -277,6 +281,7 @@ const normalizeItem = (item: Exclude<NormalizableItem, LegacyTextItem>): Item =>
 export const normalizeAddonConfig = (config: AddonConfig | NormalizableConfig): AddonConfig => ({
     sections: (config.sections ?? []).map(section => ({
         title: section.title,
+        ...(section.actions ? { actions: readAddonSettingsActions(section.actions) } : {}),
         items: (section.items ?? []).flatMap(item => {
             if (!isLegacyTextItem(item)) {
                 return [normalizeItem(item)]

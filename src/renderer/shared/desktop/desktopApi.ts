@@ -161,6 +161,7 @@ export const desktopApi = {
         onClearCacheFailure: (listener: (payload: unknown) => void) => requireDesktopApi().mods.onClearCacheFailure(listener),
     },
     addons: {
+        runSettingsAction: (addonId: string, actionId: string) => requireDesktopApi().addons.runSettingsAction(addonId, actionId),
         getRecoverySnapshot: () =>
             requireDesktopApi().addons.getRecoverySnapshot?.() ?? Promise.resolve({ connection: 'unsupported' as const, entries: [] }),
         retryRecovery: (request: Parameters<PulseSyncDesktopApi['addons']['retryRecovery']>[0]) => requireDesktopApi().addons.retryRecovery(request),

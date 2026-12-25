@@ -45,9 +45,8 @@ export const readAddonSettingsValuesFile = (directory: string, readJson = readSe
     }
 }
 
-export const readAddonSettingsSchema = (directory: string, readJson = readSettingsJson): HandleConfig | null => {
-    const addonRoot = path.join(getAddonsRoot(), directory)
-    const metadataPath = path.join(addonRoot, 'metadata.json')
+export const readWebHostAddonSettingsSchema = (directory: string, readJson = readSettingsJson): HandleConfig | null => {
+    const metadataPath = path.join(getAddonsRoot(), directory, 'metadata.json')
 
     try {
         const metadata = readJson(metadataPath) as { type?: unknown; settings?: unknown } | null | undefined
@@ -60,8 +59,14 @@ export const readAddonSettingsSchema = (directory: string, readJson = readSettin
             return metadata.settings as HandleConfig
         }
     } catch {}
+    return null
+}
 
-    const handlePath = path.join(addonRoot, HANDLE_EVENTS_FILENAME)
+export const readAddonSettingsSchema = (directory: string, readJson = readSettingsJson): HandleConfig | null => {
+    const schema = readWebHostAddonSettingsSchema(directory, readJson)
+    if (schema) return schema
+
+    const handlePath = path.join(getAddonsRoot(), directory, HANDLE_EVENTS_FILENAME)
     try {
         return (readJson(handlePath) as HandleConfig | undefined) ?? null
     } catch {

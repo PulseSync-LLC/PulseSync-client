@@ -3,6 +3,8 @@ import { createHash } from 'node:crypto'
 import * as fs from 'original-fs'
 import * as path from 'path'
 
+import { isAddonSettingsActionId, readAddonSettingsActions } from '@common/addons/handleEvents'
+
 import MainEvents from '../../../common/types/mainEvents'
 import RendererEvents from '../../../common/types/rendererEvents'
 import { createModuleManifest, type ModuleManifest } from '../addonModules'
@@ -13,7 +15,7 @@ import { resolveAddonDirectory, resolveAddonIdentity } from '../utils/addonRegis
 import { sanitizeLegacyScript } from '../utils/legacyScriptSanitizer'
 import { recoverWebHostStoreAddonIdentity } from '../utils/storeAddonIdentity'
 import { validateWebHostAddonRuntime } from '../utils/webHostAddonRuntime'
-import { readAddonSettings, writeAddonSetting } from './addonSettings'
+import { readAddonSettings, readWebHostAddonSettingsSchema, writeAddonSetting } from './addonSettings'
 
 import type { Server as IOServer, Socket } from 'socket.io'
 
@@ -202,6 +204,13 @@ export const createAddonService = ({ state, logger, getIo, getAuthorized, getSel
             const client = sock as any
             return client.clientType === 'yaMusic' && getAuthorized() && client.hasPong
         })
+    }
+
+    const getSelectedAddonIdentity = (addonId: string) => {
+        const matches = getSelectedScriptDirectories()
+            .map(resolveAddonIdentity)
+            .filter(identity => identity?.id === addonId)
+        return matches.length === 1 ? matches[0] : null
     }
 
     const getAllAllowedUrls = (): string[] => {
@@ -838,13 +847,30 @@ export const createAddonService = ({ state, logger, getIo, getAuthorized, getSel
         sendExtensions: () => enqueueSync(sendExtensions),
         reloadDevelopmentAddon,
         setAddonSetting: (addonId: string, key: unknown, value: unknown) => {
-            const matches = getSelectedScriptDirectories()
-                .map(resolveAddonIdentity)
-                .filter(identity => identity?.id === addonId)
-            const identity = matches.length === 1 ? matches[0] : null
+            const identity = getSelectedAddonIdentity(addonId)
             if (!identity || !writeAddonSetting(identity.directoryName, key, value)) return false
             sendAddonSettings({ addonName: identity.directoryName })
             return true
+        },
+        runAddonSettingsAction: async (addonId: unknown, actionId: unknown): Promise<boolean> => {
+            if (typeof addonId !== 'string' || !isAddonSettingsActionId(actionId)) return false
+            const identity = getSelectedAddonIdentity(addonId)
+            if (!identity) return false
+
+            const schema = readWebHostAddonSettingsSchema(identity.directoryName)
+            const declaredActions = schema?.sections?.flatMap(section => readAddonSettingsActions(section?.actions)) ?? []
+            if (declaredActions.filter(action => action.id === actionId).length !== 1) return false
+
+            const socket = getMusicRecipients().find(
+                recipient => recipient.connected && recipient.data.modIntegrityVerified === true && recipient.data.addonSettingsActionsVersion === 1,
+            )
+            if (!socket) return false
+            try {
+                const result = await socket.timeout(20_000).emitWithAck('ADDON_SETTINGS_ACTION', { addonId, actionId })
+                return result === true
+            } catch {
+                return false
+            }
         },
         sendAddonSettings,
         sendAllAddonSettings,

@@ -24,9 +24,30 @@ export interface HandleConfigItem extends JsonRecord {
     }>
 }
 
+export type AddonSettingsAction = {
+    id: string
+    label: string
+    description?: string
+}
+
+export const isAddonSettingsActionId = (id: unknown): id is string => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(id)
+
+export const readAddonSettingsActions = (value: unknown): AddonSettingsAction[] => {
+    if (!Array.isArray(value)) return []
+
+    return value.filter(
+        (action): action is AddonSettingsAction =>
+            isAddonSettingsActionId(action?.id) &&
+            typeof action.label === 'string' &&
+            !!action.label.trim() &&
+            (action.description === undefined || typeof action.description === 'string'),
+    )
+}
+
 export interface HandleConfigSection {
     title?: string
     items?: HandleConfigItem[]
+    actions?: AddonSettingsAction[]
 }
 
 export interface HandleConfig {
