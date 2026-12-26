@@ -123,7 +123,7 @@ export function registerAddonModuleTransport(
         const modManagedLoad = packet.operation === 'load' && packet.modManaged === true
         const cleanup = () => {
             cancelActivation(activationId)
-            if (!modManagedLoad) void requestModuleRuntime('dispose', { activationId }, authToken).catch(() => {})
+            void requestModuleRuntime('dispose', { activationId }, authToken).catch(() => {})
         }
         try {
             if (
@@ -140,11 +140,12 @@ export function registerAddonModuleTransport(
                 return
             }
             controller = new AbortController()
-            operation = { deadline, signal: controller.signal }
+            const requestController = controller
+            operation = { deadline, signal: requestController.signal }
             const requests = pending.get(activationId) ?? new Set<AbortController>()
-            requests.add(controller)
+            requests.add(requestController)
             pending.set(activationId, requests)
-            timer = setTimeout(cleanup, Math.max(1, deadline - Date.now()))
+            timer = setTimeout(() => requestController.abort(), Math.max(1, deadline - Date.now()))
             if (packet.operation === 'load-local') {
                 if (typeof packet.addonId !== 'string' || typeof packet.alias !== 'string' || typeof packet.sha256 !== 'string') throwModuleError()
                 const bytes = await readLocalModuleBytes(packet.addonId, packet.alias, packet.sha256)
@@ -217,7 +218,7 @@ export function registerAddonModuleTransport(
             if (active && activations.get(activationId) !== active) throwModuleError('aborted')
             ack({ ok: true, value: { approval: permission.approval } })
         } catch (error) {
-            if (resolvingAddon || operation?.signal.aborted || (operation && Date.now() >= operation.deadline)) cleanup()
+            if (resolvingAddon) cleanup()
             const message = error instanceof Error ? error.message : ''
             ack({ ok: false, error: message.startsWith('PulseSync modules: ') ? message.slice(19) : 'unavailable' })
         } finally {
