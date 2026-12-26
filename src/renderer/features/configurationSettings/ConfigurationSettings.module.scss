@@ -421,6 +421,30 @@
     padding: 2px;
 }
 
+.secretInput {
+    display: grid;
+
+    gap: 8px;
+
+    padding: 12px;
+
+    background: var(--surface-secondary);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+}
+
+.secretInput > input {
+    min-width: 0;
+
+    padding: 8px 12px;
+
+    color: inherit;
+
+    background: var(--surface-elevated);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+}
+
 .actionRow {
     display: flex;
 

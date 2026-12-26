@@ -162,6 +162,7 @@ export const desktopApi = {
     },
     addons: {
         runSettingsAction: (addonId: string, actionId: string) => requireDesktopApi().addons.runSettingsAction(addonId, actionId),
+        setSettingsSecret: (addonId: string, key: string, value: string | null) => requireDesktopApi().addons.setSettingsSecret(addonId, key, value),
         getRecoverySnapshot: () =>
             requireDesktopApi().addons.getRecoverySnapshot?.() ?? Promise.resolve({ connection: 'unsupported' as const, entries: [] }),
         retryRecovery: (request: Parameters<PulseSyncDesktopApi['addons']['retryRecovery']>[0]) => requireDesktopApi().addons.retryRecovery(request),

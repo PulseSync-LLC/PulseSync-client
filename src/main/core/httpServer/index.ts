@@ -245,6 +245,7 @@ const initializeServer = () => {
             sendUserValidationToken,
             handleWebDeeplink,
             setAddonSetting: addonService.setAddonSetting,
+            getAddonSettingsSecret: addonService.getAddonSettingsSecret,
         })
     })
 
@@ -316,6 +317,7 @@ registerServerIpcEvents({
     sendPremiumUserToClients: addonService.sendPremiumUserToClients,
     getCurrentTrack: addonService.getCurrentTrack,
     runAddonSettingsAction: addonService.runAddonSettingsAction,
+    setAddonSettingsSecret: addonService.setAddonSettingsSecret,
 })
 
 const updateData = (newData: PlayerSnapshot) => {

@@ -7,6 +7,7 @@ import { MdClose, MdSearch } from 'react-icons/md'
 import BufferedColorInput from '@features/configurationSettings/BufferedColorInput'
 import BufferedSliderInput from '@features/configurationSettings/BufferedSliderInput'
 import { useCollapsedSections } from '@features/configurationSettings/model/useCollapsedSections'
+import SecretSettingInput from '@features/configurationSettings/SecretSettingInput'
 import { normalizeAddonConfig } from '@features/configurationSettings/types'
 import ConfigurationNavigation from '@features/configurationSettings/ui/ConfigurationNavigation'
 import ButtonV2 from '@shared/ui/buttonV2'
@@ -37,6 +38,7 @@ type Props = {
     onChange?: (next: AddonConfig) => void
     save?: SaveAddonConfig
     onAction?: (id: string) => Promise<boolean>
+    saveSecret?: (key: string, value: string | null) => Promise<boolean>
     filePreviewSrc?: (p: string) => string
 } & Record<string, any>
 
@@ -135,7 +137,7 @@ const Collapse: React.FC<{ open: boolean; id?: string; duration?: number; childr
     )
 }
 
-const ConfigurationSettings: React.FC<Props> = ({ addonId, configData, onChange, save, onAction, filePreviewSrc, ...rest }) => {
+const ConfigurationSettings: React.FC<Props> = ({ addonId, configData, onChange, save, onAction, saveSecret, filePreviewSrc, ...rest }) => {
     const { t } = useTranslation()
     const normalizedInitialConfig = normalizeAddonConfig(structuredClone(configData))
     const [cfg, setCfg] = useState<AddonConfig>(normalizedInitialConfig)
@@ -469,6 +471,7 @@ const ConfigurationSettings: React.FC<Props> = ({ addonId, configData, onChange,
 
             case 'text': {
                 const it = item as TextItem
+                if (it.secret) return saveSecret ? <SecretSettingInput key={`${addonId}:${it.id}`} item={it} save={saveSecret} /> : null
                 return (
                     <>
                         <TextInput

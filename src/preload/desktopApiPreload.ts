@@ -454,6 +454,7 @@ const createPulseSyncDesktopApi = (): PulseSyncDesktopApi => ({
 
     addons: {
         runSettingsAction: (addonId, actionId) => ipcRenderer.invoke(MainEvents.RUN_ADDON_SETTINGS_ACTION, addonId, actionId),
+        setSettingsSecret: (addonId, key, value) => ipcRenderer.invoke(MainEvents.SET_ADDON_SETTINGS_SECRET, addonId, key, value),
         getRecoverySnapshot: () => ipcRenderer.invoke(MainEvents.GET_ADDON_RECOVERY),
         retryRecovery: request => ipcRenderer.invoke(MainEvents.RETRY_ADDON_RECOVERY, request),
         onRecoveryChange: listener => subscribePayload(RendererEvents.ADDON_RECOVERY_CHANGED, listener),

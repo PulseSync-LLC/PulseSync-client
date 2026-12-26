@@ -39,6 +39,7 @@ interface RegisterSocketClientEventsOptions {
     sendUserValidationToken: (targetSocket?: Socket) => Promise<void>
     handleWebDeeplink: (url: string) => Promise<boolean>
     setAddonSetting: (addonId: string, key: unknown, value: unknown) => boolean
+    getAddonSettingsSecret: (addonId: unknown, key: unknown) => Promise<string | null>
 }
 
 type WebDeeplinkAck = (result: { ok: boolean; error?: 'forbidden' | 'invalid_deeplink' | 'open_failed' }) => void
@@ -56,6 +57,7 @@ export const registerSocketClientEvents = ({
     sendUserValidationToken,
     handleWebDeeplink,
     setAddonSetting,
+    getAddonSettingsSecret,
 }: RegisterSocketClientEventsOptions) => {
     const sendToRenderer = (channel: string, ...args: any[]) => {
         if (mainWindow.isDestroyed() || mainWindow.webContents.isDestroyed()) return
@@ -129,6 +131,24 @@ export const registerSocketClientEvents = ({
                 sendToRenderer(RendererEvents.ADDON_SETTINGS_CHANGED, addonId)
             }
             acknowledge({ ok: true })
+        },
+    )
+
+    socket.on(
+        'ADDON_SETTINGS_SECRET_GET',
+        async (request?: { addonId?: unknown; key?: unknown }, acknowledge?: (result: { ok: boolean; value?: string | null }) => void) => {
+            if (typeof acknowledge !== 'function') return
+            if (!isMusicClient() || !getAuthorized()) {
+                acknowledge({ ok: false })
+                return
+            }
+
+            try {
+                const value = await getAddonSettingsSecret(request?.addonId, request?.key)
+                acknowledge(isMusicClient() && getAuthorized() ? { ok: true, value } : { ok: false })
+            } catch {
+                acknowledge({ ok: false })
+            }
         },
     )
 

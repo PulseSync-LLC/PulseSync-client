@@ -162,6 +162,9 @@
         "category": "Sections",
         "searchEmpty": "No settings found",
         "actionError": "Could not run the addon action. Check that the addon is running in Yandex Music.",
+        "saveSecret": "Save",
+        "secretSaved": "Secret setting updated",
+        "secretError": "Could not update the secret setting. Check that your system key store is available.",
         "searchPlaceholder": "Search settings…",
         "sections": {
             "general": "Application",

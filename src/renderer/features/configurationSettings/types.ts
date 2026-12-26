@@ -63,6 +63,7 @@ export type TextItem = {
     name: string
     description?: string
     type: 'text'
+    secret?: boolean
     value: string
     defaultValue: string
 }
@@ -282,7 +283,10 @@ export const normalizeAddonConfig = (config: AddonConfig | NormalizableConfig): 
     sections: (config.sections ?? []).map(section => ({
         title: section.title,
         ...(section.actions ? { actions: readAddonSettingsActions(section.actions) } : {}),
-        items: (section.items ?? []).flatMap(item => {
+        items: (section.items ?? []).flatMap<Item>(item => {
+            if (item.type === 'text' && 'secret' in item && item.secret === true) {
+                return [{ id: item.id, name: item.name, description: item.description, type: 'text', secret: true, value: '', defaultValue: '' }]
+            }
             if (!isLegacyTextItem(item)) {
                 return [normalizeItem(item)]
             }

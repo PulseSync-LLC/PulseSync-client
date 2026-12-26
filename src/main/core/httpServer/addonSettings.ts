@@ -74,6 +74,16 @@ export const readAddonSettingsSchema = (directory: string, readJson = readSettin
     }
 }
 
+export function isDeclaredAddonSecret(directory: string, key: unknown): key is string {
+    if (typeof key !== 'string' || !/^[a-zA-Z0-9_.-]{1,128}$/.test(key) || ['__proto__', 'constructor', 'prototype'].includes(key)) {
+        return false
+    }
+    const schema = readWebHostAddonSettingsSchema(directory)
+    const items = schema?.sections?.flatMap(section => (Array.isArray(section?.items) ? section.items : [])) ?? []
+    const fields = items.filter(item => item?.id === key)
+    return fields.length === 1 && fields[0].type === 'text' && fields[0].secret === true && !fields[0].buttons
+}
+
 export const transformAddonHandleConfig = (input: HandleConfig | null | undefined, storedValues?: AddonSettingsValues): AddonSettingsPayload => {
     const result: AddonSettingsPayload = {}
     if (!Array.isArray(input?.sections)) {
@@ -84,7 +94,7 @@ export const transformAddonHandleConfig = (input: HandleConfig | null | undefine
         if (!Array.isArray(section?.items)) continue
 
         for (const item of section.items) {
-            if (!item?.id || typeof item.id !== 'string') continue
+            if (!item?.id || typeof item.id !== 'string' || item.secret === true) continue
 
             if (item.type === 'text' && Array.isArray(item.buttons)) {
                 if (item.buttons.length === 1 && (!item.buttons[0]?.id || typeof item.buttons[0].id !== 'string')) {
@@ -200,7 +210,7 @@ export function writeAddonSetting(directory: string, key: unknown, value: unknow
     return true
 }
 
-export function mergeAddonSettingsValues(file: string, patch: AddonSettingsValues): void {
+function readWritableAddonSettingsValues(file: string): AddonSettingsValues {
     let values: AddonSettingsValues = {}
     try {
         const stat = fs.lstatSync(file)
@@ -212,11 +222,45 @@ export function mergeAddonSettingsValues(file: string, patch: AddonSettingsValue
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
     }
 
+    return values
+}
+
+const getLegacySecretValuesPath = (directory: string) => {
+    const root = getAddonsRoot()
+    const addonPath = resolveExistingDirectoryInsideBase(root, path.join(root, directory))
+    if (!addonPath || fs.lstatSync(addonPath).isSymbolicLink()) return null
+    return path.join(addonPath, HANDLE_EVENTS_SETTINGS_FILENAME)
+}
+
+export function readLegacyAddonSecret(directory: string, key: string): string | null {
+    const path = getLegacySecretValuesPath(directory)
+    if (!path) return null
+    const values = readWritableAddonSettingsValues(path)
+    const value = Object.hasOwn(values, key) ? values[key] : undefined
+    return typeof value === 'string' && value.length > 0 && value.length <= 8192 ? value : null
+}
+
+export function clearLegacyAddonSecret(directory: string, key: string, expected?: string): void {
+    const path = getLegacySecretValuesPath(directory)
+    if (!path) return
+    const values = readWritableAddonSettingsValues(path)
+    if (!Object.hasOwn(values, key) || (expected !== undefined && values[key] !== expected)) return
+
+    delete values[key]
+    replaceAddonSettingsValues(path, values)
+}
+
+export function mergeAddonSettingsValues(file: string, patch: AddonSettingsValues): void {
+    const values = readWritableAddonSettingsValues(file)
     if (Object.entries(patch).every(([key, value]) => Object.hasOwn(values, key) && Object.is(values[key], value))) return
 
+    replaceAddonSettingsValues(file, { ...values, ...patch })
+}
+
+function replaceAddonSettingsValues(file: string, values: AddonSettingsValues): void {
     // Use one main-process turn for the read, merge and replace.
     const temp = path.join(path.dirname(file), `.pulsesync-${randomUUID()}.tmp`)
-    const text = JSON.stringify({ ...values, ...patch }, null, 4)
+    const text = JSON.stringify(values, null, 4)
     if (Buffer.byteLength(text) > 1024 * 1024) throw new Error('Addon settings are too large')
 
     const handle = fs.openSync(temp, 'wx')

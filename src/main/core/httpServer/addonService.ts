@@ -11,11 +11,12 @@ import { createModuleManifest, type ModuleManifest } from '../addonModules'
 import { readLocalModules } from '../addonModules/local'
 import { type Descriptor, sha256, throwModuleError } from '../addonModules/protocol'
 import { getAddonsRoot, isAddonInventoryEntry, resolveExistingFileInsideBase } from '../utils/addonPaths'
-import { resolveAddonDirectory, resolveAddonIdentity } from '../utils/addonRegistry'
+import { listAddonMetadata, resolveAddonDirectory, resolveAddonIdentity } from '../utils/addonRegistry'
 import { sanitizeLegacyScript } from '../utils/legacyScriptSanitizer'
 import { recoverWebHostStoreAddonIdentity } from '../utils/storeAddonIdentity'
 import { validateWebHostAddonRuntime } from '../utils/webHostAddonRuntime'
-import { readAddonSettings, readWebHostAddonSettingsSchema, writeAddonSetting } from './addonSettings'
+import { readAddonSecret, writeAddonSecret } from './addonSecrets'
+import { isDeclaredAddonSecret, readAddonSettings, readWebHostAddonSettingsSchema, writeAddonSetting } from './addonSettings'
 
 import type { Server as IOServer, Socket } from 'socket.io'
 
@@ -156,7 +157,13 @@ export const createAddonService = ({ state, logger, getIo, getAuthorized, getSel
         })
         return operation
     }
-    const developmentAddons = new Set<string>()
+    type LocalModuleApproval = { root: string; fingerprint: string }
+    const localApprovals = (): LocalModuleApproval[] => {
+        const approvals: unknown = state.get('localAddonModuleApprovals')
+        return Array.isArray(approvals) ? approvals.filter(item => typeof item?.root === 'string' && typeof item.fingerprint === 'string') : []
+    }
+    const localFingerprint = (id: string, code: string, local: NonNullable<ReturnType<typeof readLocalModules>>) =>
+        sha256(JSON.stringify([id, code, local.securityManifest, local.localModules]))
     const lastAddonSettings = new Map<string, string>()
     const pendingDataSyncTimers = new Map<string, ReturnType<typeof setTimeout>>()
 
@@ -362,6 +369,7 @@ export const createAddonService = ({ state, logger, getIo, getAuthorized, getSel
             return []
         }
 
+        const approvals = new Map(localApprovals().map(({ root, fingerprint }) => [root, fingerprint]))
         const addons: Promise<WebHostAddonPayload>[] = []
         for (const folderName of dirs) {
             const metadataPath = path.join(addonsFolder, folderName, 'metadata.json')
@@ -404,8 +412,16 @@ export const createAddonService = ({ state, logger, getIo, getAuthorized, getSel
                     logger.http.warn(`[PulseSync Addons] Blocked isolated addon ${storedId}: ${validation.category}: ${validation.reason}`)
                     continue
                 }
-                const local =
-                    developmentAddons.has(folderName) && meta.installSource !== 'store' ? readLocalModules(addonRoot, meta.allowedUrls) : undefined
+                const approvedFingerprint = meta.installSource !== 'store' ? approvals.get(addonRoot) : undefined
+                let local: ReturnType<typeof readLocalModules>
+                if (approvedFingerprint) {
+                    try {
+                        const candidate = readLocalModules(addonRoot, meta.allowedUrls)
+                        if (candidate && localFingerprint(storedId, validation.code, candidate) === approvedFingerprint) local = candidate
+                    } catch (error) {
+                        logger.http.warn(`[PulseSync Addons] Local modules unavailable for ${storedId}`, error)
+                    }
+                }
 
                 const payload: WebHostAddonPayload = {
                     type: 'web-addon',
@@ -661,8 +677,11 @@ export const createAddonService = ({ state, logger, getIo, getAuthorized, getSel
         }
 
         const storedScripts = readStoredAddonScripts()
-        readLocalModules(path.dirname(metadataPath), metadata.allowedUrls)
-        developmentAddons.add(addonDirectory)
+        const root = path.dirname(metadataPath)
+        const local = readLocalModules(root, metadata.allowedUrls)
+        const approvals = localApprovals().filter(approval => approval.root !== root)
+        if (local) approvals.unshift({ root, fingerprint: localFingerprint(addonId, validation.code, local) })
+        state.set('localAddonModuleApprovals', approvals.slice(0, 256))
         const alreadyEnabled = storedScripts.some(script => resolveAddonDirectory(script) === addonDirectory)
         if (!alreadyEnabled) {
             state.set('addons.scripts', [...storedScripts, addonDirectory])
@@ -851,6 +870,30 @@ export const createAddonService = ({ state, logger, getIo, getAuthorized, getSel
             if (!identity || !writeAddonSetting(identity.directoryName, key, value)) return false
             sendAddonSettings({ addonName: identity.directoryName })
             return true
+        },
+        getAddonSettingsSecret: async (addonId: unknown, key: unknown): Promise<string | null> => {
+            if (typeof addonId !== 'string') throw new TypeError('Invalid addon')
+            const identity = getSelectedAddonIdentity(addonId)
+            if (!identity || !isDeclaredAddonSecret(identity.directoryName, key)) throw new Error('Unknown addon secret')
+
+            const value = await readAddonSecret(identity.directoryName, addonId, key)
+            if (getSelectedAddonIdentity(addonId)?.directoryName !== identity.directoryName) throw new Error('Addon secret access ended')
+
+            return value
+        },
+        setAddonSettingsSecret: async (addonId: unknown, key: unknown, value: unknown): Promise<boolean> => {
+            if (typeof addonId !== 'string' || (value !== null && (typeof value !== 'string' || !value || value.length > 8192))) {
+                return false
+            }
+            const matches = listAddonMetadata().filter(addon => (addon.id || addon.directoryName) === addonId)
+            if (matches.length !== 1 || !isDeclaredAddonSecret(matches[0].directoryName, key)) return false
+
+            try {
+                await writeAddonSecret(matches[0].directoryName, addonId, key, value)
+                return true
+            } catch {
+                return false
+            }
         },
         runAddonSettingsAction: async (addonId: unknown, actionId: unknown): Promise<boolean> => {
             if (typeof addonId !== 'string' || !isAddonSettingsActionId(actionId)) return false

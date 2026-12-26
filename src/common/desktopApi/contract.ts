@@ -330,6 +330,7 @@ export interface PulseSyncDesktopApi {
     }
     addons: {
         runSettingsAction(addonId: string, actionId: string): Promise<boolean>
+        setSettingsSecret(addonId: string, key: string, value: string | null): Promise<boolean>
         getRecoverySnapshot(): Promise<DesktopAddonRecoverySnapshot>
         retryRecovery(request: DesktopAddonRecoveryRequest): Promise<void>
         onRecoveryChange(listener: (snapshot: DesktopAddonRecoverySnapshot) => void): DesktopUnsubscribe

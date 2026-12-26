@@ -8,6 +8,7 @@ type JsonRecord = Record<string, any>
 export interface HandleConfigItem extends JsonRecord {
     id?: string
     type?: string
+    secret?: boolean
     bool?: boolean
     filePath?: string
     input?: string
@@ -180,6 +181,7 @@ export const collectAddonSettingsValuesFromConfig = (
         if (!Array.isArray(section?.items)) continue
 
         for (const item of section.items) {
+            if (item?.secret === true) continue
             if (item?.type === 'text' && Array.isArray(item.buttons)) {
                 for (const [buttonIndex, button] of item.buttons.entries()) {
                     const storageKey = resolveTextButtonStorageKey(item as HandleConfigItem, button, buttonIndex)
@@ -221,7 +223,7 @@ export const applyAddonSettingsValuesToConfig = <T extends { sections?: Array<{ 
             ...section,
             items: Array.isArray(section?.items)
                 ? section.items.map(item => {
-                      if (!item || typeof item !== 'object') {
+                      if (!item || typeof item !== 'object' || item.secret === true) {
                           return item
                       }
 
