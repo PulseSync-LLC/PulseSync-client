@@ -14,7 +14,7 @@ import { readPreservedAddonSettings, restorePreservedAddonSettings } from './add
 import { getState } from './state'
 import { resolveAddonDirectoryKey, resolveAddonInstallSource, resolveAddonPublicationFingerprint, resolveAddonStableId } from './utils/addonIdentity'
 import { getAddonsRoot, prepareAddonWorkRoot, resolveExistingFileInsideBase } from './utils/addonPaths'
-import { findStoreInstallTarget } from './utils/addonRegistry'
+import { findStoreInstallTarget, listAddonMetadata, resolveAddonDirectory } from './utils/addonRegistry'
 import { classifyAddonRuntime } from './utils/addonRuntime'
 import { markBackgroundAddonsChanged } from './utils/backgroundAddonFiles'
 import { AddonUpdatePolicyError } from './utils/legacyAddonUpdatePolicy'
@@ -255,8 +255,25 @@ export const importAddonArchive = async (rawPath: string, options: ImportAddonAr
             }
         }
 
+        const currentTheme = State.get('addons.theme')
+        const replacingSelectedTheme =
+            metadata.type === 'web-addon' &&
+            resolveAddonDirectory(currentTheme) === addonDirectory &&
+            listAddonMetadata().some(addon => addon.directoryName === addonDirectory && addon.type === 'theme')
+
         const backupDir = path.join(path.dirname(tempDir), `backup-${randomUUID()}`)
         replaceAddonDirectory(stagingDir, outputDir, backupDir)
+        if (replacingSelectedTheme) {
+            const addons = State.get('addons') ?? {}
+            const storedScripts: unknown = addons.scripts
+            const scripts: unknown[] = Array.isArray(storedScripts)
+                ? [...storedScripts]
+                : typeof storedScripts === 'string'
+                  ? storedScripts.split(',')
+                  : []
+            if (!scripts.some(script => resolveAddonDirectory(script) === addonDirectory)) scripts.push(addonDirectory)
+            State.set('addons', { ...addons, theme: 'Default', scripts })
+        }
         logger.main.info(`Extension imported successfully from ${ext} archive to ${outputDir}`)
 
         if (ext === '.pext') {

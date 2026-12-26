@@ -29,8 +29,20 @@ const scheduleAddonRefresh = (): void => {
     if (addonRefreshTimer) clearTimeout(addonRefreshTimer)
     addonRefreshTimer = setTimeout(() => {
         addonRefreshTimer = null
-        void refreshAddons('files')
+        void refreshAddons('files').catch(error => logger.main.warn('Could not refresh addons after a filesystem change:', error))
     }, ADDON_REFRESH_DEBOUNCE_MS)
+}
+
+const refreshWatchedAddonSettings = (addonName?: string): void => {
+    try {
+        if (addonName) sendAddonSettings({ addonName, force: true })
+        else sendAllAddonSettings({ force: true })
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+            logger.main.warn('Could not refresh addon settings after a filesystem change:', error)
+        }
+        scheduleAddonRefresh()
+    }
 }
 
 const tryExtractAddonNameFromWatchPath = (filename: string): string | null => {
@@ -53,11 +65,11 @@ export function startThemeWatcher(themesPath: string, intervalMs: number = 1000)
         markBackgroundAddonsChanged(filename)
         const watchedAddonName = tryExtractAddonNameFromWatchPath(filename)
         if (watchedAddonName) {
-            sendAddonSettings({ addonName: watchedAddonName, force: true })
+            refreshWatchedAddonSettings(watchedAddonName)
             return
         }
         if (handleSettingsFilenames.has(path.basename(path.normalize(filename)).toLowerCase())) {
-            sendAllAddonSettings({ force: true })
+            refreshWatchedAddonSettings()
             return
         }
 
@@ -100,7 +112,7 @@ export function startThemeWatcher(themesPath: string, intervalMs: number = 1000)
             const watcher = watch(themesPath, { recursive: true, persistent: false }, (eventType, filename) => {
                 if (!filename) {
                     markBackgroundAddonsChanged()
-                    sendAllAddonSettings({ force: true })
+                    refreshWatchedAddonSettings()
                     scheduleAddonRefresh()
                     return
                 }
