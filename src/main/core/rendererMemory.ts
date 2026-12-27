@@ -15,13 +15,22 @@ let canSuspend: () => boolean = () => false
 
 export const isRendererSuspended = (): boolean => suspended
 
-export function scheduleRendererSuspension(): void {
+function isHiddenOrMinimized(target: BrowserWindow | undefined): target is BrowserWindow {
+    return !!target && !target.isDestroyed() && (!target.isVisible() || target.isMinimized())
+}
+
+function cancelRendererSuspension(): void {
     clearTimeout(timer)
-    if (!window || window.isDestroyed() || window.isVisible() || suspended) return
+    timer = undefined
+}
+
+export function scheduleRendererSuspension(): void {
+    // Background preference changes must not restart the idle countdown.
+    if (timer || suspended || !isHiddenOrMinimized(window)) return
     timer = setTimeout(() => {
         timer = undefined
         const target = window
-        if (!target || target.isDestroyed() || target.isVisible() || suspended) return
+        if (suspended || !isHiddenOrMinimized(target)) return
         if (!canSuspend() || target.webContents.isDevToolsOpened() || target.webContents.isLoading()) {
             scheduleRendererSuspension()
             return
@@ -45,7 +54,7 @@ export function scheduleRendererSuspension(): void {
 }
 
 export function ensureRendererLoaded(hash?: string): Promise<void> {
-    clearTimeout(timer)
+    cancelRendererSuspension()
     if (hash && suspended) savedHash = hash
     const restore = restoreRenderer
     if (!suspended || !restore) return Promise.resolve()
@@ -54,6 +63,8 @@ export function ensureRendererLoaded(hash?: string): Promise<void> {
         await unloading
         await restore(savedHash)
         suspended = false
+        // The window may have been minimized again while the UI was loading.
+        scheduleRendererSuspension()
     })().finally(() => {
         restoring = undefined
     })
@@ -64,11 +75,12 @@ export function configureRendererMemory(target: BrowserWindow, options: { canSus
     window = target
     restoreRenderer = options.restore
     canSuspend = options.canSuspend
-    target.on('hide', scheduleRendererSuspension)
-    target.on('show', () => {
+    const onReveal = () => {
         void ensureRendererLoaded().catch(error => console.warn('Could not restore the renderer:', error))
-    })
-    target.once('closed', () => {
-        clearTimeout(timer)
-    })
+    }
+    target.on('hide', scheduleRendererSuspension)
+    target.on('minimize', scheduleRendererSuspension)
+    target.on('show', onReveal)
+    target.on('restore', onReveal)
+    target.once('closed', cancelRendererSuspension)
 }
