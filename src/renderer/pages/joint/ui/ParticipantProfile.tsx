@@ -58,7 +58,7 @@ export default function ParticipantProfile({ index, playbackStatus, ...actions }
     const ownerOnly = participant.userId === room.ownerUserId && participant.userId !== room.hostUserId
 
     return (
-        <li className={styles.participantRow}>
+        <div className={styles.participantRow}>
             <div className={styles.identity}>
                 <Avatar
                     size="md"
@@ -84,6 +84,6 @@ export default function ParticipantProfile({ index, playbackStatus, ...actions }
                 {ownerOnly && <> · {t('pages.joint.ui.owner')}</>}
             </span>
             <ParticipantStatus participant={participant} connected={connected} playbackStatus={playbackStatus} />
-        </li>
+        </div>
     )
 }

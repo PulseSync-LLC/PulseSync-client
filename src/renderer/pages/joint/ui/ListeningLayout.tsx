@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { type ReactNode, useId, useState } from 'react'
 
 import { Button } from '@pulsesync/uikit/actions'
 import { useTranslation } from 'react-i18next'
@@ -9,6 +9,7 @@ import { useListening } from '@app/providers/ListeningProvider'
 import Scrollbar from '@shared/ui/PSUI/Scrollbar'
 
 import ListeningDiagnostics from './ListeningDiagnostics'
+import { RoomSection } from './RoomTransition'
 
 import * as styles from '../joint.module.scss'
 
@@ -26,14 +27,10 @@ export default function ListeningLayout({ title, nowPlaying, detail, actions, ch
     const { t } = useTranslation()
     const { room, connection, loading, modReady, diagnostics, userId } = useListening()
     const [diagnosticsOpen, setDiagnosticsOpen] = useState(false)
-    const toolsRef = useRef<HTMLDivElement>(null)
+    const diagnosticsId = useId()
     const service = !room && loading ? 'connecting' : connection
     const showMusicStatus = !room && service === 'idle'
     const connected = showMusicStatus ? modReady : service === 'connected'
-
-    useEffect(() => {
-        if (diagnosticsOpen) toolsRef.current?.scrollIntoView({ block: 'start' })
-    }, [diagnosticsOpen])
 
     return (
         <div className={styles.room}>
@@ -51,7 +48,7 @@ export default function ListeningLayout({ title, nowPlaying, detail, actions, ch
                 <div className={styles.roomContent}>
                     {children}
                     {(tools || diagnostics) && (
-                        <div className={styles.roomTools} ref={toolsRef}>
+                        <div className={styles.roomTools}>
                             {tools}
                             {diagnostics && (
                                 <Button
@@ -61,6 +58,7 @@ export default function ListeningLayout({ title, nowPlaying, detail, actions, ch
                                     uppercase={false}
                                     icon={<MdKeyboardArrowDown aria-hidden="true" />}
                                     aria-expanded={diagnosticsOpen}
+                                    aria-controls={diagnosticsOpen ? diagnosticsId : undefined}
                                     onClick={() => setDiagnosticsOpen(open => !open)}
                                 >
                                     {t('pages.joint.ui.diagnostics')}
@@ -68,16 +66,18 @@ export default function ListeningLayout({ title, nowPlaying, detail, actions, ch
                             )}
                         </div>
                     )}
-                    {diagnosticsOpen && diagnostics && (
-                        <ListeningDiagnostics
-                            connection={service}
-                            modReady={modReady}
-                            diagnostics={diagnostics}
-                            queue={room?.queue}
-                            participants={room?.participants}
-                            userId={userId}
-                        />
-                    )}
+                    <RoomSection id={diagnosticsId} scrollIntoView>
+                        {diagnosticsOpen && diagnostics && (
+                            <ListeningDiagnostics
+                                connection={service}
+                                modReady={modReady}
+                                diagnostics={diagnostics}
+                                queue={room?.queue}
+                                participants={room?.participants}
+                                userId={userId}
+                            />
+                        )}
+                    </RoomSection>
                 </div>
             </Scrollbar>
             <footer className={styles.roomFooter}>

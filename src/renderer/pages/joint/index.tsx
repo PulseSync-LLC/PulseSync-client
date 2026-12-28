@@ -15,6 +15,7 @@ import toast from '@shared/ui/toast'
 
 import ActiveRoom from './ui/ActiveRoom'
 import ListeningLayout from './ui/ListeningLayout'
+import { RoomSection } from './ui/RoomTransition'
 
 import * as styles from './joint.module.scss'
 
@@ -166,34 +167,38 @@ export default function JointPage() {
     const subscriptionRequired = state.canCreateRoom === false
     const notices = (
         <>
-            {showMusicWarning && (
-                <div className={styles.notice} role="alert">
-                    <MdWarningAmber aria-hidden="true" />
-                    <p>{t('pages.joint.modRequired')}</p>
-                </div>
-            )}
-            {(showIssue || lostRoomConnection) && (
-                <section className={styles.notice} aria-label={t('pages.joint.ui.connectionTitle')}>
-                    <MdWarningAmber aria-hidden="true" />
-                    <p role="alert">
-                        {showIssue
-                            ? t('pages.joint.errors.' + issue, { defaultValue: t('pages.joint.errors.UNAVAILABLE') })
-                            : t('pages.joint.staleParticipants')}
-                    </p>
-                    {!connected && !participationEnded && (
-                        <Button
-                            variant="secondary"
-                            size="sm"
-                            uppercase={false}
-                            icon={<MdRefresh />}
-                            disabled={busy || connecting}
-                            onClick={() => void retry()}
-                        >
-                            {t('pages.joint.retry')}
-                        </Button>
-                    )}
-                </section>
-            )}
+            <RoomSection>
+                {showMusicWarning && (
+                    <div className={styles.notice} role="alert">
+                        <MdWarningAmber aria-hidden="true" />
+                        <p>{t('pages.joint.modRequired')}</p>
+                    </div>
+                )}
+            </RoomSection>
+            <RoomSection>
+                {(showIssue || lostRoomConnection) && (
+                    <section className={styles.notice} aria-label={t('pages.joint.ui.connectionTitle')}>
+                        <MdWarningAmber aria-hidden="true" />
+                        <p role="alert">
+                            {showIssue
+                                ? t('pages.joint.errors.' + issue, { defaultValue: t('pages.joint.errors.UNAVAILABLE') })
+                                : t('pages.joint.staleParticipants')}
+                        </p>
+                        {!connected && !participationEnded && (
+                            <Button
+                                variant="secondary"
+                                size="sm"
+                                uppercase={false}
+                                icon={<MdRefresh />}
+                                disabled={busy || connecting}
+                                onClick={() => void retry()}
+                            >
+                                {t('pages.joint.retry')}
+                            </Button>
+                        )}
+                    </section>
+                )}
+            </RoomSection>
         </>
     )
     return (

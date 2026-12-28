@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useState } from 'react'
 
 import { Button, IconButton } from '@pulsesync/uikit/actions'
+import { AnimatePresence } from 'framer-motion'
 import { useTranslation } from 'react-i18next'
 import { MdAccessTime, MdClose, MdContentCopy, MdLink, MdLogout } from 'react-icons/md'
 
@@ -15,6 +16,7 @@ import ParticipantProfile, { ParticipantName } from './ParticipantProfile'
 import RoomInviteMenu from './RoomInviteMenu'
 import RoomPlayback from './RoomPlayback'
 import RoomRequests from './RoomRequests'
+import { RoomRow, RoomSection } from './RoomTransition'
 
 import * as styles from '../joint.module.scss'
 
@@ -182,25 +184,33 @@ export default function ActiveRoom({ room, busy, roomFull, run, inviteCode, expi
                 }
             >
                 {children}
-                {room.hostOffer?.targetUserId === userId && (
-                    <section className={styles.offer}>
-                        <p>{t('pages.joint.offerHint')}</p>
-                        <div className={styles.actions}>
-                            <Button
-                                variant="primary"
-                                size="sm"
-                                uppercase={false}
-                                disabled={disabled || !state.modReady}
-                                onClick={() => void run({ type: 'accept' })}
-                            >
-                                {t('pages.joint.accept')}
-                            </Button>
-                            <Button variant="secondary" size="sm" uppercase={false} disabled={disabled} onClick={() => void run({ type: 'decline' })}>
-                                {t('pages.joint.decline')}
-                            </Button>
-                        </div>
-                    </section>
-                )}
+                <RoomSection>
+                    {room.hostOffer?.targetUserId === userId && (
+                        <section className={styles.offer}>
+                            <p>{t('pages.joint.offerHint')}</p>
+                            <div className={styles.actions}>
+                                <Button
+                                    variant="primary"
+                                    size="sm"
+                                    uppercase={false}
+                                    disabled={disabled || !state.modReady}
+                                    onClick={() => void run({ type: 'accept' })}
+                                >
+                                    {t('pages.joint.accept')}
+                                </Button>
+                                <Button
+                                    variant="secondary"
+                                    size="sm"
+                                    uppercase={false}
+                                    disabled={disabled}
+                                    onClick={() => void run({ type: 'decline' })}
+                                >
+                                    {t('pages.joint.decline')}
+                                </Button>
+                            </div>
+                        </section>
+                    )}
+                </RoomSection>
                 {owner && friendsEnabled && <RoomRequests disabled={disabled || roomFull} />}
                 <section className={styles.members} aria-labelledby="listening-participants-title">
                     <div className={styles.sectionHeader}>
@@ -230,21 +240,24 @@ export default function ActiveRoom({ room, busy, roomFull, run, inviteCode, expi
                         </p>
                     )}
                     <ul className={styles.memberList}>
-                        {room.participants.map((participant, index) => (
-                            <ParticipantProfile
-                                key={participant.userId}
-                                participant={participant}
-                                index={index}
-                                room={room}
-                                userId={userId}
-                                connected={connected}
-                                busy={busy}
-                                playbackStatus={playback}
-                                moderationAvailable={state.moderationAvailable === true}
-                                roomOwnershipTransferAvailable={state.roomOwnershipTransferAvailable === true}
-                                run={run}
-                            />
-                        ))}
+                        <AnimatePresence initial={false}>
+                            {room.participants.map((participant, index) => (
+                                <RoomRow key={participant.userId}>
+                                    <ParticipantProfile
+                                        participant={participant}
+                                        index={index}
+                                        room={room}
+                                        userId={userId}
+                                        connected={connected}
+                                        busy={busy}
+                                        playbackStatus={playback}
+                                        moderationAvailable={state.moderationAvailable === true}
+                                        roomOwnershipTransferAvailable={state.roomOwnershipTransferAvailable === true}
+                                        run={run}
+                                    />
+                                </RoomRow>
+                            ))}
+                        </AnimatePresence>
                     </ul>
                 </section>
             </ListeningLayout>
@@ -257,7 +270,7 @@ export default function ActiveRoom({ room, busy, roomFull, run, inviteCode, expi
                     { text: t('common.cancel'), variant: 'secondary', initialFocus: true, onClick: () => setExitAction(null) },
                     {
                         text: transfer ? t('pages.joint.leaveAndTransfer') : closeLabel,
-                        variant: transfer ? 'primary' : 'danger',
+                        variant: 'danger',
                         disabled: !canConfirm,
                         onClick: () => {
                             if (!canConfirm) return

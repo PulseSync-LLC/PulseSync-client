@@ -9,6 +9,8 @@ import trackInitials from '@entities/track/model/track.initials'
 import { desktopApi } from '@shared/desktop/desktopApi'
 import TooltipButton from '@shared/ui/tooltip_button'
 
+import TrackProgress from './TrackProgress'
+
 import * as styles from '../joint.module.scss'
 
 import type { ListeningActual } from '@common/listening/types'
@@ -23,20 +25,30 @@ interface Props {
 
 const icons = { playing: LuAudioLines, paused: MdPauseCircleOutline, buffering: MdSync }
 
+function coverUrl(uri: unknown) {
+    if (typeof uri !== 'string') return ''
+    const cover = uri
+        .trim()
+        .replace(/^(?:https?:)?\/\//i, '')
+        .replace(/%%|%25%25/, '200x200')
+    return /^(?:avatars\.(?:mds\.yandex\.net|yandex\.net|yandex\.ru)|music-avatars\.music\.yandex\.net)\//i.test(cover) ? `https://${cover}` : ''
+}
+
 function trackDetails(payload: unknown) {
     const track = normalizeTrack(trackInitials, payload)
-    if (typeof track.title !== 'string' || !track.title.trim()) return null
+    if (!track.id && !track.realId) return null
     const artists = track.artists
         .map(artist => artist.name)
         .filter(name => typeof name === 'string' && name.trim())
         .join(', ')
-    const cover = track.coverUri.replace(/^(?:https:)?\/\//i, '').replace('%%', '200x200')
+    const album = track.albums[0]
+    const covers = [...new Set([track.coverUri, album?.coverUri, track.ogImage, album?.ogImage].map(coverUrl).filter(Boolean))]
     return {
         id: String(track.id).split(':')[0],
-        realId: String(track.realId),
-        title: track.title.trim(),
+        realId: String(track.realId).split(':')[0],
+        title: typeof track.title === 'string' ? track.title.trim() : '',
         artists,
-        cover: /^avatars\.(?:mds\.yandex\.net|yandex\.net|yandex\.ru)\//i.test(cover) ? `https://${cover}` : '',
+        covers,
     }
 }
 
@@ -47,9 +59,23 @@ function useRoomTrack(trackId: string) {
             const data = record(payload)
             if (!data.track && data.type !== 'refresh') return
             const next = trackDetails(data)
+            if (!next && data.type !== 'refresh') return
             setTrack(prev => {
-                if (prev?.id !== next?.id || prev?.realId !== next?.realId) return next
-                return prev?.title === next?.title && prev?.artists === next?.artists && prev?.cover === next?.cover ? prev : next
+                if (!prev || !next || (prev.id || prev.realId) !== (next.id || next.realId)) return next
+                // Progress-only player updates can omit artwork and other metadata.
+                const covers = next.covers.length ? next.covers : prev.covers
+                const title = next.title || prev.title
+                const artists = next.artists || prev.artists
+                const realId = next.realId || prev.realId
+                if (
+                    title === prev.title &&
+                    artists === prev.artists &&
+                    realId === prev.realId &&
+                    covers.length === prev.covers.length &&
+                    covers.every((url, i) => url === prev.covers[i])
+                )
+                    return prev
+                return { ...next, title, artists, realId, covers }
             })
         })
         desktopApi.music.requestTrackInfo()
@@ -64,10 +90,22 @@ function formatTime(ms: number) {
     return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
 }
 
-function Cover({ src }: { src?: string }) {
-    const [failed, setFailed] = useState(false)
-    return src && !failed ? (
-        <img className={styles.cover} src={src} alt="" draggable={false} referrerPolicy="no-referrer" onError={() => setFailed(true)} />
+function Cover({ sources }: { sources?: string[] }) {
+    const [index, setIndex] = useState(0)
+    const src = sources?.[index]
+    return src ? (
+        <img
+            key={src}
+            className={styles.cover}
+            src={src}
+            alt=""
+            draggable={false}
+            referrerPolicy="no-referrer"
+            onLoad={event => {
+                event.currentTarget.dataset.loaded = 'true'
+            }}
+            onError={() => setIndex(index + 1)}
+        />
     ) : (
         <span className={styles.cover} aria-hidden="true">
             <MdMusicNote size={32} />
@@ -84,10 +122,11 @@ export default function RoomPlayback({ trackId, status, label, actual, ageMs }: 
     const time = duration ? `${formatTime(position)} / ${formatTime(duration)}` : formatTime(position)
     return (
         <>
-            <div className={styles.nowPlaying} role="status" aria-label={label} data-playing={status === 'playing'}>
-                <Cover key={track?.cover} src={track?.cover} />
+            <div key={actual.itemId} className={styles.nowPlaying} role="status" aria-label={label} data-playing={status === 'playing'}>
+                <Cover key={track?.covers.join('|')} sources={track?.covers} />
                 <Icon size={26} aria-hidden="true" />
                 <TooltipButton
+                    key={track?.id}
                     as="span"
                     side="bottom"
                     className={styles.trackText}
@@ -98,7 +137,16 @@ export default function RoomPlayback({ trackId, status, label, actual, ageMs }: 
                 </TooltipButton>
             </div>
             <span className={styles.trackTime}>{time}</span>
-            {duration && <progress className={styles.trackProgress} aria-label={label} aria-valuetext={time} max={duration} value={position} />}
+            {duration && (
+                <TrackProgress
+                    key={actual.itemId}
+                    position={position}
+                    duration={duration}
+                    rate={status === 'playing' ? actual.playbackRate : 0}
+                    label={label}
+                    time={time}
+                />
+            )}
         </>
     )
 }

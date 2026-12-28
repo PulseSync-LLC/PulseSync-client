@@ -34,7 +34,7 @@ export default function ParticipantStatus({ participant, connected, playbackStat
     else if (participant.following === 'following' && playbackStatus !== 'playing') label = 'pages.joint.ui.playback.' + playbackStatus
 
     return (
-        <span className={styles.participantStatus} data-status={status}>
+        <span key={status} className={styles.participantStatus} data-status={status}>
             <Icon size={22} aria-hidden="true" />
             <span>{t(label)}</span>
         </span>

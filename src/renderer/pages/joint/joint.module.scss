@@ -86,21 +86,21 @@
 
     border-top: 1px solid var(--border);
 
-    > li {
-        display: flex;
-
-        gap: 12px;
-
-        align-items: center;
-
-        min-width: 0;
-
-        padding: 12px 0;
-    }
-
-    > li + li {
+    > li + li .requestRow {
         border-top: 1px solid var(--border);
     }
+}
+
+.requestRow {
+    display: flex;
+
+    gap: 12px;
+
+    align-items: center;
+
+    min-width: 0;
+
+    padding: 12px 0;
 }
 
 .requestName {
@@ -137,19 +137,6 @@
 
         line-height: 1.4;
     }
-}
-
-.participantIssues {
-    display: flex;
-
-    flex-direction: column;
-
-    gap: 8px;
-
-    padding: 0;
-    margin: 0;
-
-    list-style: none;
 }
 
 .offer {
@@ -380,45 +367,6 @@
     }
 }
 
-.diagnosticValues {
-    margin: 0;
-
-    font-size: 12px;
-
-    line-height: 1.5;
-
-    > div {
-        display: grid;
-
-        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-
-        gap: 12px;
-
-        align-items: baseline;
-
-        padding: 10px 0;
-
-        border-top: 1px solid var(--border);
-    }
-
-    dt {
-        color: var(--text-secondary);
-
-        overflow-wrap: anywhere;
-    }
-
-    dd {
-        margin: 0;
-
-        font-variant-numeric: tabular-nums;
-
-        color: var(--text-primary);
-
-        text-align: right;
-        overflow-wrap: anywhere;
-    }
-}
-
 .room {
     --room-gutter: max(32px, (100% - 1440px) / 2);
     display: flex;
@@ -468,6 +416,8 @@
 }
 
 .toolbar {
+    --cover-size: 82px;
+    --track-padding: 18px;
     --track-secondary: color-mix(in srgb, var(--text-secondary), var(--text-primary) 30%);
     gap: 22px;
 
@@ -486,7 +436,7 @@
 
         gap: 32px;
 
-        padding-block: 18px 26px;
+        padding-block: var(--track-padding) calc(var(--track-padding) + 8px);
 
         .hostName {
             grid-area: host;
@@ -561,8 +511,8 @@
 
     place-items: center;
 
-    width: 82px;
-    height: 82px;
+    width: var(--cover-size);
+    height: var(--cover-size);
 
     color: var(--text-secondary);
 
@@ -622,17 +572,21 @@
 
     overflow: hidden;
 
-    appearance: none;
-
-    border: 0;
+    background: var(--border-hover);
     border-radius: 2px;
 
-    &::-webkit-progress-bar {
-        background: var(--border-hover);
+    > span {
+        display: block;
+
+        height: 100%;
+
+        background: var(--success);
+
+        transform-origin: left center;
     }
 
-    &::-webkit-progress-value {
-        background: var(--success);
+    &:dir(rtl) > span {
+        transform-origin: right center;
     }
 }
 
@@ -690,7 +644,15 @@
 
     flex-direction: column;
 
-    gap: 16px;
+    > .reveal:not(:last-child) > * {
+        margin-block-end: 16px;
+    }
+}
+
+.reveal {
+    display: flow-root;
+
+    overflow: clip;
 }
 
 .joinForm {
@@ -873,6 +835,38 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
+    .nowPlaying,
+    .playback,
+    .trackTime,
+    .trackProgress,
+    .participantStatus {
+        animation: room-enter 200ms ease-out;
+    }
+
+    .trackText,
+    img.cover[data-loaded='true'] {
+        animation: room-fade 180ms ease-out;
+    }
+
+    @container (width > 680px) {
+        .toolbar:has(.hostName) {
+            height: 64px;
+
+            overflow: clip;
+
+            transition:
+                height 220ms ease-out,
+                padding-block 220ms ease-out;
+
+            &[data-track='true'] {
+                grid-template-rows: minmax(0, 1fr);
+
+                // Include the progress rail and bottom border in both directions of the transition.
+                height: calc(var(--cover-size) + 2 * var(--track-padding) + 9px);
+            }
+        }
+    }
+
     .nowPlaying[data-playing='true'] > svg path,
     .participantStatus[data-status='playing'] > svg path {
         transform-origin: center;
@@ -889,6 +883,20 @@
     }
 }
 
+@keyframes room-enter {
+    from {
+        opacity: 0;
+
+        translate: 0 5px;
+    }
+}
+
+@keyframes room-fade {
+    from {
+        opacity: 0;
+    }
+}
+
 @keyframes equalizer {
     to {
         transform: scaleY(0.52);
@@ -900,7 +908,7 @@
 
     gap: 8px 16px;
 
-    scroll-margin-block-start: 12px;
+    margin-block-start: 16px;
 }
 
 .room .createCode,
@@ -909,8 +917,7 @@
 }
 
 .room .copyCode,
-.room .diagnosticsToggle,
-.exitActions button {
+.room .diagnosticsToggle {
     padding-inline: 12px;
 }
 
@@ -918,8 +925,7 @@
     margin-inline-start: -12px;
 }
 
-.room .diagnosticsToggle,
-.exitActions {
+.room .diagnosticsToggle {
     margin-inline-end: -12px;
 }
 
@@ -1021,7 +1027,7 @@
 
     flex-wrap: wrap;
 
-    gap: 4px;
+    gap: 8px;
 
     justify-content: flex-end;
 
@@ -1030,8 +1036,25 @@
     button {
         font-size: 15px;
 
-        &:not(:disabled):hover {
-            color: var(--danger);
+        color: var(--danger);
+
+        background: transparent;
+        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger) 60%, transparent);
+
+        &:disabled {
+            cursor: default;
+        }
+
+        &:focus-visible {
+            outline: 2px solid var(--text-primary);
+            outline-offset: 2px;
+        }
+
+        .room &:not(:disabled):hover {
+            color: color-mix(in srgb, var(--danger) 80%, var(--text-primary));
+
+            background: transparent;
+            box-shadow: inset 0 0 0 1px var(--danger);
         }
     }
 }
@@ -1086,14 +1109,14 @@
     }
 
     .toolbar {
+        --cover-size: 60px;
+        --track-padding: 14px;
         gap: 12px;
 
         &[data-track='true'] {
             grid-template-columns: fit-content(45%) minmax(150px, 1fr) auto auto;
 
             gap: 14px;
-
-            padding-block: 14px 22px;
 
             .hostName {
                 padding-inline-start: 14px;
@@ -1105,11 +1128,6 @@
 
     .nowPlaying {
         gap: 12px;
-    }
-
-    .cover {
-        width: 60px;
-        height: 60px;
     }
 
     .trackTime,
@@ -1211,9 +1229,8 @@
         grid-template-columns: minmax(0, 1fr) auto;
     }
 
-    .cover {
-        width: 48px;
-        height: 48px;
+    .toolbar {
+        --cover-size: 48px;
     }
 
     .joinControls {
