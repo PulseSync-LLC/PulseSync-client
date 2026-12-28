@@ -10,19 +10,29 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const stagingRoot = path.resolve(__dirname, '..', '.glitchtip-sourcemaps')
 const desktopStagingRoot = path.join(stagingRoot, 'desktop')
 const rendererStagingRoot = path.join(stagingRoot, 'renderer')
-const bundledSentryCliPath = path.resolve(__dirname, '..', 'node_modules', '@sentry', 'cli', 'bin', 'sentry-cli')
+const bundledSentryCliPath = path.resolve(__dirname, '..', 'node_modules', 'sentry', 'dist', 'bin.cjs')
 const sourceMapExtensions = new Set(['.js', '.cjs', '.mjs', '.map'])
 
 const sourceMapsEnabled = (): boolean => process.env.GLITCHTIP_SOURCEMAPS === '1'
 const uploadEnabled = (): boolean => process.env.GLITCHTIP_SOURCEMAPS_UPLOAD === '1'
 
-function runSentryCli(args: string[]): void {
+function runSentryCli(args: string[], overrideArgs: string[]): void {
     const override = process.env.SENTRY_CLI_PATH?.trim()
     const command = override || process.execPath
-    const commandArgs = override ? args : [bundledSentryCliPath, ...args]
+    const commandArgs = override ? overrideArgs : [bundledSentryCliPath, ...args]
 
     const result = spawnSync(command, commandArgs, {
-        env: process.env,
+        env: override
+            ? process.env
+            : {
+                  ...process.env,
+                  SENTRY_HOST: process.env.SENTRY_URL?.trim(),
+                  SENTRY_AUTH_TOKEN: process.env.SENTRY_AUTH_TOKEN?.trim(),
+                  SENTRY_ORG: process.env.SENTRY_ORG?.trim(),
+                  SENTRY_PROJECT: process.env.SENTRY_PROJECT?.trim(),
+                  SENTRY_FORCE_ENV_TOKEN: '1',
+                  SENTRY_CLI_NO_TELEMETRY: '1',
+              },
         stdio: 'inherit',
     })
     if (result.error) throw result.error
@@ -173,7 +183,7 @@ function prepareSourceMaps(
     targets: Array<{ destinationDirectory: string; include?: (relativePath: string) => boolean; name: string; required?: boolean }>,
 ): void {
     normalizeSourceMapSources(sourceDirectory)
-    runSentryCli(['sourcemaps', 'inject', sourceDirectory])
+    runSentryCli(['sourcemap', 'inject', sourceDirectory], ['sourcemaps', 'inject', sourceDirectory])
 
     for (const target of targets) {
         const copied = copySourceMapArtifacts(sourceDirectory, target.destinationDirectory, target.include)
@@ -255,22 +265,21 @@ async function uploadStagedSourceMaps(stagedComponentRoot: string, release: stri
 
     await ensureGlitchTipRelease(release)
     for (const target of uploadTargets) {
-        runSentryCli([
-            'sourcemaps',
-            'upload',
-            target.directory,
-            '--release',
-            release,
-            '--org',
-            process.env.SENTRY_ORG!.trim(),
-            '--project',
-            process.env.SENTRY_PROJECT!.trim(),
-            '--dist',
-            target.dist,
-            '--url-prefix',
-            getUrlPrefix(target.dist),
-            '--validate',
-        ])
+        const uploadArgs = ['--release', release, '--dist', target.dist, '--url-prefix', getUrlPrefix(target.dist)]
+        runSentryCli(
+            ['sourcemap', 'upload', target.directory, ...uploadArgs, '--no-wait'],
+            [
+                'sourcemaps',
+                'upload',
+                target.directory,
+                ...uploadArgs,
+                '--org',
+                process.env.SENTRY_ORG!.trim(),
+                '--project',
+                process.env.SENTRY_PROJECT!.trim(),
+                '--validate',
+            ],
+        )
     }
 
     console.log(`Uploaded GlitchTip source maps for ${release}: ${uploadTargets.map(target => target.dist).join(', ')}`)
