@@ -126,7 +126,7 @@ export default function RoomPlayback({ trackId, status, label, actual, ageMs }: 
                 <Cover key={track?.covers.join('|')} sources={track?.covers} />
                 <Icon size={26} aria-hidden="true" />
                 <TooltipButton
-                    key={track?.id}
+                    key={track?.id || track?.realId}
                     as="span"
                     side="bottom"
                     className={styles.trackText}
@@ -139,7 +139,7 @@ export default function RoomPlayback({ trackId, status, label, actual, ageMs }: 
             <span className={styles.trackTime}>{time}</span>
             {duration && (
                 <TrackProgress
-                    key={actual.itemId}
+                    key={`progress:${actual.itemId}`}
                     position={position}
                     duration={duration}
                     rate={status === 'playing' ? actual.playbackRate : 0}
