@@ -45,7 +45,10 @@
             "start": "Начать"
         },
         "createWindow": {
-            "fileNotFound": "Файл не найден: {{path}}"
+            "fileNotFound": "Файл не найден: {{path}}",
+            "recoveryFailed": "Не удалось восстановить окно PulseSync.",
+            "restartClient": "Перезапустить PulseSync",
+            "exitClient": "Выйти"
         },
         "discordRpc": {
             "activityClearError": "Ошибка очистки активности",

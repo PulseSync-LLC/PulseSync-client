@@ -22,7 +22,7 @@ import {
     requiresCanonicalStart,
 } from './bootstrapper/launchRouting'
 import { claimActiveApp, repairActiveRuntime, resolveActiveRuntime, rollbackActiveRuntime, startCanonicalApp } from './bootstrapper/runtimeCommands'
-import { handleUncaughtException } from './handlers/handleError'
+import { handleUncaughtException, type RendererRecovery } from './handlers/handleError'
 import { registerSchemes } from './utils/serverUtils'
 
 import type { ActiveRuntimeV3 } from '@common/desktopRuntime/contract'
@@ -31,6 +31,7 @@ import type { BootstrapStatusKey, BootstrapUiController, BootstrapUiDiagnostic }
 const APP_ID = 'pulsesync.app'
 
 declare const __non_vite_require__: (moduleId: string) => {
+    recoverCrashedRenderer?: RendererRecovery
     startup(context?: {
         bootstrapRuntime?: ApplicationBootstrapRuntime
         bootstrapUi?: BootstrapUiController
@@ -45,7 +46,8 @@ if (process.platform === 'win32') {
 applyHardwareAccelerationPreference()
 initMainErrorTracking({ version: PULSESYNC_HOST_VERSION, commit: PULSESYNC_BRANCH || 'unknown' })
 registerSchemes()
-handleUncaughtException()
+let recoverDesktopRenderer: RendererRecovery | undefined
+handleUncaughtException(contents => recoverDesktopRenderer?.(contents))
 
 const launchQueue = new LaunchQueue()
 const allowSecondInstance = !app.isPackaged && process.env.PULSESYNC_ALLOW_SECOND_INSTANCE === '1'
@@ -118,6 +120,7 @@ function loadApplicationMain(
     if (activeRuntime) process.env.PULSESYNC_ACTIVE_COMPONENTS_JSON = JSON.stringify(activeRuntime.components)
     console.info('Loading PulseSync desktop core', { coreEntry, activeRuntime })
     const desktopCore = __non_vite_require__(coreEntry)
+    recoverDesktopRenderer = desktopCore.recoverCrashedRenderer
     return desktopCore.startup({ bootstrapRuntime, bootstrapUi: bootstrapRuntime?.bootstrapUi, bootstrapWindow })
 }
 
