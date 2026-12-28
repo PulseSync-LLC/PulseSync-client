@@ -855,6 +855,8 @@
                 "giveawayStartedBody": "The \"{{giveaway}}\" giveaway is live. You can enter until {{date}}.",
                 "giveawayWonTitle": "You won a giveaway",
                 "giveawayWonBody": "You won \"{{prize}}\" in \"{{giveaway}}\".",
+                "giveawayClaimBody": "You won \"{{prize}}\" in \"{{giveaway}}\". Open giveaways to choose your prize.",
+                "giveawayClaimAction": "View prizes",
                 "giveawayWonPrize": "{{name}} for {{months}} mo",
                 "giveawayFallbackTitle": "Subscription giveaway",
                 "friendRequestedTitle": "New friend request",
@@ -882,6 +884,7 @@
         },
         "giveaways": {
             "open": "Open subscription giveaways",
+            "close": "Close giveaways",
             "title": "Subscription giveaways",
             "count": "Active giveaways: {{count}}",
             "availableCount": "Available to join: {{count}}",
@@ -915,7 +918,29 @@
             "enteredTitle": "Entry accepted",
             "enteredText": "You joined “{{title}}”.",
             "enterErrorTitle": "Could not join",
-            "enterErrorText": "Check your connection and try again."
+            "enterErrorText": "Check your connection and try again.",
+            "prizes": {
+                "title": "Your prizes",
+                "chooseSubscription": "Choose a PulseSync subscription",
+                "chooseCompensation": "Boosty reimbursement",
+                "compensationHint": "If you have an active subscription on our Boosty, you can request reimbursement for one month. The team will check your profile and contact you to arrange payment. After you submit, you can only activate the prize subscription if your request is declined.",
+                "subscriptionHint": "Your subscription will be granted now. You can no longer choose reimbursement for this prize once it is granted.",
+                "boostyAccount": "Boosty username",
+                "sendCompensationRequest": "Send request",
+                "activateSubscription": "Activate subscription",
+                "back": "Back",
+                "invalidAccount": "Enter your Boosty username without a link. Use up to 100 letters, numbers, periods, hyphens or underscores.",
+                "submitError": "Could not save your prize choice. Refresh the list and try again.",
+                "loadError": "Could not load your prizes.",
+                "status": {
+                    "available": "Ready to claim",
+                    "subscription_claimed": "Subscription granted",
+                    "compensation_requested": "Reimbursement under review",
+                    "compensation_approved": "Reimbursement approved, awaiting payment",
+                    "compensation_paid": "Reimbursement paid",
+                    "compensation_rejected": "Request declined. You can activate the PulseSync subscription"
+                }
+            }
         },
         "devOverrides": {
             "title": "Experiments",

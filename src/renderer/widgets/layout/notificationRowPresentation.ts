@@ -126,11 +126,15 @@ export function getNotificationRowPresentation(item: NotificationItem, t: TFunct
         case 'subscription.giveaway.won': {
             const planName = payloadText(payload.planName)
             const months = positiveNumber(payload.durationMonths)
+            const prize = planName ? (months ? t(`${items}.giveawayWonPrize`, { name: planName, months }) : planName) : ''
             return {
                 title: payloadText(payload.giveawayTitle) ?? t(`${items}.giveawayFallbackTitle`),
-                subtitle: planName
-                    ? t(`${rows}.giveawayWon`, { prize: months ? t(`${items}.giveawayWonPrize`, { name: planName, months }) : planName })
-                    : t(`${items}.giveawayWonTitle`),
+                subtitle:
+                    payload.claimRequired === true
+                        ? t(`${items}.giveawayClaimAction`)
+                        : prize
+                          ? t(`${rows}.giveawayWon`, { prize })
+                          : t(`${items}.giveawayWonTitle`),
                 Icon: LuGift,
             }
         }

@@ -144,7 +144,10 @@ const NotificationsBell: React.FC = () => {
 
     const openNotificationTarget = useCallback(
         (notification: NotificationItem) => {
-            if (notification.type === 'subscription.giveaway.started') {
+            if (
+                notification.type === 'subscription.giveaway.started' ||
+                (notification.type === 'subscription.giveaway.won' && notification.payload?.claimRequired === true)
+            ) {
                 openModal(Modals.SUBSCRIPTION_GIVEAWAYS)
                 return
             }

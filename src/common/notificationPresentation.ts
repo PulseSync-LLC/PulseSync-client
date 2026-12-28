@@ -173,10 +173,15 @@ export function createNotificationPresenter(t: (key: string, options?: TOptions)
                 return {
                     tone: 'success',
                     title: t('header.notifications.items.giveawayWonTitle'),
-                    body: t('header.notifications.items.giveawayWonBody', {
-                        giveaway: giveawayTitle,
-                        prize,
-                    }),
+                    body: t(
+                        notification.payload?.['claimRequired'] === true
+                            ? 'header.notifications.items.giveawayClaimBody'
+                            : 'header.notifications.items.giveawayWonBody',
+                        {
+                            giveaway: giveawayTitle,
+                            prize,
+                        },
+                    ),
                 }
             }
 

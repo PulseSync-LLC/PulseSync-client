@@ -857,6 +857,8 @@
                 "giveawayStartedBody": "Розыгрыш «{{giveaway}}» уже идёт. Участвовать можно до {{date}}.",
                 "giveawayWonTitle": "Вы выиграли розыгрыш",
                 "giveawayWonBody": "Вы выиграли «{{prize}}» в розыгрыше «{{giveaway}}».",
+                "giveawayClaimBody": "Вы выиграли «{{prize}}» в розыгрыше «{{giveaway}}». Откройте розыгрыши, чтобы выбрать приз.",
+                "giveawayClaimAction": "Открыть призы",
                 "giveawayWonPrize": "{{name}} на {{months}} мес.",
                 "giveawayFallbackTitle": "Розыгрыш подписки",
                 "friendRequestedTitle": "Новая заявка в друзья",
@@ -884,6 +886,7 @@
         },
         "giveaways": {
             "open": "Открыть розыгрыши подписок",
+            "close": "Закрыть розыгрыши",
             "title": "Розыгрыши подписок",
             "count": "Активных розыгрышей: {{count}}",
             "availableCount": "Доступно для участия: {{count}}",
@@ -917,7 +920,29 @@
             "enteredTitle": "Заявка принята",
             "enteredText": "Вы участвуете в розыгрыше «{{title}}».",
             "enterErrorTitle": "Не удалось участвовать",
-            "enterErrorText": "Проверьте подключение и попробуйте ещё раз."
+            "enterErrorText": "Проверьте подключение и попробуйте ещё раз.",
+            "prizes": {
+                "title": "Ваши призы",
+                "chooseSubscription": "Выбрать подписку PulseSync",
+                "chooseCompensation": "Компенсация за Boosty",
+                "compensationHint": "Если у вас есть активная подписка на нашем Boosty, можно запросить компенсацию за один месяц. Команда проверит профиль и свяжется с вами для выплаты. После отправки заявки активировать призовую подписку можно только при отказе.",
+                "subscriptionHint": "Подписка будет начислена сейчас. После этого выбрать компенсацию за этот приз нельзя.",
+                "boostyAccount": "Имя профиля Boosty",
+                "sendCompensationRequest": "Отправить запрос",
+                "activateSubscription": "Активировать подписку",
+                "back": "Назад",
+                "invalidAccount": "Укажите имя профиля Boosty без ссылки. Допустимы буквы, цифры, точка, дефис и подчёркивание, до 100 символов.",
+                "submitError": "Не удалось сохранить выбор приза. Обновите список и попробуйте ещё раз.",
+                "loadError": "Не удалось загрузить ваши призы.",
+                "status": {
+                    "available": "Можно выбрать приз",
+                    "subscription_claimed": "Подписка начислена",
+                    "compensation_requested": "Запрос компенсации на проверке",
+                    "compensation_approved": "Компенсация одобрена, ожидается выплата",
+                    "compensation_paid": "Компенсация выплачена",
+                    "compensation_rejected": "Запрос отклонён. Можно активировать подписку PulseSync"
+                }
+            }
         },
         "devOverrides": {
             "title": "Experiments",

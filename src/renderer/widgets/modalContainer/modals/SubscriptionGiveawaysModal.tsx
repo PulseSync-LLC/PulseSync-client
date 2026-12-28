@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import React, { useCallback, useEffect, useId, useMemo, useReducer, useState } from 'react'
 
 import cn from 'clsx'
 import { useTranslation } from 'react-i18next'
@@ -9,13 +9,18 @@ import remarkBreaks from 'remark-breaks'
 import remarkGfm from 'remark-gfm'
 
 import { useModalContext } from '@app/providers/modal'
+import { useNotifications } from '@app/providers/notifications'
 import {
     enterSubscriptionGiveaway,
+    loadSubscriptionGiveawayPrizes,
     loadSubscriptionGiveawaysSnapshot,
     type SubscriptionGiveaway,
+    type SubscriptionGiveawayPrize,
 } from '@entities/subscription/api/subscriptionGiveaways'
 import CustomModalPS from '@shared/ui/PSUI/CustomModalPS'
 import toast from '@shared/ui/toast'
+
+import GiveawayPrizeCard from './GiveawayPrizeCard'
 
 import * as styles from '@widgets/modalContainer/modals/SubscriptionGiveawaysModal.module.scss'
 
@@ -51,24 +56,15 @@ const formatDate = (value: string) => {
     }).format(date)
 }
 
-const getPlanParts = (planCode: string, durationMonths?: number | null) => {
-    const normalized = planCode.trim().toLowerCase()
-    const type = normalized.includes('infinite') ? 'infinite' : normalized.includes('basic') ? 'basic' : ''
-    const duration =
-        durationMonths === 12
-            ? 'yearly'
-            : durationMonths === 3
-              ? 'quarterly'
-              : durationMonths === 1
-                ? 'monthly'
-                : normalized.includes('year') || normalized.includes('annual')
-                  ? 'yearly'
-                  : normalized.includes('quarter') || normalized.includes('3m')
-                    ? 'quarterly'
-                    : normalized.includes('month')
-                      ? 'monthly'
-                      : ''
-    return { duration, type }
+const getPlanDuration = (code: string, months?: number | null) => {
+    if (months === 1) return 'monthly'
+    if (months === 3) return 'quarterly'
+    if (months === 12) return 'yearly'
+    if (months) return 'custom'
+    if (code.includes('year') || code.includes('annual')) return 'yearly'
+    if (code.includes('quarter') || code.includes('3m')) return 'quarterly'
+    if (code.includes('month')) return 'monthly'
+    return ''
 }
 
 const MarkdownLink: Components['a'] = ({ href, children }) => (
@@ -110,40 +106,78 @@ const SkeletonList = () => (
 const SubscriptionGiveawaysModal: React.FC = () => {
     const { t } = useTranslation()
     const { Modals, closeModal, isModalOpen } = useModalContext()
+    const { notifications } = useNotifications()
     const isOpen = isModalOpen(Modals.SUBSCRIPTION_GIVEAWAYS)
+    const titleId = useId()
     const [isLoading, setLoading] = useState(false)
     const [joiningId, setJoiningId] = useState<string | null>(null)
     const [error, setError] = useState<string | null>(null)
     const [giveaways, setGiveaways] = useState<SubscriptionGiveaway[]>([])
     const [enteredIds, setEnteredIds] = useState<Set<string>>(() => new Set())
     const [currentTime, setCurrentTime] = useState(() => Date.now())
+    const [prizes, setPrizes] = useState<SubscriptionGiveawayPrize[]>([])
+    const [prizesLoading, setPrizesLoading] = useState(false)
+    const [prizeLoadFailed, setPrizeLoadFailed] = useState(false)
+    const [prizeRevision, refreshPrizes] = useReducer(value => value + 1, 0)
+    const latestPrizeNotice = notifications.find(item => item.type === 'subscription.giveaway.won' && item.payload?.claimRequired === true)?.id
 
     const close = useCallback(() => closeModal(Modals.SUBSCRIPTION_GIVEAWAYS), [Modals.SUBSCRIPTION_GIVEAWAYS, closeModal])
 
-    const loadGiveaways = useCallback(
-        async (force = false) => {
-            setLoading(true)
-            setError(null)
+    const loadGiveaways = useCallback(async () => {
+        setLoading(true)
+        setError(null)
 
-            try {
-                const snapshot = await loadSubscriptionGiveawaysSnapshot({ force })
-                setGiveaways(snapshot.giveaways)
-                setEnteredIds(new Set(snapshot.enteredIds))
-            } catch (loadError) {
-                console.error('Failed to load subscription giveaways:', loadError)
-                setError(t('header.giveaways.loadError'))
-            } finally {
-                setLoading(false)
-            }
-        },
-        [t],
-    )
+        try {
+            const snapshot = await loadSubscriptionGiveawaysSnapshot({ force: true })
+            setGiveaways(snapshot.giveaways)
+            setEnteredIds(current => new Set([...current, ...snapshot.enteredIds]))
+        } catch (loadError) {
+            console.error('Failed to load subscription giveaways:', loadError)
+            setError(t('header.giveaways.loadError'))
+        } finally {
+            setLoading(false)
+        }
+    }, [t])
+
+    useEffect(() => {
+        if (!isOpen) {
+            setPrizes([])
+            setPrizesLoading(false)
+            setPrizeLoadFailed(false)
+            return
+        }
+
+        let current = true
+        setPrizesLoading(true)
+        setPrizeLoadFailed(false)
+        void loadSubscriptionGiveawayPrizes()
+            .then(result => {
+                if (!current) return
+                setPrizes(result ?? [])
+                if (result === null && latestPrizeNotice) setPrizeLoadFailed(true)
+            })
+            .catch(() => {
+                if (current) setPrizeLoadFailed(true)
+            })
+            .finally(() => {
+                if (current) setPrizesLoading(false)
+            })
+        return () => {
+            current = false
+        }
+    }, [isOpen, latestPrizeNotice, prizeRevision])
+
+    const updatePrize = (uuid: string, prizeStatus: SubscriptionGiveawayPrize['prizeStatus']) => {
+        setPrizes(current => current.map(item => (item.uuid === uuid ? { ...item, prizeStatus } : item)))
+        refreshPrizes()
+    }
 
     useEffect(() => {
         if (isOpen) {
+            setCurrentTime(Date.now())
             void loadGiveaways()
         }
-    }, [isOpen, loadGiveaways])
+    }, [isOpen, loadGiveaways, latestPrizeNotice])
 
     useEffect(() => {
         if (!isOpen) return
@@ -173,15 +207,11 @@ const SubscriptionGiveawaysModal: React.FC = () => {
 
     const formatPlanCode = useCallback(
         (planCode: string, durationMonths?: number | null) => {
-            const { duration, type } = getPlanParts(planCode, durationMonths)
-            if (!type) return planCode
-
-            const typeLabel = t(`header.giveaways.planTypes.${type}`)
-            const durationLabel = duration
-                ? t(`header.giveaways.planDurations.${duration}`)
-                : durationMonths
-                  ? t('header.giveaways.planDurations.custom', { months: durationMonths })
-                  : ''
+            const code = planCode.trim().toLowerCase()
+            const type = code.includes('infinite') ? 'infinite' : code.includes('basic') ? 'basic' : ''
+            const typeLabel = type ? t(`header.giveaways.planTypes.${type}`) : planCode
+            const duration = getPlanDuration(code, durationMonths)
+            const durationLabel = duration ? t(`header.giveaways.planDurations.${duration}`, { months: durationMonths }) : ''
             return durationLabel ? t('header.giveaways.planDisplay', { duration: durationLabel, type: typeLabel }) : typeLabel
         },
         [t],
@@ -195,7 +225,7 @@ const SubscriptionGiveawaysModal: React.FC = () => {
                 const hasStarted = startsAtTime === null || startsAtTime <= currentTime
                 const hasEnded = endsAtTime !== null && endsAtTime <= currentTime
                 const hasEntered = enteredIds.has(giveaway.uuid)
-                const isEnterable = hasStarted && !hasEnded && !hasEntered
+                const isEnterable = giveaway.status === 'open' && hasStarted && !hasEnded && !hasEntered
 
                 return {
                     giveaway,
@@ -247,7 +277,7 @@ const SubscriptionGiveawaysModal: React.FC = () => {
     )
 
     const renderContent = () => {
-        if (isLoading && !giveawayItems.length) {
+        if ((isLoading || prizesLoading) && !giveawayItems.length && !prizes.length) {
             return <SkeletonList />
         }
 
@@ -256,11 +286,12 @@ const SubscriptionGiveawaysModal: React.FC = () => {
         }
 
         if (!giveawayItems.length) {
+            if (prizes.length) return null
             return renderState(<LuGift size={18} aria-hidden="true" />, t('header.giveaways.emptyTitle'), t('header.giveaways.emptyText'))
         }
 
         return (
-            <div className={styles.list}>
+            <div className={styles.giveawayList}>
                 {giveawayItems.map(item => {
                     const { giveaway } = item
                     const isJoining = joiningId === giveaway.uuid
@@ -295,7 +326,7 @@ const SubscriptionGiveawaysModal: React.FC = () => {
                                             <button
                                                 type="button"
                                                 className={styles.action}
-                                                disabled={isJoining}
+                                                disabled={isLoading || joiningId !== null}
                                                 onClick={() => void handleEnter(item)}
                                             >
                                                 {isJoining ? t('header.giveaways.joining') : item.actionLabel}
@@ -314,11 +345,13 @@ const SubscriptionGiveawaysModal: React.FC = () => {
     }
 
     return (
-        <CustomModalPS className={styles.modal} isOpen={isOpen} onClose={close}>
+        <CustomModalPS className={styles.modal} isOpen={isOpen} onClose={close} labelledBy={titleId}>
             <div className={styles.content}>
                 <div className={styles.header}>
                     <div className={styles.headingBlock}>
-                        <div className={styles.titleLarge}>{t('header.giveaways.title')}</div>
+                        <h1 id={titleId} className={styles.titleLarge}>
+                            {t('header.giveaways.title')}
+                        </h1>
                         <div className={styles.summary}>
                             <span>{t('header.giveaways.count', { count: giveawayItems.length })}</span>
                             <span>{t('header.giveaways.availableCount', { count: enterableGiveawaysCount })}</span>
@@ -328,22 +361,51 @@ const SubscriptionGiveawaysModal: React.FC = () => {
                     <div className={styles.headerActions}>
                         <button
                             type="button"
-                            className={cn(styles.refreshButton, { [styles.refreshButtonLoading]: isLoading })}
-                            disabled={isLoading}
-                            onClick={() => void loadGiveaways(true)}
+                            className={cn(styles.refreshButton, { [styles.refreshButtonLoading]: isLoading || prizesLoading })}
+                            disabled={isLoading || prizesLoading}
+                            onClick={() => {
+                                setCurrentTime(Date.now())
+                                void loadGiveaways()
+                                refreshPrizes()
+                            }}
                             aria-label={t('header.giveaways.refresh')}
                         >
                             <MdRefresh size={16} />
                         </button>
-                        <button type="button" className={styles.closeButton} onClick={close} aria-label={t('common.ok')}>
+                        <button type="button" className={styles.closeButton} onClick={close} aria-label={t('header.giveaways.close')}>
                             <MdClose size={18} />
                         </button>
                     </div>
                 </div>
 
-                {error && giveawayItems.length > 0 && <div className={styles.inlineError}>{error}</div>}
+                {error && giveawayItems.length > 0 && (
+                    <div role="alert" className={styles.inlineError}>
+                        {error}
+                    </div>
+                )}
 
-                {renderContent()}
+                <div className={styles.list}>
+                    {prizeLoadFailed && (
+                        <div role="alert" className={styles.inlineError}>
+                            {t('header.giveaways.prizes.loadError')}
+                        </div>
+                    )}
+                    {prizes.length > 0 && (
+                        <section className={styles.giveawayList} aria-label={t('header.giveaways.prizes.title')}>
+                            <h2 className={styles.prizeHeading}>{t('header.giveaways.prizes.title')}</h2>
+                            {prizes.map(prize => (
+                                <GiveawayPrizeCard
+                                    key={prize.uuid}
+                                    prize={prize}
+                                    planLabel={formatPlanCode(prize.giveaway.planCode, prize.giveaway.durationMonths)}
+                                    onChange={updatePrize}
+                                    onRefresh={refreshPrizes}
+                                />
+                            ))}
+                        </section>
+                    )}
+                    {renderContent()}
+                </div>
             </div>
         </CustomModalPS>
     )
