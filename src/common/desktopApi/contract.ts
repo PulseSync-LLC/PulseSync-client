@@ -10,6 +10,8 @@ import type { ModIntegrityStatus } from '../types/modIntegrity'
 import type { ModReleaseChannel, ModSourceCatalog, ModSourceSelection } from '../types/modSource'
 export { DESKTOP_API_VERSION } from './version'
 
+export type DesktopLogArchiveResult = 'complete' | 'partial' | 'failed'
+
 export interface DesktopRuntimeInfo {
     apiVersion: string
     hostVersion: string
@@ -274,7 +276,7 @@ export interface PulseSyncDesktopApi {
         showNotification(request: DesktopNotificationRequest): void
         getInfo(): Promise<unknown>
         getSubcomponentsMeta(): Promise<unknown>
-        createLogArchive(): void
+        createLogArchive(): Promise<DesktopLogArchiveResult>
         startWebsocket(): void
         openAppDirectory(): void
         openObsWidgetDirectory(): void

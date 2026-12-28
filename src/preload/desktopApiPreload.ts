@@ -327,7 +327,7 @@ const createPulseSyncDesktopApi = (): PulseSyncDesktopApi => ({
 
         getSubcomponentsMeta: () => ipcRenderer.invoke(MainEvents.GET_SUBCOMPONENTS_META),
 
-        createLogArchive: () => ipcRenderer.send(MainEvents.GET_LOG_ARCHIVE),
+        createLogArchive: () => ipcRenderer.invoke(MainEvents.GET_LOG_ARCHIVE),
 
         startWebsocket: () => ipcRenderer.send(MainEvents.WEBSOCKET_START),
 

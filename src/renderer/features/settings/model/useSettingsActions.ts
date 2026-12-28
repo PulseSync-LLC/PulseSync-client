@@ -216,9 +216,20 @@ export function useSettingsActions(enabled: boolean) {
         }))
     }
 
-    const collectLogs = () => {
-        desktopApi.system.createLogArchive()
-        toast.custom('success', t('common.doneTitle'), t('contextMenu.misc.logsReady'))
+    const collectLogs = async () => {
+        const toastId = toast.custom('info', t('common.waitTitle'), t('contextMenu.misc.logsCollecting'))
+        const showArchiveError = () => toast.custom('error', t('common.errorTitle'), t('contextMenu.misc.logsFailed'), { id: toastId })
+        try {
+            const result = await desktopApi.system.createLogArchive()
+            if (result !== 'complete' && result !== 'partial') {
+                showArchiveError()
+                return
+            }
+            const message = result === 'partial' ? 'contextMenu.misc.logsPartial' : 'contextMenu.misc.logsReady'
+            toast.custom('success', t('common.doneTitle'), t(message), { id: toastId })
+        } catch {
+            showArchiveError()
+        }
     }
 
     useEffect(() => {

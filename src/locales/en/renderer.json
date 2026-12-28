@@ -208,7 +208,10 @@
         "misc": {
             "checkUpdates": "Check for updates",
             "collectLogs": "Collect logs archive",
-            "logsReady": "Opening the folder soon",
+            "logsCollecting": "Collecting logs",
+            "logsReady": "Log archive saved",
+            "logsPartial": "Archive saved. Some files were unavailable.",
+            "logsFailed": "Could not create the log archive",
             "showDevFrame": "Show development frame",
             "title": "System",
             "websocketStatus": "Websocket status"
