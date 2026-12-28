@@ -194,11 +194,11 @@ export default function RoomInviteMenu({ disabled, participants, onInviteFriend 
                         {friends.map(user => {
                             const name = user.nickname || user.username
                             const avatar = getAvatarMediaUrls({ hash: user.avatarHash, ext: user.avatarType })
-                            const sent = sentUntil[user.id] !== undefined
                             const inRoom = participants.some(participant => participant.userId === user.id)
+                            const sent = !inRoom && sentUntil[user.id] !== undefined
                             const detail =
-                                sent || inRoom
-                                    ? t(sent ? 'pages.joint.ui.inviteSent' : 'pages.joint.ui.inviteInRoom')
+                                inRoom || sent
+                                    ? t(inRoom ? 'pages.joint.ui.inviteInRoom' : 'pages.joint.ui.inviteSent')
                                     : name === user.username
                                       ? null
                                       : `@${user.username}`
@@ -223,7 +223,7 @@ export default function RoomInviteMenu({ disabled, participants, onInviteFriend 
                                             <span>{name}</span>
                                             {detail && <small>{detail}</small>}
                                         </span>
-                                        {sent ? <MdCheck aria-hidden="true" /> : <MdSend aria-hidden="true" />}
+                                        {inRoom || sent ? <MdCheck aria-hidden="true" /> : <MdSend aria-hidden="true" />}
                                     </button>
                                 </li>
                             )
