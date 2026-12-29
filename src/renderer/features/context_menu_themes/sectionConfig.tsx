@@ -8,13 +8,7 @@ import toast from '@shared/ui/toast'
 
 import type { ModalsContextValue } from '@app/providers/modal/types'
 import type Addon from '@entities/addon/model/addon.interface'
-
-export interface MenuItem {
-    label?: string
-    icon?: React.ReactNode
-    onClick: () => void
-    show: boolean
-}
+import type { DropdownMenuItem } from '@pulsesync/uikit/navigation'
 
 interface ActionVisibility {
     showDirectory?: boolean
@@ -22,23 +16,29 @@ interface ActionVisibility {
     showDelete?: boolean
 }
 
-type ContextMenuModalActions = Pick<ModalsContextValue, 'Modals' | 'openModal' | 'setModalState'>
+type ContextMenuModalActions = Pick<ModalsContextValue, 'Modals' | 'openModal'>
 
 export const createContextMenuActions = (
     actionVisibility: ActionVisibility = {},
     currentAddon: Addon,
     modalActions: ContextMenuModalActions,
     onAddonListChanged?: () => void,
-): MenuItem[] => {
-    const { Modals, setModalState } = modalActions
-    return [
-        {
+): DropdownMenuItem[] => {
+    const { Modals, openModal } = modalActions
+    const items: DropdownMenuItem[] = []
+
+    if (actionVisibility.showDirectory) {
+        items.push({
+            key: 'directory',
             label: t('contextMenuThemes.directory', { name: currentAddon.name }),
             onClick: () => desktopApi.addons.openDirectory(currentAddon.directoryName),
-            show: actionVisibility.showDirectory ?? false,
             icon: <MdFileOpen size={20} />,
-        },
-        {
+        })
+    }
+
+    if (actionVisibility.showExport) {
+        items.push({
+            key: 'export',
             label: t('contextMenuThemes.export', { name: currentAddon.name }),
             onClick: () => {
                 desktopApi.addons
@@ -55,13 +55,17 @@ export const createContextMenuActions = (
                         console.error(error)
                     })
             },
-            show: actionVisibility.showExport ?? false,
             icon: <MdIosShare size={20} />,
-        },
-        {
+        })
+    }
+
+    if (actionVisibility.showDelete) {
+        items.push({
+            key: 'delete',
             label: t('contextMenuThemes.delete', { name: currentAddon.name }),
             onClick: () => {
-                setModalState(Modals.BASIC_CONFIRMATION, {
+                openModal(Modals.BASIC_CONFIRMATION, {
+                    title: t('modals.basicConfirmation.defaultTitle'),
                     description: t('contextMenuThemes.deleteConfirm', { name: currentAddon.name }),
                     confirmLabel: t('modals.basicConfirmation.delete'),
                     confirmVariant: 'danger',
@@ -81,11 +85,11 @@ export const createContextMenuActions = (
                                 console.error(t('contextMenuThemes.deleteError', { name: currentAddon.name }), error)
                             })
                     },
-                    isOpen: true,
                 })
             },
-            show: actionVisibility.showDelete ?? false,
             icon: <MdDeleteForever size={20} />,
-        },
-    ]
+        })
+    }
+
+    return items
 }
