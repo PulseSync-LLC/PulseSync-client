@@ -59,7 +59,8 @@ async function performHandoff(runtime: LaunchHandoffRuntime, canApply?: () => Pr
             stateRoot: runtime.runtimePaths.stateRoot,
             hostBundle: runtime.runtimePaths.hostBundle,
             launcher,
-            passthrough: getStartupArguments(),
+            // The successor inherits pending deep links through the inbox. Replaying argv would enqueue them again.
+            passthrough: getStartupArguments().filter(arg => !/^["']?pulsesync:\/\//i.test(arg.trimStart())),
             waitForPid: process.pid,
             onDiagnostic: line => logger.updater.warn('Bootstrapper handoff diagnostic', line),
         })

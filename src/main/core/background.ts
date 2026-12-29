@@ -49,13 +49,16 @@ export function registerBackgroundEvents(window: BrowserWindow, options: { autho
         publish(event)
     }
     backgroundTasks.onNotice = publish
-    const signedOut = () => {
+    const stopBackgroundServices = () => {
         trayPages.clear()
         preferences = undefined
         owned = false
         realtime.stop()
         backgroundTasks.setUser('')
         listening.stop()
+    }
+    const signedOut = () => {
+        stopBackgroundServices()
         options.clearAuthorization()
     }
     realtime.onLogout = () => {
@@ -63,7 +66,8 @@ export function registerBackgroundEvents(window: BrowserWindow, options: { autho
     }
     authSessionEvents.on('cleared', signedOut)
     authSessionEvents.on('changed', signedOut)
-    app.once('before-quit', signedOut)
+    // A restart disconnects Music without revoking its validated session.
+    app.once('before-quit', stopBackgroundServices)
 
     ipcMain.handle(BACKGROUND_IPC.start, async (event, value: BackgroundConfiguration) => {
         trusted(event)
