@@ -157,7 +157,12 @@ export class ListeningController {
                         role: participant.role,
                         self: participant.userId === this.connection.userId,
                         connection: participant.connection,
-                        canTransfer: canModerate && participant.userId !== current.hostUserId,
+                        canTransfer:
+                            canModerate &&
+                            (participant.userId !== current.hostUserId ||
+                                (this.connection.roomOwnershipTransfer &&
+                                    current.ownerUserId === this.connection.userId &&
+                                    participant.userId !== this.connection.userId)),
                         canKick: canModerate && participant.userId !== this.connection.userId && participant.userId !== current.ownerUserId,
                     })),
                 },
@@ -172,7 +177,11 @@ export class ListeningController {
             if (!participant) return { ok: false, error: 'FORBIDDEN' }
             if (
                 action === 'transfer'
-                    ? userId === room.hostUserId || participant.connection !== 'online'
+                    ? (userId === room.hostUserId &&
+                          (!this.connection.roomOwnershipTransfer ||
+                              room.ownerUserId !== this.connection.userId ||
+                              userId === this.connection.userId)) ||
+                      participant.connection !== 'online'
                     : userId === this.connection.userId || userId === room.ownerUserId
             )
                 return { ok: false, error: 'FORBIDDEN' }
@@ -252,6 +261,7 @@ export class ListeningController {
             friendRoomsAvailable: this.connection.friendRooms,
             ownerSuccessionAvailable: this.connection.ownerSuccession,
             multiParticipantSuccessionAvailable: this.connection.multiParticipantSuccession,
+            roomOwnershipTransferAvailable: this.connection.roomOwnershipTransfer,
             diagnostics: {
                 ...this.connection.diagnostics,
                 sourceAgeMs: this.mod.source ? Math.round(performance.now() - this.mod.source.capturedAtMs) : null,
@@ -794,6 +804,7 @@ export class ListeningController {
             previous.friendRoomsAvailable === snapshot.friendRoomsAvailable &&
             previous.ownerSuccessionAvailable === snapshot.ownerSuccessionAvailable &&
             previous.multiParticipantSuccessionAvailable === snapshot.multiParticipantSuccessionAvailable &&
+            previous.roomOwnershipTransferAvailable === snapshot.roomOwnershipTransferAvailable &&
             diagnosticFields.every(key => previous.diagnostics?.[key] === snapshot.diagnostics?.[key])
         )
             return

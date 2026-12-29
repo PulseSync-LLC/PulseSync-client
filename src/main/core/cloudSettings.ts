@@ -9,7 +9,7 @@ import RendererEvents from '@common/types/rendererEvents'
 
 import { isCurrentAuthToken } from './auth/session'
 import { sendAddonSettings } from './httpServer'
-import { readAddonSettingsSchema, readAddonSettingsValuesFile } from './httpServer/addonSettings'
+import { mergeAddonSettingsValues, readAddonSettingsSchema, readAddonSettingsValuesFile } from './httpServer/addonSettings'
 import { setAutoStartEnabled } from './startup/loginItem'
 import { getState } from './state'
 import { pickCloudPreferences } from './storage'
@@ -141,9 +141,9 @@ export const applyCloudSnapshot = async (
         const target = path.join(addon.directory, HANDLE_EVENTS_SETTINGS_FILENAME)
         if (fs.existsSync(target) && !resolveExistingPathInsideBase(getAddonsRoot(), target)) continue
         if (!isCurrentAuthToken(authToken) || pendingUsers().includes(userId)) return expected
-        await fs.promises.writeFile(target, JSON.stringify(next, null, 4), 'utf8')
+        mergeAddonSettingsValues(target, compatible)
         sendAddonSettings({ addonName: addon.directoryName, force: true })
-        for (const window of BrowserWindow.getAllWindows()) window.webContents.send(RendererEvents.CLOUD_ADDON_SETTINGS_APPLIED, addon.id)
+        for (const window of BrowserWindow.getAllWindows()) window.webContents.send(RendererEvents.ADDON_SETTINGS_CHANGED, addon.id)
     }
     const nextBaseline = captureSnapshot()
     for (const key of skippedSettings) nextBaseline.settings[key] = expected.settings[key]

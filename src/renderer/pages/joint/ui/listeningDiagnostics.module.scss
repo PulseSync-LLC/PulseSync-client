@@ -1,0 +1,155 @@
+.diagnostics {
+    display: grid;
+
+    gap: 12px;
+
+    padding-block-start: 12px;
+
+    container-type: inline-size;
+
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+
+    line-height: 1.35;
+
+    color: var(--text-primary);
+
+    overflow-wrap: anywhere;
+
+    border-block-start: 1px solid var(--border);
+
+    dl,
+    dd,
+    ul,
+    h3 {
+        margin: 0;
+    }
+
+    dt {
+        color: var(--text-secondary);
+    }
+}
+
+.groups {
+    --column-gap: 36px;
+    display: flex;
+
+    flex-wrap: wrap;
+
+    gap: 16px var(--column-gap);
+
+    overflow: clip;
+}
+
+.group {
+    position: relative;
+
+    flex: 1 1 190px;
+
+    min-width: 0;
+
+    // Dividers at the beginning of a wrapped row fall outside the grid.
+    &::before {
+        position: absolute;
+        inset-block: 0;
+        inset-inline-start: calc(var(--column-gap) / -2);
+
+        content: '';
+
+        border-inline-start: 1px solid var(--border);
+    }
+
+    h3 {
+        display: flex;
+
+        gap: 7px;
+
+        align-items: center;
+
+        margin-block-end: 6px;
+
+        font-size: 14px;
+        font-weight: 750;
+
+        svg {
+            flex: none;
+
+            color: var(--text-secondary);
+        }
+    }
+
+    dl {
+        display: grid;
+
+        gap: 4px var(--column-gap);
+    }
+
+    dl > div {
+        display: grid;
+
+        grid-template-columns: minmax(0, 1fr) fit-content(55%);
+
+        gap: 8px;
+
+        align-items: baseline;
+
+        min-width: 0;
+    }
+
+    dd {
+        font-weight: 600;
+
+        text-align: end;
+    }
+
+    &[data-wide='true'] {
+        flex-basis: 100%;
+
+        dl {
+            grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+        }
+    }
+}
+
+// Keep three groups on the first row when all five no longer fit.
+@container (650px <= width < 1100px) {
+    .group {
+        flex-basis: calc((100% - 2 * var(--column-gap)) / 3);
+
+        &[data-wide='true'] {
+            flex-basis: calc((200% - var(--column-gap)) / 3);
+        }
+    }
+}
+
+.warning,
+.group dd[data-warning='true'],
+.detail dd {
+    color: var(--warning);
+}
+
+.detail {
+    display: flex;
+
+    flex-wrap: wrap;
+
+    gap: 4px 16px;
+
+    align-items: baseline;
+
+    dd {
+        flex: 1 1 260px;
+
+        min-width: 0;
+    }
+}
+
+.list {
+    display: grid;
+
+    gap: 4px;
+
+    padding: 0;
+
+    list-style: none;
+}

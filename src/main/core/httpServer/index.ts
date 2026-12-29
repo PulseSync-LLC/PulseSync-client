@@ -32,6 +32,7 @@ import type { Socket } from 'socket.io'
 
 let server: http.Server | null = null
 let io: IOServer | null = null
+let authorizationReported = false
 let stopModIntegrityMonitoring: (() => void) | null = null
 let attempt = 0
 let isStarting = false
@@ -238,10 +239,13 @@ const initializeServer = () => {
             mainWindow,
             allowedWebOrigins,
             getAuthorized: () => authorized,
+            hasAuthorizationStatus: () => authorizationReported,
             trackSources,
             sendDataToMusic: addonService.sendDataToMusic,
             sendUserValidationToken,
             handleWebDeeplink,
+            setAddonSetting: addonService.setAddonSetting,
+            getAddonSettingsSecret: addonService.getAddonSettingsSecret,
         })
     })
 
@@ -312,6 +316,8 @@ registerServerIpcEvents({
     sendExtensions: addonService.sendExtensions,
     sendPremiumUserToClients: addonService.sendPremiumUserToClients,
     getCurrentTrack: addonService.getCurrentTrack,
+    runAddonSettingsAction: addonService.runAddonSettingsAction,
+    setAddonSettingsSecret: addonService.setAddonSettingsSecret,
 })
 
 const updateData = (newData: PlayerSnapshot) => {
@@ -334,6 +340,7 @@ export const getMusicSocketForIdleUpdate = (): Socket | undefined => {
 }
 
 export const sendAuthorizationStatus = (isAuthorized: boolean): void => {
+    authorizationReported = true
     if (!isAuthorized) {
         listening.stop()
         userValidationTokenGeneration += 1

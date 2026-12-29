@@ -33,6 +33,7 @@ export type Resolution = {
     descriptors: Record<string, Descriptor>
     errors: Record<string, string>
     activationId: string
+    supportsModLifecycle?: boolean
 }
 export const sha256 = (value: string | Buffer) => createHash('sha256').update(value).digest('hex')
 

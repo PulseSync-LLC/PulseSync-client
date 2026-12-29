@@ -1,3 +1,5 @@
+import { type AddonSettingsAction, readAddonSettingsActions } from '@common/addons/handleEvents'
+
 export type ButtonAction = {
     id: string
     name: string
@@ -61,6 +63,7 @@ export type TextItem = {
     name: string
     description?: string
     type: 'text'
+    secret?: boolean
     value: string
     defaultValue: string
 }
@@ -70,6 +73,7 @@ export type Item = ButtonItem | SliderItem | ColorItem | FileItem | SelectorItem
 export type Section = {
     title: string
     items: Item[]
+    actions?: AddonSettingsAction[]
 }
 
 export type SaveAddonConfig = (next: AddonConfig) => Promise<void | boolean> | void
@@ -167,6 +171,7 @@ type NormalizableItem =
 type NormalizableSection = {
     title: string
     items: NormalizableItem[]
+    actions?: AddonSettingsAction[]
 }
 
 type NormalizableConfig = {
@@ -277,7 +282,11 @@ const normalizeItem = (item: Exclude<NormalizableItem, LegacyTextItem>): Item =>
 export const normalizeAddonConfig = (config: AddonConfig | NormalizableConfig): AddonConfig => ({
     sections: (config.sections ?? []).map(section => ({
         title: section.title,
-        items: (section.items ?? []).flatMap(item => {
+        ...(section.actions ? { actions: readAddonSettingsActions(section.actions) } : {}),
+        items: (section.items ?? []).flatMap<Item>(item => {
+            if (item.type === 'text' && 'secret' in item && item.secret === true) {
+                return [{ id: item.id, name: item.name, description: item.description, type: 'text', secret: true, value: '', defaultValue: '' }]
+            }
             if (!isLegacyTextItem(item)) {
                 return [normalizeItem(item)]
             }

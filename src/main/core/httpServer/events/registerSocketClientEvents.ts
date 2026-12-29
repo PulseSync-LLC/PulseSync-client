@@ -28,6 +28,7 @@ interface RegisterSocketClientEventsOptions {
     mainWindow: BrowserWindow
     allowedWebOrigins: readonly string[]
     getAuthorized: () => boolean
+    hasAuthorizationStatus: () => boolean
     trackSources: ReturnType<typeof createTrackSources>
     sendDataToMusic: (options?: {
         targetSocket?: Socket
@@ -37,6 +38,8 @@ interface RegisterSocketClientEventsOptions {
     }) => void
     sendUserValidationToken: (targetSocket?: Socket) => Promise<void>
     handleWebDeeplink: (url: string) => Promise<boolean>
+    setAddonSetting: (addonId: string, key: unknown, value: unknown) => boolean
+    getAddonSettingsSecret: (addonId: unknown, key: unknown) => Promise<string | null>
 }
 
 type WebDeeplinkAck = (result: { ok: boolean; error?: 'forbidden' | 'invalid_deeplink' | 'open_failed' }) => void
@@ -48,10 +51,13 @@ export const registerSocketClientEvents = ({
     mainWindow,
     allowedWebOrigins,
     getAuthorized,
+    hasAuthorizationStatus,
     trackSources,
     sendDataToMusic,
     sendUserValidationToken,
     handleWebDeeplink,
+    setAddonSetting,
+    getAddonSettingsSecret,
 }: RegisterSocketClientEventsOptions) => {
     const sendToRenderer = (channel: string, ...args: any[]) => {
         if (mainWindow.isDestroyed() || mainWindow.webContents.isDestroyed()) return
@@ -78,15 +84,17 @@ export const registerSocketClientEvents = ({
             addonStateHash?: string
             webHostAddonProtocolVersion?: number
             userValidationProtocolVersion?: number
+            addonSettingsActionsVersion?: number
         }) => {
             logger.http.log('READY received from client')
             if (!isMusicClient()) return
 
             sendToRenderer(RendererEvents.CLIENT_READY)
             ;(socket as any).hasPong = true
+            socket.data.addonSettingsActionsVersion = payload?.addonSettingsActionsVersion
             ;(socket as any).webHostAddonProtocolVersion = payload?.webHostAddonProtocolVersion
             ;(socket as any).userValidationProtocolVersion = payload?.userValidationProtocolVersion
-            socket.emit('AUTH_STATUS', { authorized: getAuthorized() })
+            socket.emit('AUTH_STATUS', { authorized: getAuthorized(), pending: !hasAuthorizationStatus() })
             if (getAuthorized()) {
                 void sendUserValidationToken(socket)
                 sendDataToMusic({
@@ -95,6 +103,51 @@ export const registerSocketClientEvents = ({
                     currentAddonStateHash: typeof payload?.addonStateHash === 'string' ? payload.addonStateHash : undefined,
                     webHostAddonProtocolVersion: payload?.webHostAddonProtocolVersion,
                 })
+            }
+        },
+    )
+
+    socket.on(
+        'ADDON_SETTINGS_SET',
+        (request?: { addonId?: unknown; key?: unknown; value?: unknown }, acknowledge?: (result: { ok: boolean; error?: string }) => void) => {
+            if (typeof acknowledge !== 'function') return
+            if (!isMusicClient() || !getAuthorized()) {
+                acknowledge({ ok: false, error: 'Addon settings access denied' })
+                return
+            }
+
+            const addonId = request?.addonId
+            try {
+                if (typeof addonId !== 'string' || !setAddonSetting(addonId, request?.key, request?.value)) {
+                    acknowledge({ ok: false, error: 'Unknown addon setting or invalid value' })
+                    return
+                }
+            } catch {
+                acknowledge({ ok: false, error: 'Could not save addon setting' })
+                return
+            }
+
+            if (!mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed()) {
+                sendToRenderer(RendererEvents.ADDON_SETTINGS_CHANGED, addonId)
+            }
+            acknowledge({ ok: true })
+        },
+    )
+
+    socket.on(
+        'ADDON_SETTINGS_SECRET_GET',
+        async (request?: { addonId?: unknown; key?: unknown }, acknowledge?: (result: { ok: boolean; value?: string | null }) => void) => {
+            if (typeof acknowledge !== 'function') return
+            if (!isMusicClient() || !getAuthorized()) {
+                acknowledge({ ok: false })
+                return
+            }
+
+            try {
+                const value = await getAddonSettingsSecret(request?.addonId, request?.key)
+                acknowledge(isMusicClient() && getAuthorized() ? { ok: true, value } : { ok: false })
+            } catch {
+                acknowledge({ ok: false })
             }
         },
     )

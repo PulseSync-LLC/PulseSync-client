@@ -29,6 +29,7 @@ import type { UserContextValue } from '@entities/user/model/context/types'
 
 const SettingsModal = lazy(() => import('@widgets/modalContainer/modals/SettingsModal'))
 const ExtensionPublicationModal = lazy(() => import('@widgets/modalContainer/modals/ExtensionPublicationModal'))
+const SubscriptionGiveawaysModal = lazy(() => import('@widgets/modalContainer/modals/SubscriptionGiveawaysModal'))
 
 function BackgroundPreferencesBridge({ router }: Pick<AppProvidersProps, 'router'>) {
     const { user, loading: appLoading, isModUpdating, addons } = useContext(UserContext)
@@ -170,7 +171,8 @@ export default function AppProviders({
 }: AppProvidersProps) {
     const { socketConnected, emitGateway } = useSocketContext()
     const { t } = useTranslation()
-    const { Modals, openModal } = useModalContext()
+    const { Modals, openModal, isModalOpen, closeModal } = useModalContext()
+    const giveawaysOpen = isModalOpen(Modals.SUBSCRIPTION_GIVEAWAYS)
     const modInstallers = useLayoutInstallers({
         app,
         modInfo,
@@ -183,6 +185,10 @@ export default function AppProviders({
         modals: Modals,
     })
     const cloudSettings = useCloudSettings(user.id, !loading && !isAutonomousMode, setApp, setAddons)
+
+    useEffect(() => {
+        if (isAutonomousMode && giveawaysOpen) closeModal(Modals.SUBSCRIPTION_GIVEAWAYS)
+    }, [isAutonomousMode, giveawaysOpen, closeModal, Modals.SUBSCRIPTION_GIVEAWAYS])
 
     useEffect(() => {
         const showDevFrame = app.info.devmark && app.settings.showDevFrame
@@ -265,6 +271,11 @@ export default function AppProviders({
                             <ClientUpdateChannelProvider>
                                 <DeferredSettingsModal onNavigate={path => void router.navigate(path)} />
                                 <NotificationsProvider value={notificationsValue}>
+                                    {!isAutonomousMode && (
+                                        <DeferredContent active={giveawaysOpen}>
+                                            <SubscriptionGiveawaysModal />
+                                        </DeferredContent>
+                                    )}
                                     <PlayerProvider>
                                         <CssVarsProvider>
                                             <ModIntegrityRepairModal onReinstall={modInstallers.startUpdate} ready={localSettingsReady} />

@@ -32,7 +32,11 @@ export class ListeningAccess {
     }
     async configuration(): Promise<Record<string, unknown>> {
         const token = await getAuthToken()
-        const response = await mainHttpClient.get<unknown>('/auth/listening/config', { authToken: token, timeoutMs: 5000 })
+        const response = await mainHttpClient
+            .get<unknown>('/auth/listening/config', { authToken: token, timeoutMs: 5000 })
+            .catch((cause: unknown) => {
+                throw new Error('ACCESS_UNAVAILABLE', { cause })
+            })
         if (!response.ok || !isCurrentAuthToken(token)) throw new Error('ACCESS_UNAVAILABLE')
         return record(response.data)
     }

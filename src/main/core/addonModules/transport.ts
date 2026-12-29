@@ -87,6 +87,9 @@ export function registerAddonModuleTransport(
             alias?: unknown
             transportToken?: unknown
             sha256?: unknown
+            versionId?: unknown
+            modManaged?: unknown
+            modManagedSessionKey?: unknown
             deadline?: unknown
         }
         if (
@@ -111,11 +114,13 @@ export function registerAddonModuleTransport(
             return
         }
         const sessionId = getSessionId()
+        const sessionKey = sessionId ? sha256(sessionId) : undefined
         let resolvingAddon: string | undefined
         let operation: ModuleOperation | undefined
         let controller: AbortController | undefined
         let timer: ReturnType<typeof setTimeout> | undefined
         const activationId = packet.activationId
+        const modManagedLoad = packet.operation === 'load' && packet.modManaged === true
         const cleanup = () => {
             cancelActivation(activationId)
             void requestModuleRuntime('dispose', { activationId }, authToken).catch(() => {})
@@ -135,11 +140,12 @@ export function registerAddonModuleTransport(
                 return
             }
             controller = new AbortController()
-            operation = { deadline, signal: controller.signal }
+            const requestController = controller
+            operation = { deadline, signal: requestController.signal }
             const requests = pending.get(activationId) ?? new Set<AbortController>()
-            requests.add(controller)
+            requests.add(requestController)
             pending.set(activationId, requests)
-            timer = setTimeout(cleanup, Math.max(1, deadline - Date.now()))
+            timer = setTimeout(() => requestController.abort(), Math.max(1, deadline - Date.now()))
             if (packet.operation === 'load-local') {
                 if (typeof packet.addonId !== 'string' || typeof packet.alias !== 'string' || typeof packet.sha256 !== 'string') throwModuleError()
                 const bytes = await readLocalModuleBytes(packet.addonId, packet.alias, packet.sha256)
@@ -172,40 +178,47 @@ export function registerAddonModuleTransport(
                 const resolution = await requestModuleRuntime<Resolution>('resolve', { releaseBinding, activationId }, authToken, operation)
                 assertModuleOperation(operation)
                 await assertAddonCurrent(authToken, addon, fingerprint, operation)
-                activations.set(packet.activationId, { addon, fingerprint, sessionId, resolution })
-                ack({ ok: true, value: resolution })
+                const modManagedSessionKey = packet.modManaged === true && resolution.supportsModLifecycle === true ? sessionKey : undefined
+                if (!modManagedSessionKey) activations.set(activationId, { addon, fingerprint, sessionId, resolution })
+                ack({ ok: true, value: { ...resolution, modManagedSessionKey } })
                 return
             }
-            const entry = activations.get(packet.activationId)
-            if (!entry || entry.sessionId !== sessionId) throwModuleError('aborted')
-            const active = entry
-            await assertAddonCurrent(authToken, active.addon, active.fingerprint, operation)
-            if (typeof packet.alias !== 'string' || !Object.hasOwn(active.resolution.descriptors, packet.alias)) throwModuleError('undeclared-module')
-            const alias = packet.alias
-            const descriptor = active.resolution.descriptors[alias]
-            const { releaseBinding } = await bindInstalledAddon(active.addon, authToken, operation)
-            assertModuleOperation(operation)
-            await assertAddonCurrent(authToken, active.addon, active.fingerprint, operation)
             if (packet.operation !== 'load') throwModuleError('access-denied')
+            const active = activations.get(activationId)
+            if (active ? active.sessionId !== sessionId : !modManagedLoad || !sessionKey || sessionKey !== packet.modManagedSessionKey)
+                throwModuleError('aborted')
+            if (typeof packet.alias !== 'string') throwModuleError('undeclared-module')
+            const alias = packet.alias
+            const descriptor = active?.resolution.descriptors[alias]
+            if (active && !Object.hasOwn(active.resolution.descriptors, alias)) throwModuleError('undeclared-module')
+            const versionId = descriptor?.versionId ?? packet.versionId
+            if (typeof versionId !== 'string') throwModuleError()
+            const addon = active?.addon ?? (typeof packet.addonId === 'string' ? await readAddon(packet.addonId) : undefined)
+            if (!addon || !Object.hasOwn(addon.securityManifest.modules, alias)) throwModuleError('undeclared-module')
+            const fingerprint = active?.fingerprint ?? getAddonFingerprint(addon)
+            await assertAddonCurrent(authToken, addon, fingerprint, operation)
+            const { releaseBinding } = await bindInstalledAddon(addon, authToken, operation)
+            assertModuleOperation(operation)
+            await assertAddonCurrent(authToken, addon, fingerprint, operation)
             const permission = await requestModuleRuntime<{ approval: string; descriptor: Descriptor }>(
                 'approval',
                 {
                     releaseBinding,
                     activationId: packet.activationId,
                     alias,
-                    versionId: descriptor.versionId,
+                    versionId,
                 },
                 authToken,
                 operation,
             )
             assertModuleOperation(operation)
-            await assertAddonCurrent(authToken, active.addon, active.fingerprint, operation)
-            if (permission.descriptor.sha256 !== descriptor.sha256 || permission.descriptor.versionId !== descriptor.versionId)
+            await assertAddonCurrent(authToken, addon, fingerprint, operation)
+            if (permission.descriptor.sha256 !== (descriptor?.sha256 ?? packet.sha256) || permission.descriptor.versionId !== versionId)
                 throwModuleError('integrity-mismatch')
-            if (activations.get(packet.activationId) !== active) throwModuleError('aborted')
+            if (active && activations.get(activationId) !== active) throwModuleError('aborted')
             ack({ ok: true, value: { approval: permission.approval } })
         } catch (error) {
-            if (resolvingAddon || operation?.signal.aborted || (operation && Date.now() >= operation.deadline)) cleanup()
+            if (resolvingAddon) cleanup()
             const message = error instanceof Error ? error.message : ''
             ack({ ok: false, error: message.startsWith('PulseSync modules: ') ? message.slice(19) : 'unavailable' })
         } finally {
@@ -221,7 +234,7 @@ export function registerAddonModuleTransport(
     })
     socket.once('disconnect', async () => {
         clearInterval(statusTimer)
-        const activationIds = new Set([...pending.keys(), ...activations.keys()])
+        const activationIds = [...activations.keys()]
         for (const requests of pending.values()) {
             for (const controller of requests) controller.abort()
         }

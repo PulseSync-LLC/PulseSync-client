@@ -156,7 +156,7 @@ const ThemeInfo: React.FC<Props> = ({
 }) => {
     const { t } = useTranslation()
     const { isExperimentEnabled, loading: experimentsLoading } = useExperiments()
-    const { Modals, openModal, setModalState } = useModalContext()
+    const { Modals, openModal } = useModalContext()
     const { refreshAddons, user } = React.useContext(userContext)
     const nav = useNavigate()
     const fallbackBanner = staticAsset('assets/images/no_themeBackground.png')
@@ -361,14 +361,7 @@ const ThemeInfo: React.FC<Props> = ({
                   },
               ]
             : []),
-        ...createContextMenuActions(
-            { showDirectory: true, showExport: true, showDelete: true },
-            addon,
-            { Modals, openModal, setModalState },
-            refreshAddons,
-        )
-            .filter(item => item.show && item.icon)
-            .map((item, index) => ({ key: `management-${index}`, label: item.label, icon: item.icon, onClick: item.onClick })),
+        ...createContextMenuActions({ showDirectory: true, showExport: true, showDelete: true }, addon, { Modals, openModal }, refreshAddons),
     ]
     return (
         <div className={s.summary}>

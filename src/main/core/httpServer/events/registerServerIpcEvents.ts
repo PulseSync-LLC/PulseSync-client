@@ -23,6 +23,8 @@ interface RegisterServerIpcEventsOptions {
     sendExtensions: () => Promise<number>
     sendPremiumUserToClients: (args: any) => void
     getCurrentTrack: () => number
+    runAddonSettingsAction: (addonId: unknown, actionId: unknown) => Promise<boolean>
+    setAddonSettingsSecret: (addonId: unknown, key: unknown, value: unknown) => Promise<boolean>
 }
 
 export const registerServerIpcEvents = ({
@@ -35,6 +37,8 @@ export const registerServerIpcEvents = ({
     sendExtensions,
     sendPremiumUserToClients,
     getCurrentTrack,
+    runAddonSettingsAction,
+    setAddonSettingsSecret,
 }: RegisterServerIpcEventsOptions) => {
     ipcMain.on(MainEvents.WEBSOCKET_START, async () => {
         if (isAppDev && !state.get('settings.devSocket')) return
@@ -62,6 +66,8 @@ export const registerServerIpcEvents = ({
         sendPremiumUserToClients(args)
     })
 
+    ipcMain.handle(MainEvents.RUN_ADDON_SETTINGS_ACTION, (_event, addonId, actionId) => runAddonSettingsAction(addonId, actionId))
+    ipcMain.handle(MainEvents.SET_ADDON_SETTINGS_SECRET, (_event, addonId, key, value) => setAddonSettingsSecret(addonId, key, value))
     ipcMain.on(MainEvents.PLAYER_SUBSCRIPTIONS, setPlayerSubscriptions)
     ipcMain.on(MainEvents.GET_TRACK_INFO, () => {
         const recipients = getCurrentTrack()

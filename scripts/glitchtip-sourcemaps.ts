@@ -4,31 +4,61 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { getDesktopErrorTrackingRelease, getRendererErrorTrackingRelease } from '../src/common/errorTrackingRelease.js'
-import { fetchWithRetry } from './network-retry.js'
+import { fetchWithRetry, isTransientNetworkError, retryNetworkOperation } from './network-retry.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const stagingRoot = path.resolve(__dirname, '..', '.glitchtip-sourcemaps')
 const desktopStagingRoot = path.join(stagingRoot, 'desktop')
 const rendererStagingRoot = path.join(stagingRoot, 'renderer')
-const bundledSentryCliPath = path.resolve(__dirname, '..', 'node_modules', '@sentry', 'cli', 'bin', 'sentry-cli')
+const bundledSentryCliPath = path.resolve(__dirname, '..', 'node_modules', 'sentry', 'dist', 'bin.cjs')
 const sourceMapExtensions = new Set(['.js', '.cjs', '.mjs', '.map'])
 
 const sourceMapsEnabled = (): boolean => process.env.GLITCHTIP_SOURCEMAPS === '1'
 const uploadEnabled = (): boolean => process.env.GLITCHTIP_SOURCEMAPS_UPLOAD === '1'
 
-function runSentryCli(args: string[]): void {
+class SentryCliError extends Error {
+    constructor(
+        exitCode: number | null,
+        readonly retryable: boolean,
+    ) {
+        super(`Sentry CLI failed with exit code ${exitCode ?? 'unknown'}`)
+    }
+}
+
+function runSentryCli(args: string[], overrideArgs: string[]): void {
     const override = process.env.SENTRY_CLI_PATH?.trim()
     const command = override || process.execPath
-    const commandArgs = override ? args : [bundledSentryCliPath, ...args]
+    const commandArgs = override ? overrideArgs : [bundledSentryCliPath, ...args]
 
     const result = spawnSync(command, commandArgs, {
-        env: process.env,
-        stdio: 'inherit',
+        env: override
+            ? process.env
+            : {
+                  ...process.env,
+                  SENTRY_HOST: process.env.SENTRY_URL?.trim(),
+                  SENTRY_AUTH_TOKEN: process.env.SENTRY_AUTH_TOKEN?.trim(),
+                  SENTRY_ORG: process.env.SENTRY_ORG?.trim(),
+                  SENTRY_PROJECT: process.env.SENTRY_PROJECT?.trim(),
+                  SENTRY_FORCE_ENV_TOKEN: '1',
+                  SENTRY_CLI_NO_TELEMETRY: '1',
+              },
+        stdio: ['inherit', 'inherit', 'pipe'],
+        encoding: 'utf8',
+        maxBuffer: 10 * 1024 * 1024,
     })
+    if (result.stderr) process.stderr.write(result.stderr)
     if (result.error) throw result.error
-    if (result.status !== 0) {
-        throw new Error(`Sentry CLI failed with exit code ${result.status ?? 'unknown'}`)
-    }
+    if (result.signal) throw new Error(`Sentry CLI terminated by ${result.signal}`)
+    if (result.status === 0) return
+
+    const status = /(?:\bHTTP(?:\/\d(?:\.\d)?)?\s+(?:status\s*:\s*)?|\b(?:status(?: code)?|failed)\s*:\s*)([45]\d\d)\b/iu.exec(result.stderr)?.[1]
+    const retryable = status
+        ? isTransientNetworkError({ status: Number(status) })
+        : result.status === 30 ||
+          result.status === 31 ||
+          result.status === 32 ||
+          (result.status === 1 && isTransientNetworkError({ message: result.stderr }))
+    throw new SentryCliError(result.status, retryable)
 }
 
 function copySourceMapArtifacts(
@@ -173,7 +203,7 @@ function prepareSourceMaps(
     targets: Array<{ destinationDirectory: string; include?: (relativePath: string) => boolean; name: string; required?: boolean }>,
 ): void {
     normalizeSourceMapSources(sourceDirectory)
-    runSentryCli(['sourcemaps', 'inject', sourceDirectory])
+    runSentryCli(['sourcemap', 'inject', sourceDirectory], ['sourcemaps', 'inject', sourceDirectory])
 
     for (const target of targets) {
         const copied = copySourceMapArtifacts(sourceDirectory, target.destinationDirectory, target.include)
@@ -255,22 +285,29 @@ async function uploadStagedSourceMaps(stagedComponentRoot: string, release: stri
 
     await ensureGlitchTipRelease(release)
     for (const target of uploadTargets) {
-        runSentryCli([
-            'sourcemaps',
-            'upload',
-            target.directory,
-            '--release',
-            release,
-            '--org',
-            process.env.SENTRY_ORG!.trim(),
-            '--project',
-            process.env.SENTRY_PROJECT!.trim(),
-            '--dist',
-            target.dist,
-            '--url-prefix',
-            getUrlPrefix(target.dist),
-            '--validate',
-        ])
+        const uploadArgs = ['--release', release, '--dist', target.dist, '--url-prefix', getUrlPrefix(target.dist)]
+        await retryNetworkOperation(
+            async () =>
+                runSentryCli(
+                    ['sourcemap', 'upload', target.directory, ...uploadArgs, '--no-wait'],
+                    [
+                        'sourcemaps',
+                        'upload',
+                        target.directory,
+                        ...uploadArgs,
+                        '--org',
+                        process.env.SENTRY_ORG!.trim(),
+                        '--project',
+                        process.env.SENTRY_PROJECT!.trim(),
+                        '--validate',
+                    ],
+                ),
+            {
+                label: `GlitchTip source map upload for ${release} (${target.dist})`,
+                baseDelayMs: 2_000,
+                shouldRetry: error => (error instanceof SentryCliError ? error.retryable : isTransientNetworkError(error)),
+            },
+        )
     }
 
     console.log(`Uploaded GlitchTip source maps for ${release}: ${uploadTargets.map(target => target.dist).join(', ')}`)

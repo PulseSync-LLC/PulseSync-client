@@ -46,6 +46,7 @@ export class ListeningConnection {
     friendRooms = false
     ownerSuccession = false
     multiParticipantSuccession = false
+    roomOwnershipTransfer = false
     get diagnostics() {
         return {
             rttMs: this.serverClock.rttMs,
@@ -211,6 +212,7 @@ export class ListeningConnection {
                     this.friendRooms = session.friendRooms === true
                     this.ownerSuccession = session.ownerSuccession === true
                     this.multiParticipantSuccession = session.multiParticipantSuccession === true
+                    this.roomOwnershipTransfer = session.roomOwnershipTransfer === true
                     logListening('session:ready', { roomId: this.room?.roomId ?? this.resumableRoomId })
                     this.scheduleRenew(ticket.renewAtMonotonicMs, generation)
                     resolve()
@@ -437,6 +439,7 @@ export class ListeningConnection {
         this.friendRooms = false
         this.ownerSuccession = false
         this.multiParticipantSuccession = false
+        this.roomOwnershipTransfer = false
         this.resumableRoomId = null
         const socket = this.socket
         this.socket = undefined

@@ -62,9 +62,8 @@ function readStaticPropertyName(node: JavaScriptNode): string | null {
     const key = node.type === 'Property' ? node.key : node.type === 'MemberExpression' ? node.property : null
     if (!isJavaScriptNode(key)) return null
 
-    if (key.type === 'Identifier' && typeof key.name === 'string') return key.name
-    if (key.type === 'Literal' && typeof key.value === 'string') return key.value
-    return null
+    if (key.type === 'Identifier' && typeof key.name === 'string') return node.computed ? null : key.name
+    return readStaticString(key)
 }
 
 function readStaticString(node: unknown): string | null {
@@ -96,9 +95,41 @@ function isExecutableMarkup(value: string): boolean {
     )
 }
 
-function isExecutableAttribute(name: string, value: string): boolean {
+// DOM event handler properties from lib.dom.d.ts and Chromium extensions. Attribute writes use the stricter markup policy.
+const eventHandlerProperties = new Set(
+    `
+    onabort onaddsourcebuffer onaddtrack onafterprint onanimationcancel onanimationend onanimationiteration onanimationstart
+    onaudioprocess onauxclick onbeforecopy onbeforecut onbeforeinput onbeforematch onbeforepaste onbeforeprint onbeforetoggle
+    onbeforeunload onbeforexrselect onblocked onblur onboundary onbufferedamountlow oncancel oncanplay oncanplaythrough onchange onclick
+    onclose onclosing oncommand oncomplete onconnect onconnecting onconnectionstatechange oncontentvisibilityautostatechange oncontextlost
+    oncontextmenu oncontextrestored oncontrollerchange oncopy oncuechange oncurrententrychange oncut ondataavailable ondatachannel
+    ondblclick ondequeue ondevicechange ondevicemotion ondeviceorientation ondeviceorientationabsolute ondisconnect ondispose ondrag
+    ondragend ondragenter ondragleave ondragover ondragstart ondrop ondurationchange onemptied onencrypted onend onended onenter
+    onenterpictureinpicture onerror onexit onfinish onfocus onfocusin onfocusout onformdata onfreeze onfullscreenchange onfullscreenerror
+    ongamepadconnected ongamepaddisconnected ongatheringstatechange ongotpointercapture onhashchange onicecandidate onicecandidateerror
+    oniceconnectionstatechange onicegatheringstatechange oninput oninvalid onkeydown onkeypress onkeystatuseschange onkeyup
+    onlanguagechange onleavepictureinpicture onload onloadeddata onloadedmetadata onloadend onloading onloadingdone onloadingerror
+    onloadstart onlostpointercapture onmark onmessage onmessageerror onmidimessage onmousedown onmouseenter onmouseleave onmousemove
+    onmouseout onmouseover onmouseup onmousewheel onmute onnavigate onnavigateerror onnavigatesuccess onnegotiationneeded onoffline
+    ononline onopen onorientationchange onoverscroll onpagehide onpagereveal onpageshow onpageswap onpaste onpause onpayerdetailchange
+    onpaymentmethodchange onplay onplaying onpointercancel onpointerdown onpointerenter onpointerleave onpointerlockchange
+    onpointerlockerror onpointermove onpointerout onpointerover onpointerrawupdate onpointerup onpopstate onprioritychange
+    onprocessorerror onprogress onratechange onreadystatechange onrejectionhandled onrelease onremove onremovesourcebuffer onremovetrack
+    onreset onresize onresourcetimingbufferfull onresume onscroll onscrollend onscrollsnapchange onscrollsnapchanging onsearch
+    onsecuritypolicyviolation onseeked onseeking onselect onselectedcandidatepairchange onselectionchange onselectstart
+    onshippingaddresschange onshippingoptionchange onshow onsignalingstatechange onslotchange onsourceclose onsourceended onsourceopen
+    onstalled onstart onstatechange onstop onstorage onsubmit onsuccess onsuspend ontimeout ontimeupdate ontoggle ontonechange ontrack
+    ontransitioncancel ontransitionend ontransitionrun ontransitionstart onuncapturederror onunhandledrejection onunload onunmute onupdate
+    onupdateend onupdatefound onupdatestart onupgradeneeded onversionchange onvisibilitychange onvoiceschanged onvolumechange onwaiting
+    onwaitingforkey onwebkitanimationend onwebkitanimationiteration onwebkitanimationstart onwebkitfullscreenchange
+    onwebkitfullscreenerror onwebkittransitionend onwheel
+    `.trim().split(/\s+/),
+)
+
+function isExecutableAttribute(name: string, value: string, property = false): boolean {
     const normalizedName = name.toLowerCase()
-    if (normalizedName.startsWith('on') || normalizedName === 'srcdoc') return true
+    if (normalizedName.startsWith('on')) return !property || eventHandlerProperties.has(normalizedName)
+    if (normalizedName === 'srcdoc') return true
     return ['href', 'src', 'action', 'formaction', 'xlink:href'].includes(normalizedName) && /^\s*javascript\s*:/i.test(value)
 }
 
@@ -147,7 +178,9 @@ function findBlockedIsolatedCapability(root: JavaScriptNode): string | null {
             reason = `executable markup through ${propertyName} is not allowed`
             return
         }
-        if (isExecutableAttribute(propertyName, value)) reason = `executable DOM property ${propertyName} is not allowed`
+        if (isExecutableAttribute(propertyName, value, true)) {
+            reason = `executable DOM property ${propertyName} is not allowed`
+        }
     })
 
     return reason

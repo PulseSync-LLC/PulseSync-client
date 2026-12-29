@@ -10,6 +10,8 @@ import { MdErrorOutline, MdFavorite, MdFavoriteBorder, MdFolderOpen, MdMoreHoriz
 
 import config from '@common/appConfig'
 import { CLIENT_EXPERIMENTS, useExperiments } from '@app/providers/experiments'
+import { useModalContext } from '@app/providers/modal'
+import { createContextMenuActions } from '@features/context_menu_themes/sectionConfig'
 import { isAddonAuthor, isRestrictedLegacyAddon } from '@entities/addon/lib/legacyAddonRestrictions'
 import LegacyAddonRestrictionBadge from '@entities/addon/ui/LegacyAddonRestrictionBadge'
 import userContext from '@entities/user/model/context'
@@ -103,7 +105,8 @@ export default function AddonCard({
 }: Props) {
     const { t } = useTranslation()
     const { isExperimentEnabled, loading: experimentsLoading } = useExperiments()
-    const { user } = React.useContext(userContext)
+    const { Modals, openModal } = useModalContext()
+    const { refreshAddons, user } = React.useContext(userContext)
     const addonNameId = React.useId()
     const organizerButtonRef = React.useRef<HTMLButtonElement>(null)
     const [organizerOpen, setOrganizerOpen] = React.useState(false)
@@ -152,6 +155,7 @@ export default function AddonCard({
             key: 'category',
             label: t('extensions.organization.moveToCategory'),
             icon: <MdFolderOpen />,
+            divider: true,
             children: [
                 {
                     key: 'category-none',
@@ -169,6 +173,7 @@ export default function AddonCard({
                 })),
             ],
         },
+        ...createContextMenuActions({ showDelete: true }, addon, { Modals, openModal }, refreshAddons),
     ]
 
     return (

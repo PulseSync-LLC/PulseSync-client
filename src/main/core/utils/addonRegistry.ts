@@ -62,7 +62,7 @@ export const resolveAddonDirectory = (ref: unknown): string => {
     if (!raw || !isAddonInventoryEntry(raw)) return ''
 
     const directPath = path.join(getAddonsRoot(), raw)
-    if (fs.existsSync(directPath) && fs.statSync(directPath).isDirectory()) {
+    if (fs.statSync(directPath, { throwIfNoEntry: false })?.isDirectory()) {
         return raw
     }
 

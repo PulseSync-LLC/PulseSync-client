@@ -259,7 +259,7 @@ const createPulseSyncDesktopApi = (): PulseSyncDesktopApi => ({
         setCloudPendingDelete: (session, pending) => ipcRenderer.invoke(MainEvents.SET_CLOUD_PENDING_DELETE, session, pending),
         rememberCloudBaseline: (session, snapshot) => ipcRenderer.invoke(MainEvents.REMEMBER_CLOUD_BASELINE, session, snapshot),
         applyCloudSnapshot: (session, snapshot, expected) => ipcRenderer.invoke(MainEvents.APPLY_CLOUD_SNAPSHOT, session, snapshot, expected),
-        onCloudAddonApplied: listener => subscribePayload(RendererEvents.CLOUD_ADDON_SETTINGS_APPLIED, listener),
+        onAddonSettingsChanged: listener => subscribePayload(RendererEvents.ADDON_SETTINGS_CHANGED, listener),
         getSnapshot: async () => {
             const [mod, startWithMusic] = await Promise.all([
                 ipcRenderer.invoke(MainEvents.GET_INSTALLED_MOD_STATE),
@@ -327,7 +327,7 @@ const createPulseSyncDesktopApi = (): PulseSyncDesktopApi => ({
 
         getSubcomponentsMeta: () => ipcRenderer.invoke(MainEvents.GET_SUBCOMPONENTS_META),
 
-        createLogArchive: () => ipcRenderer.send(MainEvents.GET_LOG_ARCHIVE),
+        createLogArchive: () => ipcRenderer.invoke(MainEvents.GET_LOG_ARCHIVE),
 
         startWebsocket: () => ipcRenderer.send(MainEvents.WEBSOCKET_START),
 
@@ -453,6 +453,8 @@ const createPulseSyncDesktopApi = (): PulseSyncDesktopApi => ({
     },
 
     addons: {
+        runSettingsAction: (addonId, actionId) => ipcRenderer.invoke(MainEvents.RUN_ADDON_SETTINGS_ACTION, addonId, actionId),
+        setSettingsSecret: (addonId, key, value) => ipcRenderer.invoke(MainEvents.SET_ADDON_SETTINGS_SECRET, addonId, key, value),
         getRecoverySnapshot: () => ipcRenderer.invoke(MainEvents.GET_ADDON_RECOVERY),
         retryRecovery: request => ipcRenderer.invoke(MainEvents.RETRY_ADDON_RECOVERY, request),
         onRecoveryChange: listener => subscribePayload(RendererEvents.ADDON_RECOVERY_CHANGED, listener),
@@ -517,7 +519,8 @@ const createPulseSyncDesktopApi = (): PulseSyncDesktopApi => ({
             createSchema: (targetPath, content) => ipcRenderer.invoke(MainEvents.ADDON_SCHEMA_CREATE, targetPath, content),
             readText: (targetPath, encoding) => ipcRenderer.invoke(MainEvents.ADDON_FILE_READ_TEXT, targetPath, encoding),
 
-            writeText: (targetPath, content) => ipcRenderer.invoke(MainEvents.ADDON_FILE_WRITE_TEXT, targetPath, content),
+            writeText: (targetPath, content, mergeSettings) =>
+                ipcRenderer.invoke(MainEvents.ADDON_FILE_WRITE_TEXT, targetPath, content, mergeSettings),
 
             readBase64: targetPath => ipcRenderer.invoke(MainEvents.ADDON_FILE_READ_BASE64, targetPath),
 

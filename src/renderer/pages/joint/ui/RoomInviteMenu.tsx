@@ -6,7 +6,7 @@ import { Avatar } from '@pulsesync/uikit/data-display'
 import { Skeleton } from '@pulsesync/uikit/feedback'
 import { Input } from '@pulsesync/uikit/inputs'
 import { useTranslation } from 'react-i18next'
-import { MdCheck, MdExpandMore, MdSearch, MdSend } from 'react-icons/md'
+import { MdCheck, MdPersonAddAlt, MdSearch, MdSend } from 'react-icons/md'
 
 import { friendshipListsRevision, MY_FRIENDSHIPS, readCachedFriends, refreshExpiredFriendshipLists } from '@features/friendships/api'
 import { getAvatarMediaUrls } from '@shared/lib/mediaVariants'
@@ -119,17 +119,16 @@ export default function RoomInviteMenu({ disabled, participants, onInviteFriend 
         <>
             <Button
                 type="button"
-                variant="secondary"
+                variant="primary"
                 size="sm"
                 uppercase={false}
-                icon={<MdExpandMore className={styles.inviteChevron} aria-hidden="true" />}
-                iconPosition="right"
+                icon={<MdPersonAddAlt aria-hidden="true" />}
                 className={styles.inviteTrigger}
                 popoverTarget={panelId}
                 aria-expanded={open}
                 disabled={disabled && !open}
             >
-                {t('pages.joint.ui.inviteMenu')}
+                {t('header.notifications.inviteShort')}
             </Button>
             <div
                 id={panelId}
@@ -195,11 +194,11 @@ export default function RoomInviteMenu({ disabled, participants, onInviteFriend 
                         {friends.map(user => {
                             const name = user.nickname || user.username
                             const avatar = getAvatarMediaUrls({ hash: user.avatarHash, ext: user.avatarType })
-                            const sent = sentUntil[user.id] !== undefined
                             const inRoom = participants.some(participant => participant.userId === user.id)
+                            const sent = !inRoom && sentUntil[user.id] !== undefined
                             const detail =
-                                sent || inRoom
-                                    ? t(sent ? 'pages.joint.ui.inviteSent' : 'pages.joint.ui.inviteInRoom')
+                                inRoom || sent
+                                    ? t(inRoom ? 'pages.joint.ui.inviteInRoom' : 'pages.joint.ui.inviteSent')
                                     : name === user.username
                                       ? null
                                       : `@${user.username}`
@@ -224,7 +223,7 @@ export default function RoomInviteMenu({ disabled, participants, onInviteFriend 
                                             <span>{name}</span>
                                             {detail && <small>{detail}</small>}
                                         </span>
-                                        {sent ? <MdCheck aria-hidden="true" /> : <MdSend aria-hidden="true" />}
+                                        {inRoom || sent ? <MdCheck aria-hidden="true" /> : <MdSend aria-hidden="true" />}
                                     </button>
                                 </li>
                             )

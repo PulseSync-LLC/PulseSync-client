@@ -54,6 +54,8 @@
 }
 
 .titleLarge {
+    margin: 0;
+
     font-size: 20px;
     font-weight: 900;
 
@@ -177,6 +179,65 @@
     padding-right: 2px;
 
     overflow: auto;
+}
+
+.giveawayList,
+.prizeForm {
+    display: grid;
+
+    gap: 8px;
+
+    min-width: 0;
+}
+
+.prizeHeading {
+    margin: 0;
+
+    font-size: 15px;
+}
+
+.prizeActions {
+    display: flex;
+
+    flex-wrap: wrap;
+
+    gap: 8px;
+}
+
+.prizeForm {
+    font-size: 12px;
+
+    color: var(--text-secondary);
+
+    label {
+        display: grid;
+
+        gap: 4px;
+
+        min-width: 0;
+    }
+
+    input {
+        box-sizing: border-box;
+
+        width: 100%;
+        min-width: 0;
+        min-height: 32px;
+
+        padding: 4px 8px;
+
+        color: var(--text-primary);
+
+        background: var(--surface-elevated);
+        border: 1px solid var(--border-hover);
+        border-radius: 8px;
+    }
+}
+
+.prizeForm input:focus-visible,
+.prizeActions button:focus-visible {
+    outline: 2px solid var(--text-primary);
+    outline-offset: 2px;
 }
 
 .skeletonList {
@@ -353,6 +414,8 @@
 }
 
 .title {
+    margin: 0;
+
     font-size: 14px;
     font-weight: 900;
 
@@ -441,7 +504,7 @@
     font-size: 11px;
     font-weight: 800;
 
-    color: var(--text-muted);
+    color: var(--text-secondary);
 
     span {
         min-width: 0;
@@ -488,6 +551,7 @@
 }
 
 .action,
+.prizeSecondary,
 .actionEntered,
 .actionMuted {
     display: inline-flex;
@@ -517,6 +581,17 @@
     border-radius: 8px;
 
     transition: var(--transition);
+}
+
+.prizeSecondary {
+    background: var(--border);
+    border-color: var(--border-hover);
+
+    &:disabled {
+        color: var(--text-muted);
+
+        cursor: default;
+    }
 }
 
 .action {

@@ -45,7 +45,10 @@
             "start": "Start"
         },
         "createWindow": {
-            "fileNotFound": "File not found: {{path}}"
+            "fileNotFound": "File not found: {{path}}",
+            "recoveryFailed": "PulseSync could not restore its window.",
+            "restartClient": "Restart PulseSync",
+            "exitClient": "Exit"
         },
         "discordRpc": {
             "discordRpc": "Discord RPC",

@@ -501,9 +501,10 @@ export async function createWindow(
     let rendererLoading = false
     let rendererAttempts = 0
     const activateMainRenderer = async (source: MainRendererSource): Promise<boolean> => {
-        if (isRendererSuspended()) {
+        if (isRendererSuspended() || rendererLoading) {
             return false
         }
+        rendererLoading = true
         const previousSource = mainRendererSource
         try {
             mainRendererSource = await loadMainWindowRenderer(rendererWindow, { update: source })
@@ -513,6 +514,8 @@ export async function createWindow(
                 mainRendererSource = await loadMainWindowRenderer(rendererWindow, { source: previousSource })
             }
             throw error
+        } finally {
+            rendererLoading = false
         }
         return true
     }
@@ -524,6 +527,12 @@ export async function createWindow(
             !isAppQuitting &&
             !getUpdater().isBusy() &&
             !isInstalledModMutationInProgress(),
+        canRecover: () => mainRendererSource !== null && !rendererLoading && !isAppQuitting,
+        recover: async hash => {
+            const source = mainRendererSource
+            if (!source) throw new Error('No active main renderer to restore')
+            await loadMainWindowRenderer(rendererWindow, { source, restoreHash: hash })
+        },
         restore: async hash => {
             try {
                 await loadMainWindowRenderer(rendererWindow, { source: mainRendererSource ?? undefined, restoreHash: hash })

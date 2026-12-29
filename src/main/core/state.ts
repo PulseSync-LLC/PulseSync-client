@@ -15,6 +15,7 @@ class State {
                 ...snapshot,
                 tokens: snapshot.tokens ? '[redacted]' : undefined,
                 auth: snapshot.auth ? '[redacted]' : undefined,
+                addonSettingsSecretsV1: snapshot.addonSettingsSecretsV1 ? '[redacted]' : undefined,
             })
         } else {
             logger.main.info('State initialized')
