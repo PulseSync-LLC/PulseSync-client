@@ -79,7 +79,7 @@ export class ListeningController {
         reason => this.disconnected(reason),
         value => this.command(value),
         value => this.receiveSuggestion(value),
-        value => listeningUgcLink(value) && this.canRouteUgc(value, 'incoming') && this.ugcRequests.accept(value) && this.mod.sendUgcLink(value),
+        value => this.receiveUgcLink(value),
     )
     private view = disabledView()
     private window?: BrowserWindow
@@ -132,7 +132,8 @@ export class ListeningController {
             try {
                 const result = await this.connection.request('room:ugc:link', () => {
                     if (!current() || !this.canRouteUgc(message, 'outgoing') || !this.ugcRequests.accept(message)) throw new Error('FORBIDDEN')
-                    return message
+                    const metadata = this.mod.source?.ugc?.metadata
+                    return message.type === 'link' && metadata ? { ...message, metadata } : message
                 })
                 return record(result).roomId === message.roomId ? { ok: true } : { ok: false, error: 'PROTOCOL_INVALID' }
             } catch (error) {
@@ -289,6 +290,30 @@ export class ListeningController {
             performance.now() - current.capturedAtMs < 3000,
         )
     }
+    private currentUgcMetadata(ugc: ModListeningFrame['ugc']) {
+        const source = this.mod.source
+        if (!ugc?.streamId || !source?.ugc || source.items[0]?.trackId !== `ugc-${ugc.streamId}`) return
+        if (ugc.hostUserId === this.connection.userId) return this.currentUgcSource(source) ? source.ugc.metadata : undefined
+        if (
+            this.ugcSourceRole !== 'listener' ||
+            !source.ugc.requestId ||
+            source.reason ||
+            source.synchronization === 'timeout' ||
+            performance.now() - source.capturedAtMs >= 3000 ||
+            !this.acceptsSource(source)
+        )
+            return
+        return this.ugcRequests.metadata(ugc.hostUserId, source.ugc.requestId)
+    }
+    private receiveUgcLink(value: unknown): boolean {
+        if (!listeningUgcLink(value) || !this.canRouteUgc(value, 'incoming')) return false
+        if (!this.ugcRequests.accept(value, () => this.mod.sendUgcLink(value))) return false
+        if (value.type === 'link' && value.metadata) {
+            this.frame()
+            this.publish()
+        }
+        return true
+    }
     private canRouteUgc(message: ListeningUgcLink, direction: 'incoming' | 'outgoing'): boolean {
         const room = this.connection.room
         const ugc = this.ugcContext()
@@ -366,10 +391,13 @@ export class ListeningController {
         const source = this.mod.source
         const freshSource = source && performance.now() - source.capturedAtMs < 3000 ? source : undefined
         const preparing = this.targetConfirmation && !this.targetConfirmed(freshSource)
+        const ugc = freshSource?.ugc && this.ugcContext()
+        const metadata = this.currentUgcMetadata(ugc)
         return {
             ...this.view,
             userId: this.connection.userId,
             room: this.connection.room,
+            ugcMetadata: metadata && ugc?.streamId ? { ...metadata, streamId: ugc.streamId } : undefined,
             modReady: this.mod.ready,
             moderationAvailable: this.connection.moderation,
             friendRoomsAvailable: this.connection.friendRooms,
@@ -821,8 +849,12 @@ export class ListeningController {
         )
         const ugc = this.ugcContext()
         if (ugc) frame.ugc = ugc
-        this.ugcRequests.update(frame)
         if (this.mod.source?.ugc && (this.ugcSourceRole !== frame.role || !this.acceptsSource(this.mod.source))) this.mod.source = undefined
+        this.ugcRequests.update(frame, this.mod.source)
+        if (ugc && frame.role === 'listener') {
+            const metadata = this.currentUgcMetadata(ugc)
+            if (metadata) ugc.metadata = metadata
+        }
         const marker = frame.target && listeningUgcStreamId(frame.target.item.trackId)
         if (marker && marker !== ugc?.streamId) frame.target = null
         const target = frame.target
@@ -971,6 +1003,10 @@ export class ListeningController {
             previous.connection === snapshot.connection &&
             previous.userId === snapshot.userId &&
             previous.room === snapshot.room &&
+            previous.ugcMetadata?.streamId === snapshot.ugcMetadata?.streamId &&
+            previous.ugcMetadata?.title === snapshot.ugcMetadata?.title &&
+            previous.ugcMetadata?.artists === snapshot.ugcMetadata?.artists &&
+            previous.ugcMetadata?.coverUri === snapshot.ugcMetadata?.coverUri &&
             previous.modReady === snapshot.modReady &&
             previous.error === snapshot.error &&
             previous.moderationAvailable === snapshot.moderationAvailable &&

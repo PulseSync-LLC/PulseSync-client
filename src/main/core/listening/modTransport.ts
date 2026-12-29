@@ -103,7 +103,8 @@ export class ListeningModTransport {
         socket.on(LISTENING_MOD.ugcLink, (value: unknown, acknowledge: unknown) => {
             if (typeof acknowledge !== 'function') return
             const current = () => socket === this.selected && this.ugcLinks
-            if (!current() || !listeningUgcLink(value)) return acknowledge({ ok: false, error: 'FORBIDDEN' })
+            if (!current() || !listeningUgcLink(value) || (value.type === 'link' && value.metadata !== undefined))
+                return acknowledge({ ok: false, error: 'FORBIDDEN' })
             void this.onUgcLink(value, current)
                 .then(result => acknowledge(result))
                 .catch(() => acknowledge({ ok: false, error: 'UNAVAILABLE' }))
@@ -173,7 +174,10 @@ export class ListeningModTransport {
     }
     sendUgcLink(message: ListeningUgcLink): boolean {
         if (!this.ugcLinks || !this.selected) return false
-        this.selected.emit(LISTENING_MOD.ugcLink, message)
+        if (message.type === 'link') {
+            const { metadata: _metadata, ...link } = message
+            this.selected.emit(LISTENING_MOD.ugcLink, link)
+        } else this.selected.emit(LISTENING_MOD.ugcLink, message)
         return true
     }
     disable(): void {

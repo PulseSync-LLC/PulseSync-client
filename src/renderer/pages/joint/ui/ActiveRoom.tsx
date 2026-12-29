@@ -75,7 +75,7 @@ export default function ActiveRoom({ room, busy, roomFull, run, inviteCode, expi
                 ? 'buffering'
                 : (room.playback?.actual.status ?? 'waiting')
             : 'waiting'
-    const playbackLabel = t((upload && playback !== 'waiting' ? 'pages.joint.ui.uploadPlayback.' : 'pages.joint.ui.playback.') + playback)
+    const playbackLabel = t('pages.joint.ui.playback.' + playback)
     const successors =
         owner && state.ownerSuccessionAvailable && (state.multiParticipantSuccessionAvailable || room.participants.length === 2)
             ? room.participants.filter(member => member.userId !== userId && member.connection === 'online')
@@ -104,6 +104,7 @@ export default function ActiveRoom({ room, busy, roomFull, run, inviteCode, expi
                     room.playback && (
                         <RoomPlayback
                             trackId={item.trackId}
+                            ugcMetadata={state.ugcMetadata}
                             status={playback}
                             label={playbackLabel}
                             actual={room.playback.actual}

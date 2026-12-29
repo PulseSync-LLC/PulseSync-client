@@ -1,4 +1,12 @@
-import type { ListeningAction, ListeningOperation, ListeningParticipant, ListeningRoom, ModListeningSource, SuggestedTrack } from './types'
+import type {
+    ListeningAction,
+    ListeningOperation,
+    ListeningParticipant,
+    ListeningRoom,
+    ListeningUgcMetadata,
+    ModListeningSource,
+    SuggestedTrack,
+} from './types'
 
 export const listeningUuid = (value: unknown): value is string =>
     typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(value)
@@ -13,6 +21,25 @@ const oneOf = (value: unknown, values: readonly unknown[]) => values.includes(va
 const connection = (value: unknown) => oneOf(value, ['online', 'reconnecting'])
 const status = (value: unknown) => oneOf(value, ['playing', 'paused', 'buffering'])
 const reason = (value: unknown) => oneOf(value, [null, 'track_unavailable', 'playback_failed', 'device_taken_over', 'client_unavailable'])
+const ugcCover =
+    /^(?:avatars\.(?:mds\.yandex\.net|yandex\.net|yandex\.ru)|music-avatars\.music\.yandex\.net)\/get-music[\w-]*\/(?:[\w-][\w.-]*\/){1,6}%%$/u
+const ugcText = (value: unknown) =>
+    typeof value === 'string' &&
+    value.length > 0 &&
+    value.length <= 160 &&
+    value.trim() === value &&
+    !/[\p{Cc}\u2028\u2029\u202a-\u202e\u2066-\u2069]|:\/\/|\\|^\//u.test(value)
+
+export function listeningUgcMetadata(value: unknown): value is ListeningUgcMetadata {
+    const metadata = record(value)
+    return (
+        Object.keys(metadata).every(key => oneOf(key, ['title', 'artists', 'coverUri'])) &&
+        ugcText(metadata.title) &&
+        (metadata.artists === undefined || ugcText(metadata.artists)) &&
+        (metadata.coverUri === undefined ||
+            (typeof metadata.coverUri === 'string' && metadata.coverUri.length <= 512 && ugcCover.test(metadata.coverUri)))
+    )
+}
 export function listeningSuggestedTrack(value: unknown): value is SuggestedTrack {
     const track = record(value)
     const trackId = (value: unknown) => typeof value === 'string' && /^\d{1,32}$/u.test(value)
@@ -125,6 +152,7 @@ export function listeningSource(value: unknown): ModListeningSource | null {
         if (!marker || parsed.items.length !== 1 || marker.albumId !== null || !listeningUuid(parsed.ugc?.roomId) || !integer(parsed.ugc.epoch, 1))
             return null
         if (parsed.ugc.requestId !== undefined && !listeningUuid(parsed.ugc.requestId)) return null
+        if (parsed.ugc.metadata !== undefined && !listeningUgcMetadata(parsed.ugc.metadata)) return null
     }
     return parsed
 }

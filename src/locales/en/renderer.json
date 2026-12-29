@@ -1526,11 +1526,6 @@
                 "connectionTitle": "Connection",
                 "service": "Service",
                 "retryAttempt": "Attempt {{attempt}} · connecting",
-                "uploadPlayback": {
-                    "playing": "Playing the host’s upload",
-                    "paused": "Host’s upload paused",
-                    "buffering": "Loading the host’s upload"
-                },
                 "playback": {
                     "playing": "Music is playing",
                     "paused": "Paused",

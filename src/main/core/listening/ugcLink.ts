@@ -1,6 +1,6 @@
-import { listeningUuid, record } from '@common/listening/validation'
+import { listeningUgcMetadata, listeningUuid, record } from '@common/listening/validation'
 
-import type { ListeningUgcLink, ModListeningFrame } from '@common/listening/types'
+import type { ListeningUgcLink, ListeningUgcMetadata, ModListeningFrame, ModListeningSource } from '@common/listening/types'
 
 const storageUrl = /^https:\/\/(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+storage\.yandex\.net\/[^/?#]/i
 const streamUrl = /^https:\/\/strm-[a-z0-9]+-\d+\.strm\.yandex\.net\/music-v2\/raw\/ysign\d+=[\w,=.-]+\/[\w-]+(?:\.\d+)?\/\d+\.mp3(?:\?|$)/
@@ -21,6 +21,7 @@ function validUgcUrl(value: unknown): boolean {
 
 export function listeningUgcLink(value: unknown): value is ListeningUgcLink {
     const message = record(value)
+    const withMetadata = message.type === 'link' && message.metadata !== undefined
     if (
         !listeningUuid(message.roomId) ||
         typeof message.epoch !== 'number' ||
@@ -32,14 +33,14 @@ export function listeningUgcLink(value: unknown): value is ListeningUgcLink {
         !message.peerId.length ||
         message.peerId.length > 128 ||
         message.peerId.trim() !== message.peerId ||
-        Object.keys(message).length !== (message.type === 'unavailable' ? 6 : 7)
+        Object.keys(message).length !== (message.type === 'unavailable' ? 6 : withMetadata ? 8 : 7)
     )
         return false
     switch (message.type) {
         case 'request':
             return message.transport === 'raw'
         case 'link':
-            return validUgcUrl(message.url)
+            return validUgcUrl(message.url) && (!withMetadata || listeningUgcMetadata(message.metadata))
         case 'unavailable':
             return true
         default:
@@ -48,16 +49,20 @@ export function listeningUgcLink(value: unknown): value is ListeningUgcLink {
 }
 
 export class UgcLinkRequests {
-    private readonly peers = new Map<string, { requestId: string; expiresAt: number; received?: boolean }>()
+    private readonly peers = new Map<string, { requestId: string; expiresAt: number; received?: boolean; metadata?: ListeningUgcMetadata }>()
     private scope?: string
 
-    update(frame?: ModListeningFrame): void {
+    update(frame?: ModListeningFrame, source?: ModListeningSource): void {
         const ugc = frame?.ugc
-        const scope = frame && ugc?.streamId ? JSON.stringify([frame.roomId, frame.epoch, ugc.hostUserId, ugc.streamId]) : undefined
+        const scope = frame && ugc?.streamId ? JSON.stringify([frame.roomId, frame.epoch, frame.role, ugc.hostUserId, ugc.streamId]) : undefined
         if (!scope || scope !== this.scope) this.peers.clear()
         this.scope = scope
         if (ugc && frame?.role === 'host') {
             for (const peer of this.peers.keys()) if (!ugc.listenerIds.includes(peer)) this.peers.delete(peer)
+        } else if (ugc && frame?.role === 'listener') {
+            const current = this.peers.get(ugc.hostUserId)
+            if (current && (current.requestId !== source?.ugc?.requestId || source.reason || source.synchronization === 'timeout'))
+                this.peers.delete(ugc.hostUserId)
         }
     }
 
@@ -66,17 +71,24 @@ export class UgcLinkRequests {
         return current?.requestId === requestId && current.received === true
     }
 
-    accept(message: ListeningUgcLink): boolean {
+    metadata(hostUserId: string, requestId: string): ListeningUgcMetadata | undefined {
+        const current = this.peers.get(hostUserId)
+        return current?.requestId === requestId && current.received ? current.metadata : undefined
+    }
+
+    accept(message: ListeningUgcLink, deliver?: () => boolean): boolean {
         if (!this.scope) return false
         const { peerId, requestId } = message
         const current = this.peers.get(peerId)
         if (message.type === 'request') {
-            if (current?.requestId === requestId) return false
+            if (current?.requestId === requestId || (deliver && !deliver())) return false
             this.peers.set(peerId, { requestId, expiresAt: performance.now() + 15000 })
             return true
         }
         if (!current || current.requestId !== requestId || current.received !== undefined || performance.now() >= current.expiresAt) return false
+        if (deliver && !deliver()) return false
         current.received = message.type === 'link'
+        if (message.type === 'link') current.metadata = message.metadata
         return true
     }
 }
