@@ -1006,7 +1006,14 @@
         "uploadBanner": "Загрузить баннер"
     },
     "desktopAnnouncement": {
+        "category": {
+            "maintenance": "Технические работы",
+            "news": "Новости",
+            "update": "Обновление",
+            "warning": "Предупреждение"
+        },
         "close": "Закрыть",
+        "imageUnavailable": "Не удалось загрузить изображение",
         "preview": "Предпросмотр"
     },
     "modals": {

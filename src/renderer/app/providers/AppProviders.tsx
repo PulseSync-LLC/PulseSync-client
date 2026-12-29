@@ -284,7 +284,7 @@ export default function AppProviders({
                                                     key={user.id}
                                                     userId={user.id}
                                                     version={app.info.version}
-                                                    onNavigate={path => void router.navigate(path)}
+                                                    onNavigate={(path, options) => void router.navigate(path, options)}
                                                 />
                                             )}
                                             <LayoutInstallersContext.Provider value={modInstallers}>

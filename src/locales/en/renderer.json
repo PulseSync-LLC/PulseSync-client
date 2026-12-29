@@ -1004,7 +1004,14 @@
         "uploadBanner": "Upload banner"
     },
     "desktopAnnouncement": {
+        "category": {
+            "maintenance": "Maintenance",
+            "news": "News",
+            "update": "Update",
+            "warning": "Warning"
+        },
         "close": "Close",
+        "imageUnavailable": "Image unavailable",
         "preview": "Preview"
     },
     "modals": {
