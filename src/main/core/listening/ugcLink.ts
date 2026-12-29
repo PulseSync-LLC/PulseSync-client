@@ -3,10 +3,12 @@ import { listeningUuid, record } from '@common/listening/validation'
 import type { ListeningUgcLink, ModListeningFrame } from '@common/listening/types'
 
 const storageUrl = /^https:\/\/(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+storage\.yandex\.net\/[^/?#]/i
+const streamUrl = /^https:\/\/strm-[a-z0-9]+-\d+\.strm\.yandex\.net\/music-v2\/raw\/ysign\d+=[\w,=.-]+\/[\w-]+(?:\.\d+)?\/\d+\.mp3(?:\?|$)/
 const forbiddenKey = /^(?:token|oauth|oauth_token|access_token|authorization|cookie|credentials|key)$/i
 
 function validUgcUrl(value: unknown): boolean {
-    if (typeof value !== 'string' || value.length > 4096 || !/^[!-~]+$/u.test(value) || /[#\\]/u.test(value) || !storageUrl.test(value)) return false
+    if (typeof value !== 'string' || value.length > 4096 || !/^[!-~]+$/u.test(value) || /[#\\]/u.test(value)) return false
+    if (!storageUrl.test(value) && !streamUrl.test(value)) return false
     try {
         const url = new URL(value)
         if (url.protocol !== 'https:' || url.username || url.password || url.port || url.hash) return false
