@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+
 import { app, BrowserWindow, dialog } from 'electron'
 
 import * as http from 'http'
@@ -89,6 +91,15 @@ const handleWebDeeplink = async (url: string): Promise<boolean> => {
     return true
 }
 
+const authorizationStatus = (isAuthorized: boolean) => {
+    const session = isAuthorized ? currentAuthSessionId() : ''
+    return {
+        authorized: isAuthorized,
+        pending: !authorizationReported,
+        validationContext: session ? createHash('sha256').update('pulsesync:validation:').update(session).digest('hex') : undefined,
+    }
+}
+
 const getUserValidationToken = async (): Promise<UserValidationToken | null> => {
     const authToken = await getAuthToken().catch(() => '')
     if (!authorized || typeof authToken !== 'string' || !authToken) return null
@@ -148,16 +159,18 @@ const scheduleUserValidationTokenRefresh = (delayMs: number): void => {
     )
 }
 
-const sendUserValidationToken = async (targetSocket?: Socket): Promise<void> => {
+export const sendUserValidationToken = async (targetSocket?: Socket): Promise<void> => {
     if (!authorized || !io) return
 
     const sockets = (targetSocket ? [targetSocket] : Array.from(io.sockets.sockets.values())).filter(socket => {
         const client = socket as any
-        return socket.connected && client.clientType === 'yaMusic' && client.hasPong
+        return socket.connected && socket.data.modIntegrityVerified === true && client.clientType === 'yaMusic' && client.hasPong
     })
     if (!sockets.length) return
 
+    const generation = userValidationTokenGeneration
     const token = await getUserValidationToken()
+    if (generation !== userValidationTokenGeneration) return
     if (!token) {
         if (authorized && io) scheduleUserValidationTokenRefresh(USER_VALIDATION_TOKEN_RETRY_DELAY_MS)
         return
@@ -166,8 +179,8 @@ const sendUserValidationToken = async (targetSocket?: Socket): Promise<void> => 
 
     sockets.forEach(socket => {
         const client = socket as any
-        if (socket.connected && client.clientType === 'yaMusic' && client.hasPong) {
-            socket.emit('USER_VALIDATION_TOKEN', token)
+        if (socket.connected && socket.data.modIntegrityVerified === true && client.clientType === 'yaMusic' && client.hasPong) {
+            socket.emit('USER_VALIDATION_TOKEN', { token: token.token, expiresAt: token.expiresAt })
         }
     })
     scheduleUserValidationTokenRefresh(token.expiresAt - Date.now() - USER_VALIDATION_TOKEN_REFRESH_WINDOW_MS)
@@ -239,7 +252,7 @@ const initializeServer = () => {
             mainWindow,
             allowedWebOrigins,
             getAuthorized: () => authorized,
-            hasAuthorizationStatus: () => authorizationReported,
+            getAuthorizationStatus: () => authorizationStatus(authorized),
             trackSources,
             sendDataToMusic: addonService.sendDataToMusic,
             sendUserValidationToken,
@@ -351,7 +364,7 @@ export const sendAuthorizationStatus = (isAuthorized: boolean): void => {
     io.sockets.sockets.forEach(socket => {
         const client = socket as any
         if (client.clientType === 'yaMusic' && client.hasPong) {
-            socket.emit('AUTH_STATUS', { authorized: isAuthorized })
+            socket.emit('AUTH_STATUS', authorizationStatus(isAuthorized))
         }
     })
     if (isAuthorized) {

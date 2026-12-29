@@ -5,7 +5,7 @@ import { BACKGROUND_IPC, MAX_TRAY_PAGE_STATE_LENGTH } from '@common/background'
 import { authSessionEvents, deleteAuthToken } from './auth/session'
 import { notifyBackgroundEvent, showBackgroundNotification, translateRenderer } from './backgroundNotifications'
 import { backgroundTasks } from './backgroundTasks'
-import { get_current_track } from './httpServer'
+import { get_current_track, sendUserValidationToken } from './httpServer'
 import { listening } from './listening'
 import { realtime } from './realtime'
 import { isRendererSuspended, scheduleRendererSuspension } from './rendererMemory'
@@ -43,6 +43,7 @@ export function registerBackgroundEvents(window: BrowserWindow, options: { autho
                 showBackgroundNotification(translateRenderer('common.attentionTitle'), translateRenderer('auth.hardwareIdentityWarning'))
         }
         if (event.type === 'gateway' && event.frame.e === 'addon_store_updated') void backgroundTasks.checkAddonUpdates()
+        if (event.type === 'gateway' && event.frame.e === 'subscription_update') void sendUserValidationToken()
         publish(event)
     }
     backgroundTasks.onNotice = publish
