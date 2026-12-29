@@ -73,6 +73,7 @@ export type ListeningOperation =
     | { type: 'transfer' | 'kick'; userId: string }
     | { type: 'friendRoomStatus'; userId: string }
     | { type: 'inviteFriendToRoom'; userId: string; roomId: string }
+    | { type: 'approveFriendRoomRequest'; userId: string; roomId: string; requestId: string }
     | { type: 'requestFriendRoom'; userId: string; roomId?: string }
     | { type: 'control'; action: ListeningAction }
 
@@ -93,6 +94,8 @@ export interface ListeningView {
     error: string | null
     moderationAvailable?: boolean
     friendRoomsAvailable?: boolean
+    friendRoomApprovalsAvailable?: boolean
+    pendingFriendRoomRequestIds?: string[]
     ownerSuccessionAvailable?: boolean
     multiParticipantSuccessionAvailable?: boolean
     roomOwnershipTransferAvailable?: boolean

@@ -35,6 +35,8 @@ export function registerBackgroundEvents(window: BrowserWindow, options: { autho
         if (!window.isDestroyed() && isUiReady() && !isRendererSuspended()) window.webContents.send(BACKGROUND_IPC.changed, event)
     }
     realtime.onEvent = event => {
+        if (event.type === 'gateway' && event.frame.e === 'notification_created') listening.receiveFriendApproval(event.frame.d)
+        if (event.type === 'connection' && event.connection.connected) void listening.recoverFriendApprovals(event.connection.userId).catch(() => {})
         if (event.type === 'gateway' && isRendererSuspended()) {
             if (event.frame.e === 'notification_created') notifyBackgroundEvent(event.frame.d)
             if (event.frame.e === 'deprecated_version')

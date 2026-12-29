@@ -14,6 +14,10 @@ export type NotificationItem = {
 
 export type NotificationTone = 'success' | 'error' | 'warning'
 
+export function isListeningRoomNotification(item: NotificationItem): boolean {
+    return item.type === 'listening.friend.invite' || item.type === 'listening.friend.request' || item.type === 'listening.friend.approved'
+}
+
 export const REALTIME_NOTIFICATION_TYPES = new Set([
     'achievement.completed',
     'friend.requested',

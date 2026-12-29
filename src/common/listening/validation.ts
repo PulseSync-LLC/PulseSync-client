@@ -146,6 +146,10 @@ export function listeningOperation(value: unknown): ListeningOperation {
         (operation.type === 'join' && typeof operation.invitation === 'string' && operation.invitation.length < 512) ||
         (oneOf(operation.type, ['offer', 'transfer', 'kick', 'friendRoomStatus']) && id(operation.userId)) ||
         (operation.type === 'inviteFriendToRoom' && id(operation.userId) && listeningUuid(operation.roomId)) ||
+        (operation.type === 'approveFriendRoomRequest' &&
+            id(operation.userId) &&
+            listeningUuid(operation.roomId) &&
+            listeningUuid(operation.requestId)) ||
         (operation.type === 'requestFriendRoom' && id(operation.userId) && (operation.roomId === undefined || listeningUuid(operation.roomId))) ||
         (operation.type === 'control' && listeningAction(operation.action))
     )

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { setTimeout as wait } from 'node:timers/promises'
 
 import { LISTENING_IPC } from '@common/listening/types'
 import {
@@ -12,6 +13,7 @@ import {
 
 import { ensureRendererLoaded } from '../rendererMemory'
 import { ListeningConnection } from './connection'
+import { FriendRoomRequests } from './friendRoomRequests'
 import { HostSource } from './hostSource'
 import { listeningLogCode, logListening } from './log'
 import { ListeningModTransport } from './modTransport'
@@ -21,6 +23,7 @@ import { performRoomOperation } from './roomOperations'
 import { listeningUgcLink, UgcLinkRequests } from './ugcLink'
 
 import type { ListeningAccess } from './access'
+import type { FriendRoomApproval } from './friendRoomRequests'
 import type {
     ListeningOperation,
     ListeningOperationResult,
@@ -58,14 +61,20 @@ const diagnosticFields = [
 ] as const
 export class ListeningController {
     readonly mod = new ListeningModTransport()
+    private readonly friendRequests = new FriendRoomRequests()
+    private approvalRecovery = 0
     private readonly ugcRequests = new UgcLinkRequests()
     private readonly host = new HostSource(source => this.currentUgcSource(source))
     private readonly connection = new ListeningConnection(
         () => this.ticket(),
         () => {
-            if (this.connection.room) this.rememberParticipation(this.connection.room.status !== 'closed')
+            const { room, userId } = this.connection
+            const approvalId = room && this.friendRequests.waiting ? this.friendRequests.joined(room.roomId, userId) : undefined
+            if (room) this.rememberParticipation(room.status !== 'closed')
+            const open = !!approvalId && room?.status === 'open'
+            if (open) void this.access.markRoomApprovalRead(this.identity, approvalId).catch(() => {})
             this.frame()
-            this.publish()
+            this.publish(open)
         },
         reason => this.disconnected(reason),
         value => this.command(value),
@@ -112,6 +121,7 @@ export class ListeningController {
             this.ugcRequests.update()
             this.publish()
             this.frame()
+            this.joinApprovedRoom()
         }
         this.mod.acceptsSource = source => this.acceptsSource(source)
         this.mod.onSource = () => {
@@ -363,6 +373,8 @@ export class ListeningController {
             modReady: this.mod.ready,
             moderationAvailable: this.connection.moderation,
             friendRoomsAvailable: this.connection.friendRooms,
+            friendRoomApprovalsAvailable: this.connection.friendRoomApprovals,
+            pendingFriendRoomRequestIds: this.friendRequests.requestIds,
             ownerSuccessionAvailable: this.connection.ownerSuccession,
             multiParticipantSuccessionAvailable: this.connection.multiParticipantSuccession,
             roomOwnershipTransferAvailable: this.connection.roomOwnershipTransfer,
@@ -427,6 +439,7 @@ export class ListeningController {
                     throw new Error('CONFIGURATION_INVALID')
                 if (this.url && (this.url !== url.origin || this.socketPath !== socketPath)) {
                     logListening('configuration_changed', { roomId: this.connection.room?.roomId })
+                    this.friendRequests.clear()
                     this.clearRoom()
                 }
                 this.url = url.origin
@@ -443,6 +456,7 @@ export class ListeningController {
                     this.view.error = 'ACCESS_UNAVAILABLE'
                     if (!this.url) this.view.available = true
                 } else {
+                    this.friendRequests.clear()
                     this.rememberParticipation(false)
                     this.clearRoom()
                     this.view.available = false
@@ -552,7 +566,40 @@ export class ListeningController {
             if (this.connecting === work) this.connecting = undefined
         }
     }
-    async run(input: unknown): Promise<ListeningOperationResult> {
+    receiveFriendApproval(value: unknown): void {
+        const { userId, notification } = record(value)
+        if (!this.friendRequests.waiting || typeof userId !== 'string' || userId !== this.connection.userId) return
+        this.friendRequests.receive(userId, notification)
+        this.joinApprovedRoom()
+    }
+    async recoverFriendApprovals(userId: string): Promise<void> {
+        const recovery = ++this.approvalRecovery
+        const generation = this.generation
+        const current = () =>
+            recovery === this.approvalRecovery &&
+            generation === this.generation &&
+            this.enabled &&
+            this.friendRequests.waiting &&
+            userId === this.connection.userId
+        for (const delay of [0, 1000, 4000]) {
+            if (delay) await wait(delay, undefined, { ref: false })
+            if (!current()) return
+            const items = await this.access.recentRoomApprovals(this.identity).catch(() => undefined)
+            if (!items) continue
+            if (!current()) return
+            for (const item of items) this.friendRequests.receive(userId, item)
+            this.joinApprovedRoom()
+            return
+        }
+    }
+    private joinApprovedRoom(): void {
+        if (!this.enabled || !this.friendRequests.waiting) return
+        const ready = !this.busy && !this.resume && !this.connection.room && this.mod.ready && this.view.available
+        const approval = this.friendRequests.next(ready)
+        if (!approval || approval.userId !== this.connection.userId || this.identity !== this.access.sessionId()) return
+        void this.run({ type: 'join', invitation: approval.code }, approval)
+    }
+    async run(input: unknown, approval?: FriendRoomApproval): Promise<ListeningOperationResult> {
         if (this.busy) return { ok: false, error: 'BUSY' }
         this.busy = true
         const generation = this.generation
@@ -563,7 +610,7 @@ export class ListeningController {
         try {
             const operation = listeningOperation(input)
             operationType = operation.type
-            friendOperation = ['friendRoomStatus', 'inviteFriendToRoom', 'requestFriendRoom'].includes(operation.type)
+            friendOperation = ['friendRoomStatus', 'inviteFriendToRoom', 'requestFriendRoom', 'approveFriendRoomRequest'].includes(operation.type)
             if (!this.mod.ready && ['create', 'join', 'control'].includes(operation.type)) throw new Error('MOD_UNAVAILABLE')
             if (operation.type !== 'control') await this.start(true)
             else {
@@ -581,12 +628,25 @@ export class ListeningController {
                 }
             }
             if (!this.connection.connected || this.view.connection !== 'connected') throw new Error(this.view.error ?? 'NOT_CONNECTED')
+            const approvedJoin = approval && {
+                roomId: approval.roomId,
+                valid: () =>
+                    generation === this.generation &&
+                    this.identity === this.access.sessionId() &&
+                    this.connection.userId === approval.userId &&
+                    this.connection.friendRoomApprovals &&
+                    !this.connection.room &&
+                    this.mod.ready &&
+                    this.friendRequests.isCurrent(approval),
+            }
+            if (approvedJoin && !approvedJoin.valid()) throw new Error('CANCELLED')
             // An interrupted acknowledgement may hide a committed create/join. Resume discovers membership on the service.
             if (operation.type === 'create' || operation.type === 'join') {
                 participationAttempted = true
                 this.rememberParticipation(true)
             }
-            const result = await performRoomOperation(this.connection, this.host, operation, () => this.idle())
+            const result = await performRoomOperation(this.connection, this.host, operation, () => this.idle(), this.friendRequests, approvedJoin)
+            if (generation !== this.generation) throw new Error('CANCELLED')
             if (!friendOperation) logListening('room_operation', { operation: operation.type, roomId: this.connection.room?.roomId ?? roomId })
             if (operation.type === 'create' || operation.type === 'join') this.participantSeq = 0
             if (!friendOperation) this.view.error = null
@@ -596,7 +656,9 @@ export class ListeningController {
         } catch (error) {
             if (generation !== this.generation) return { ok: false, error: 'CANCELLED' }
             if (!friendOperation) logListening('room_operation_failed', { operation: operationType, roomId, code: listeningLogCode(error) })
-            const code = error instanceof Error && /^[A-Z_]{1,40}$/u.test(error.message) ? error.message : 'UNAVAILABLE'
+            let code = error instanceof Error && /^[A-Z_]{1,40}$/u.test(error.message) ? error.message : 'UNAVAILABLE'
+            if (approval && code === 'CANCELLED' && !this.connection.connected && this.friendRequests.isCurrent(approval)) code = 'CONNECTION_LOST'
+            if (approval) this.friendRequests.failed(approval, code)
             if (participationAttempted && !this.connection.room) {
                 if (['ACK_TIMEOUT', 'CONNECTION_LOST', 'CANCELLED', 'SERVICE_UNAVAILABLE'].includes(code)) this.disconnected(code)
                 else this.rememberParticipation(false)
@@ -612,6 +674,7 @@ export class ListeningController {
                 this.publish()
                 this.frame()
             }
+            if (generation === this.generation) this.joinApprovedRoom()
         }
     }
     private command(value: unknown): void {
@@ -657,6 +720,7 @@ export class ListeningController {
             this.stop()
             return
         }
+        this.joinApprovedRoom()
         if (this.connection.connected || this.connection.room || this.resume || this.connecting) void this.configure()
         const connected = this.connection.connected && this.view.connection === 'connected'
         if (connected) {
@@ -877,6 +941,7 @@ export class ListeningController {
         this.connecting = undefined
         this.configuring = undefined
         clearInterval(this.tick)
+        this.friendRequests.clear()
         this.clearRoom()
         this.connection.userId = null
         this.identity = ''
@@ -888,7 +953,7 @@ export class ListeningController {
         this.mod.disable()
         this.publish()
     }
-    private publish(): void {
+    private publish(open = false): void {
         if (!this.window || this.window.isDestroyed() || this.window.webContents.isDestroyed()) return
         const snapshot = this.snapshot()
         if (snapshot.diagnostics) {
@@ -899,6 +964,7 @@ export class ListeningController {
         }
         const previous = this.published
         if (
+            !open &&
             previous &&
             previous.available === snapshot.available &&
             previous.canCreateRoom === snapshot.canCreateRoom &&
@@ -909,6 +975,8 @@ export class ListeningController {
             previous.error === snapshot.error &&
             previous.moderationAvailable === snapshot.moderationAvailable &&
             previous.friendRoomsAvailable === snapshot.friendRoomsAvailable &&
+            previous.friendRoomApprovalsAvailable === snapshot.friendRoomApprovalsAvailable &&
+            previous.pendingFriendRoomRequestIds?.join() === snapshot.pendingFriendRoomRequestIds?.join() &&
             previous.ownerSuccessionAvailable === snapshot.ownerSuccessionAvailable &&
             previous.multiParticipantSuccessionAvailable === snapshot.multiParticipantSuccessionAvailable &&
             previous.roomOwnershipTransferAvailable === snapshot.roomOwnershipTransferAvailable &&
@@ -916,6 +984,6 @@ export class ListeningController {
         )
             return
         this.published = snapshot
-        this.window.webContents.send(LISTENING_IPC.changed, snapshot)
+        this.window.webContents.send(LISTENING_IPC.changed, open ? { ...snapshot, open: true } : snapshot)
     }
 }

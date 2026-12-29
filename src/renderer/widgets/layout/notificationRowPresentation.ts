@@ -67,9 +67,16 @@ export function getNotificationRowPresentation(item: NotificationItem, t: TFunct
         }
         case 'listening.friend.invite':
         case 'listening.friend.request':
+        case 'listening.friend.approved':
             return {
                 title: name ?? t(`${items}.friendFallbackName`),
-                subtitle: t(item.type === 'listening.friend.invite' ? `${items}.roomInviteTitle` : `${items}.roomRequestTitle`),
+                subtitle: t(
+                    item.type === 'listening.friend.approved'
+                        ? `${items}.roomApprovedTitle`
+                        : item.type === 'listening.friend.invite'
+                          ? `${items}.roomInviteTitle`
+                          : `${items}.roomRequestTitle`,
+                ),
                 Icon: LuHeadphones,
             }
         case 'addon.review.accepted':
