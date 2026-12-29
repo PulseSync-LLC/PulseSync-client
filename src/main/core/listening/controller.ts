@@ -133,7 +133,7 @@ export class ListeningController {
                 const result = await this.connection.request('room:ugc:link', () => {
                     if (!current() || !this.canRouteUgc(message, 'outgoing') || !this.ugcRequests.accept(message)) throw new Error('FORBIDDEN')
                     const metadata = this.mod.source?.ugc?.metadata
-                    return message.type === 'link' && metadata ? { ...message, metadata } : message
+                    return (message.type === 'link' || message.type === 'offer') && metadata ? { ...message, metadata } : message
                 })
                 return record(result).roomId === message.roomId ? { ok: true } : { ok: false, error: 'PROTOCOL_INVALID' }
             } catch (error) {
@@ -308,7 +308,7 @@ export class ListeningController {
     private receiveUgcLink(value: unknown): boolean {
         if (!listeningUgcLink(value) || !this.canRouteUgc(value, 'incoming')) return false
         if (!this.ugcRequests.accept(value, () => this.mod.sendUgcLink(value))) return false
-        if (value.type === 'link' && value.metadata) {
+        if ((value.type === 'link' || value.type === 'offer') && value.metadata) {
             this.frame()
             this.publish()
         }
@@ -322,6 +322,7 @@ export class ListeningController {
         const expectsRequest = direction === 'incoming' ? isHost : !isHost
         if ((message.type === 'request') !== expectsRequest) return false
         const source = this.mod.source
+        if (!isHost && message.type === 'offer' && !source?.ugc) return message.peerId === ugc.hostUserId && source?.reason !== 'device_taken_over'
         if (!isHost)
             return Boolean(
                 message.peerId === ugc.hostUserId &&
@@ -819,6 +820,15 @@ export class ListeningController {
     private participantReport(frame: ModListeningFrame) {
         const source = this.mod.source
         if (!source || performance.now() - source.capturedAtMs >= 3000) return { status: 'unavailable', reason: 'client_unavailable' }
+        if (
+            frame.role === 'host' &&
+            frame.ugc &&
+            !source.items.length &&
+            source.reason === 'track_unavailable' &&
+            source.synchronization === 'preparing' &&
+            source.status === 'buffering'
+        )
+            return { status: 'buffering', reason: null }
         if (source.reason) return { status: 'unavailable', reason: source.reason }
         const following = frame.role === 'host' ? Boolean(this.connection.clock) : Boolean(frame.target && frame.target.status !== 'buffering')
         if (!following) return { status: 'suspended', reason: null }
@@ -865,6 +875,11 @@ export class ListeningController {
             target.confirmationId = this.targetConfirmation.id
         } else {
             this.targetConfirmation = undefined
+        }
+        const source = this.mod.source
+        if (marker && ugc && source?.ugc?.requestId && this.targetConfirmed(source)) {
+            const timing = this.ugcRequests.takeStartupTiming(ugc.hostUserId, source.ugc.requestId)
+            if (timing) logListening('ugc_player_ready', { delivery: source.ugc.requestId === marker ? 'offer' : 'request', ...timing })
         }
         this.mod.send(frame)
         return frame

@@ -21,7 +21,7 @@ function validUgcUrl(value: unknown): boolean {
 
 export function listeningUgcLink(value: unknown): value is ListeningUgcLink {
     const message = record(value)
-    const withMetadata = message.type === 'link' && message.metadata !== undefined
+    const withMetadata = (message.type === 'link' || message.type === 'offer') && message.metadata !== undefined
     if (
         !listeningUuid(message.roomId) ||
         typeof message.epoch !== 'number' ||
@@ -29,6 +29,7 @@ export function listeningUgcLink(value: unknown): value is ListeningUgcLink {
         message.epoch < 1 ||
         !listeningUuid(message.streamId) ||
         !listeningUuid(message.requestId) ||
+        (message.type === 'offer' ? message.requestId !== message.streamId : message.requestId.toLowerCase() === message.streamId.toLowerCase()) ||
         typeof message.peerId !== 'string' ||
         !message.peerId.length ||
         message.peerId.length > 128 ||
@@ -39,6 +40,7 @@ export function listeningUgcLink(value: unknown): value is ListeningUgcLink {
     switch (message.type) {
         case 'request':
             return message.transport === 'raw'
+        case 'offer':
         case 'link':
             return validUgcUrl(message.url) && (!withMetadata || listeningUgcMetadata(message.metadata))
         case 'unavailable':
@@ -48,19 +50,35 @@ export function listeningUgcLink(value: unknown): value is ListeningUgcLink {
     }
 }
 
+interface UgcPeer {
+    requestId: string
+    expiresAt?: number
+    received?: boolean
+    metadata?: ListeningUgcMetadata
+    receivedAt?: number
+}
+
 export class UgcLinkRequests {
-    private readonly peers = new Map<string, { requestId: string; expiresAt: number; received?: boolean; metadata?: ListeningUgcMetadata }>()
+    private readonly peers = new Map<string, UgcPeer>()
     private scope?: string
+    private startedAt = 0
 
     update(frame?: ModListeningFrame, source?: ModListeningSource): void {
         const ugc = frame?.ugc
-        const scope = frame && ugc?.streamId ? JSON.stringify([frame.roomId, frame.epoch, frame.role, ugc.hostUserId, ugc.streamId]) : undefined
-        if (!scope || scope !== this.scope) this.peers.clear()
+        const scope =
+            frame && ugc?.streamId
+                ? JSON.stringify([frame.roomId, frame.epoch, frame.role, ugc.hostUserId, ugc.streamId, frame.queue[0]?.itemId])
+                : undefined
+        if (scope !== this.scope) {
+            this.peers.clear()
+            this.startedAt = performance.now()
+        }
         this.scope = scope
         if (ugc && frame?.role === 'host') {
             for (const peer of this.peers.keys()) if (!ugc.listenerIds.includes(peer)) this.peers.delete(peer)
         } else if (ugc && frame?.role === 'listener') {
             const current = this.peers.get(ugc.hostUserId)
+            if (current?.requestId === ugc.streamId && !source?.ugc) return
             if (current && (current.requestId !== source?.ugc?.requestId || source.reason || source.synchronization === 'timeout'))
                 this.peers.delete(ugc.hostUserId)
         }
@@ -76,6 +94,15 @@ export class UgcLinkRequests {
         return current?.requestId === requestId && current.received ? current.metadata : undefined
     }
 
+    takeStartupTiming(hostUserId: string, requestId: string) {
+        const peer = this.peers.get(hostUserId)
+        if (peer?.requestId !== requestId || peer.receivedAt === undefined) return
+        const linkMs = Math.round(peer.receivedAt - this.startedAt)
+        const playerMs = Math.round(performance.now() - peer.receivedAt)
+        peer.receivedAt = undefined
+        return { linkMs, playerMs }
+    }
+
     accept(message: ListeningUgcLink, deliver?: () => boolean): boolean {
         if (!this.scope) return false
         const { peerId, requestId } = message
@@ -85,10 +112,16 @@ export class UgcLinkRequests {
             this.peers.set(peerId, { requestId, expiresAt: performance.now() + 15000 })
             return true
         }
-        if (!current || current.requestId !== requestId || current.received !== undefined || performance.now() >= current.expiresAt) return false
+        if (message.type === 'offer') {
+            if (current || requestId !== message.streamId) return false
+        } else if (current?.requestId !== requestId || current.expiresAt === undefined || performance.now() >= current.expiresAt) return false
         if (deliver && !deliver()) return false
-        current.received = message.type === 'link'
-        if (message.type === 'link') current.metadata = message.metadata
+        this.peers.set(
+            peerId,
+            message.type === 'unavailable'
+                ? { requestId, received: false }
+                : { requestId, received: true, metadata: message.metadata, receivedAt: deliver ? performance.now() : undefined },
+        )
         return true
     }
 }

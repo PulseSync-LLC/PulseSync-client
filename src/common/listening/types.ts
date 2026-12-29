@@ -26,7 +26,7 @@ export type ListeningUgcLink = {
     streamId: string
     peerId: string
     requestId: string
-} & ({ type: 'request'; transport: 'raw' } | { type: 'link'; url: string; metadata?: ListeningUgcMetadata } | { type: 'unavailable' })
+} & ({ type: 'request'; transport: 'raw' } | { type: 'link' | 'offer'; url: string; metadata?: ListeningUgcMetadata } | { type: 'unavailable' })
 export interface ListeningActual {
     itemId: string
     status: 'playing' | 'paused' | 'buffering'
