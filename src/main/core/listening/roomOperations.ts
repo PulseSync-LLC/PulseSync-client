@@ -121,6 +121,12 @@ export async function performRoomOperation(
                 ),
             )
             if (operation.type === 'transfer') connection.accept(result.snapshot)
+            else if (
+                connection.ugcLinks &&
+                connection.room?.roomId === room.roomId &&
+                connection.room.participants.some(entry => entry.userId === operation.userId)
+            )
+                connection.refresh(true)
         } else if (operation.type === 'offer') {
             await connection.request(
                 'room:host:offer',

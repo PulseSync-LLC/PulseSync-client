@@ -15,6 +15,13 @@ export interface ModTrackSuggestion {
     track: SuggestedTrack
     validForMs: number
 }
+export type ListeningUgcLink = {
+    roomId: string
+    epoch: number
+    streamId: string
+    peerId: string
+    requestId: string
+} & ({ type: 'request'; transport: 'raw' } | { type: 'link'; url: string } | { type: 'unavailable' })
 export interface ListeningActual {
     itemId: string
     status: 'playing' | 'paused' | 'buffering'
@@ -119,6 +126,7 @@ export const LISTENING_MOD = {
     member: 'LISTENING_MEMBER',
     suggest: 'LISTENING_TRACK_SUGGEST',
     suggestion: 'LISTENING_TRACK_SUGGESTION',
+    ugcLink: 'LISTENING_UGC_LINK',
 } as const
 export interface ModListeningRoom {
     roomId: string
@@ -136,6 +144,7 @@ export interface ModListeningRoom {
 }
 export type ModListeningRoomResult = { ok: true; room: ModListeningRoom } | { ok: false; error: string }
 export interface ModListeningSource {
+    ugc?: { roomId: string; epoch: number; requestId?: string }
     synchronization?: 'preparing' | 'timeout' | null
     confirmedTargetId?: string | null
     repeatMode?: 'none' | 'context' | 'one'
@@ -155,6 +164,7 @@ export interface ModListeningFrame {
     canLeave?: boolean
     roomPanel?: boolean
     trackSuggestions?: boolean
+    ugc?: { hostUserId: string; listenerIds: string[]; streamId: string | null }
     role: 'host' | 'listener' | null
     roomId: string | null
     epoch: number

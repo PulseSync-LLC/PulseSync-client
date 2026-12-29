@@ -1525,6 +1525,11 @@
                 "connectionTitle": "Подключение",
                 "service": "Сервис",
                 "retryAttempt": "Попытка {{attempt}} · подключаемся",
+                "uploadPlayback": {
+                    "playing": "Играет запись ведущего",
+                    "paused": "Запись ведущего на паузе",
+                    "buffering": "Загружаем запись ведущего"
+                },
                 "playback": {
                     "playing": "Музыка играет",
                     "paused": "На паузе",

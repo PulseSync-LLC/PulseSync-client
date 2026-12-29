@@ -1,11 +1,20 @@
 import { LISTENING_MOD } from '@common/listening/types'
 import { listeningSource, listeningSuggestedTrack, listeningUuid, record } from '@common/listening/validation'
 
-import type { ModListeningFrame, ModListeningRoomResult, ModListeningSource, ModTrackSuggestion, SuggestedTrack } from '@common/listening/types'
+import { listeningUgcLink } from './ugcLink'
+
+import type {
+    ListeningUgcLink,
+    ModListeningFrame,
+    ModListeningRoomResult,
+    ModListeningSource,
+    ModTrackSuggestion,
+    SuggestedTrack,
+} from '@common/listening/types'
 import type { Socket } from 'socket.io'
 
 export class ListeningModTransport {
-    private readonly sockets = new Map<Socket, { confirmsTargets: boolean; trackSuggestions: boolean }>()
+    private readonly sockets = new Map<Socket, { confirmsTargets: boolean; trackSuggestions: boolean; ugcLinks: boolean }>()
     private selected?: Socket
     source?: ModListeningSource
     onChange = () => {}
@@ -18,6 +27,11 @@ export class ListeningModTransport {
         error: 'UNAVAILABLE',
     })
     onApplied = (_commandId: string, _ok: boolean) => {}
+    acceptsSource = (_source: ModListeningSource) => true
+    onUgcLink = async (_message: ListeningUgcLink, _current: () => boolean): Promise<{ ok: boolean; error?: string }> => ({
+        ok: false,
+        error: 'UNAVAILABLE',
+    })
     onSuggest = async (_roomId: string, _epoch: number, _track: SuggestedTrack): Promise<{ ok: boolean; error?: string }> => ({
         ok: false,
         error: 'UNAVAILABLE',
@@ -31,6 +45,13 @@ export class ListeningModTransport {
     get trackSuggestions(): boolean {
         return this.ready && this.selected !== undefined && this.sockets.get(this.selected)?.trackSuggestions === true
     }
+    get ugcLinks(): boolean {
+        return (
+            this.selected?.connected === true &&
+            this.selected.data.modIntegrityVerified === true &&
+            this.sockets.get(this.selected)?.ugcLinks === true
+        )
+    }
 
     register(socket: Socket): void {
         if (socket.data.modIntegrityVerified !== true) return
@@ -38,6 +59,7 @@ export class ListeningModTransport {
             const clients = [...this.sockets.keys()].filter(candidate => candidate.connected)
             const next = clients.length === 1 ? clients[0] : undefined
             if (this.selected !== next) {
+                if (this.ugcLinks) this.disable()
                 this.selected = next
                 this.source = undefined
                 this.onChange()
@@ -46,13 +68,20 @@ export class ListeningModTransport {
         socket.on(LISTENING_MOD.hello, (value: unknown) => {
             const hello = record(value)
             if (hello.protocolVersion !== 1) return
-            this.sockets.set(socket, { confirmsTargets: hello.targetConfirmation === true, trackSuggestions: hello.trackSuggestions === true })
+            const selected = this.selected
+            const links = this.ugcLinks
+            this.sockets.set(socket, {
+                confirmsTargets: hello.targetConfirmation === true,
+                trackSuggestions: hello.trackSuggestions === true,
+                ugcLinks: hello.ugcLinks === true,
+            })
             select()
+            if (selected === this.selected && links !== this.ugcLinks) this.onChange()
         })
         socket.on(LISTENING_MOD.source, (value: unknown) => {
             if (socket !== this.selected) return
             const source = listeningSource(value)
-            if (source) {
+            if (source && this.acceptsSource(source)) {
                 this.source = { ...source, capturedAtMs: Math.round(performance.now()) }
                 this.onSource()
             }
@@ -61,6 +90,7 @@ export class ListeningModTransport {
             const result = record(value)
             if (socket !== this.selected || typeof result.commandId !== 'string' || typeof result.ok !== 'boolean') return
             const source = listeningSource(result.source)
+            if (source && !this.acceptsSource(source)) return
             if (source) {
                 this.source = { ...source, capturedAtMs: Math.round(performance.now()) }
                 this.onSource()
@@ -69,6 +99,14 @@ export class ListeningModTransport {
         })
         socket.on(LISTENING_MOD.open, () => {
             if (socket === this.selected) this.onOpen()
+        })
+        socket.on(LISTENING_MOD.ugcLink, (value: unknown, acknowledge: unknown) => {
+            if (typeof acknowledge !== 'function') return
+            const current = () => socket === this.selected && this.ugcLinks
+            if (!current() || !listeningUgcLink(value)) return acknowledge({ ok: false, error: 'FORBIDDEN' })
+            void this.onUgcLink(value, current)
+                .then(result => acknowledge(result))
+                .catch(() => acknowledge({ ok: false, error: 'UNAVAILABLE' }))
         })
         socket.on(LISTENING_MOD.suggest, (value: unknown, acknowledge: unknown) => {
             if (typeof acknowledge !== 'function') return
@@ -131,6 +169,11 @@ export class ListeningModTransport {
     sendSuggestion(suggestion: ModTrackSuggestion): boolean {
         if (!this.trackSuggestions || !this.selected) return false
         this.selected.emit(LISTENING_MOD.suggestion, suggestion)
+        return true
+    }
+    sendUgcLink(message: ListeningUgcLink): boolean {
+        if (!this.ugcLinks || !this.selected) return false
+        this.selected.emit(LISTENING_MOD.ugcLink, message)
         return true
     }
     disable(): void {

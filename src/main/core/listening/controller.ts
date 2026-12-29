@@ -1,7 +1,14 @@
 import { randomUUID } from 'node:crypto'
 
 import { LISTENING_IPC } from '@common/listening/types'
-import { listeningAction, listeningOperation, listeningSuggestedTrack, listeningUuid, record } from '@common/listening/validation'
+import {
+    listeningAction,
+    listeningOperation,
+    listeningSuggestedTrack,
+    listeningUgcStreamId,
+    listeningUuid,
+    record,
+} from '@common/listening/validation'
 
 import { ensureRendererLoaded } from '../rendererMemory'
 import { ListeningConnection } from './connection'
@@ -9,11 +16,19 @@ import { HostSource } from './hostSource'
 import { listeningLogCode, logListening } from './log'
 import { ListeningModTransport } from './modTransport'
 import { participantProfiles } from './participantProfiles'
-import { hasOnlinePeer, projectListeningFrame } from './projection'
+import { hasOnlinePeer, projectListeningFrame, projectUgc } from './projection'
 import { performRoomOperation } from './roomOperations'
+import { listeningUgcLink, UgcLinkRequests } from './ugcLink'
 
 import type { ListeningAccess } from './access'
-import type { ListeningOperation, ListeningOperationResult, ListeningView, ModListeningFrame } from '@common/listening/types'
+import type {
+    ListeningOperation,
+    ListeningOperationResult,
+    ListeningUgcLink,
+    ListeningView,
+    ModListeningFrame,
+    ModListeningSource,
+} from '@common/listening/types'
 import type { BrowserWindow } from 'electron'
 
 const disabledView = (): ListeningView => ({
@@ -43,7 +58,8 @@ const diagnosticFields = [
 ] as const
 export class ListeningController {
     readonly mod = new ListeningModTransport()
-    private readonly host = new HostSource()
+    private readonly ugcRequests = new UgcLinkRequests()
+    private readonly host = new HostSource(source => this.currentUgcSource(source))
     private readonly connection = new ListeningConnection(
         () => this.ticket(),
         () => {
@@ -54,6 +70,7 @@ export class ListeningController {
         reason => this.disconnected(reason),
         value => this.command(value),
         value => this.receiveSuggestion(value),
+        value => listeningUgcLink(value) && this.canRouteUgc(value, 'incoming') && this.ugcRequests.accept(value) && this.mod.sendUgcLink(value),
     )
     private view = disabledView()
     private window?: BrowserWindow
@@ -83,22 +100,42 @@ export class ListeningController {
     private participantTokenAt = performance.now()
     private pendingCommand: ModListeningFrame['command'] = null
     private commandScope?: { roomId: string; epoch: number; queueRevision: number; revision: number }
-    private targetConfirmation?: { key: string; id: string }
+    private targetConfirmation?: { key: string; id: string; marker: string | null }
     private resumeSync?: { roomId: string; startedAt: number }
     private resumeAckMs: number | null = null
     private resumeSyncMs: number | null = null
     private shownSuggestion?: { roomId: string; epoch: number; until: number }
+    private ugcSourceRole?: 'host' | 'listener'
 
     constructor(private readonly access: ListeningAccess) {
         this.mod.onChange = () => {
+            this.ugcRequests.update()
             this.publish()
             this.frame()
         }
+        this.mod.acceptsSource = source => this.acceptsSource(source)
         this.mod.onSource = () => {
+            if (this.mod.source?.ugc) this.ugcSourceRole = this.connection.room?.hostUserId === this.connection.userId ? 'host' : 'listener'
             if (this.enabled) this.pulse()
+        }
+        this.mod.onUgcLink = async (message, current) => {
+            try {
+                const result = await this.connection.request('room:ugc:link', () => {
+                    if (!current() || !this.canRouteUgc(message, 'outgoing') || !this.ugcRequests.accept(message)) throw new Error('FORBIDDEN')
+                    return message
+                })
+                return record(result).roomId === message.roomId ? { ok: true } : { ok: false, error: 'PROTOCOL_INVALID' }
+            } catch (error) {
+                return { ok: false, error: error instanceof Error && /^[A-Z_]{1,40}$/u.test(error.message) ? error.message : 'UNAVAILABLE' }
+            }
         }
         this.mod.onApplied = (id, ok) => {
             if (id !== this.pendingCommand?.commandId) return
+            const trackId = this.pendingCommand.item?.trackId
+            const source = this.mod.source
+            if (source?.ugc || (trackId && listeningUgcStreamId(trackId))) {
+                ok = ok && Boolean(source?.ugc && !source.reason && trackId === source.items[0]?.trackId && this.currentUgcSource(source))
+            }
             this.pendingCommand = null
             this.host.commandApplied(id, ok)
             if (!ok) {
@@ -199,6 +236,73 @@ export class ListeningController {
             }
         }
     }
+    private ugcContext(): ModListeningFrame['ugc'] {
+        if (!this.enabled || !this.view.available || this.view.connection !== 'connected' || !this.mod.ugcLinks) return
+        if (!this.identity || this.identity !== this.access.sessionId()) return
+        return projectUgc(this.connection)
+    }
+    private acceptsSource(source: ModListeningSource): boolean {
+        if (!source.ugc) return true
+        const room = this.connection.room
+        const ugc = this.ugcContext()
+        return Boolean(
+            ugc &&
+            source.ugc.roomId === room?.roomId &&
+            source.ugc.epoch === room.epoch &&
+            (ugc.hostUserId === this.connection.userId ? source.ugc.requestId === undefined : source.items[0]?.trackId === `ugc-${ugc.streamId}`),
+        )
+    }
+    private targetConfirmed(source?: ModListeningSource): boolean {
+        const target = this.targetConfirmation
+        if (!target || source?.confirmedTargetId !== target.id) return false
+        if (!target.marker) return true
+        const host = this.connection.room?.hostUserId
+        return Boolean(
+            host &&
+            source.ugc?.requestId &&
+            this.ugcRequests.delivered(host, source.ugc.requestId) &&
+            source.items[0]?.trackId === `ugc-${target.marker}` &&
+            !source.reason &&
+            !source.synchronization &&
+            source.status !== 'buffering',
+        )
+    }
+    private currentUgcSource(source: ModListeningSource): boolean {
+        const current = this.mod.source
+        return Boolean(
+            current?.ugc &&
+            !current.reason &&
+            this.ugcSourceRole === 'host' &&
+            this.connection.room?.hostUserId === this.connection.userId &&
+            current.items[0]?.trackId === source.items[0]?.trackId &&
+            this.acceptsSource(source) &&
+            performance.now() - current.capturedAtMs < 3000,
+        )
+    }
+    private canRouteUgc(message: ListeningUgcLink, direction: 'incoming' | 'outgoing'): boolean {
+        const room = this.connection.room
+        const ugc = this.ugcContext()
+        if (!ugc || message.roomId !== room?.roomId || message.epoch !== room.epoch || message.streamId !== ugc.streamId) return false
+        const isHost = ugc.hostUserId === this.connection.userId
+        const expectsRequest = direction === 'incoming' ? isHost : !isHost
+        if ((message.type === 'request') !== expectsRequest) return false
+        const source = this.mod.source
+        if (!isHost)
+            return Boolean(
+                message.peerId === ugc.hostUserId &&
+                source?.ugc?.requestId === message.requestId &&
+                this.ugcSourceRole === 'listener' &&
+                !source.reason &&
+                this.acceptsSource(source) &&
+                performance.now() - source.capturedAtMs < 3000,
+            )
+        return Boolean(
+            source?.ugc &&
+            source.items[0]?.trackId === `ugc-${message.streamId}` &&
+            this.currentUgcSource(source) &&
+            ugc.listenerIds.includes(message.peerId),
+        )
+    }
     private suggestionsAvailable(): boolean {
         const room = this.connection.room
         return (
@@ -251,7 +355,7 @@ export class ListeningController {
     snapshot(): ListeningView {
         const source = this.mod.source
         const freshSource = source && performance.now() - source.capturedAtMs < 3000 ? source : undefined
-        const preparing = this.targetConfirmation && freshSource?.confirmedTargetId !== this.targetConfirmation.id
+        const preparing = this.targetConfirmation && !this.targetConfirmed(freshSource)
         return {
             ...this.view,
             userId: this.connection.userId,
@@ -566,12 +670,7 @@ export class ListeningController {
             if (this.mod.source) void this.host.report(this.connection, this.mod.source)
         }
         const frame = this.frame()
-        if (
-            this.resumeSync &&
-            this.resumeSync.roomId === frame.roomId &&
-            frame.target?.confirmationId &&
-            this.mod.source?.confirmedTargetId === frame.target.confirmationId
-        ) {
+        if (this.resumeSync && this.resumeSync.roomId === frame.roomId && frame.target?.confirmationId && this.targetConfirmed(this.mod.source)) {
             this.resumeSyncMs = Math.round(performance.now() - this.resumeSync.startedAt)
             this.resumeSync = undefined
         }
@@ -631,7 +730,7 @@ export class ListeningController {
         if (source.reason) return { status: 'unavailable', reason: source.reason }
         const following = frame.role === 'host' ? Boolean(this.connection.clock) : Boolean(frame.target && frame.target.status !== 'buffering')
         if (!following) return { status: 'suspended', reason: null }
-        const awaitingConfirmation = frame.target?.confirmationId != null && source.confirmedTargetId !== frame.target.confirmationId
+        const awaitingConfirmation = frame.target?.confirmationId != null && !this.targetConfirmed(source)
         const buffering =
             awaitingConfirmation || source.status === 'buffering' || source.synchronization === 'preparing' || source.synchronization === 'timeout'
         return { status: buffering ? 'buffering' : 'following', reason: null }
@@ -656,11 +755,17 @@ export class ListeningController {
             this.disconnectedAt,
             this.pendingCommand,
         )
+        const ugc = this.ugcContext()
+        if (ugc) frame.ugc = ugc
+        this.ugcRequests.update(frame)
+        if (this.mod.source?.ugc && (this.ugcSourceRole !== frame.role || !this.acceptsSource(this.mod.source))) this.mod.source = undefined
+        const marker = frame.target && listeningUgcStreamId(frame.target.item.trackId)
+        if (marker && marker !== ugc?.streamId) frame.target = null
         const target = frame.target
         frame.trackSuggestions = this.suggestionsAvailable()
-        if (this.mod.confirmsTargets && target && target.status !== 'buffering') {
-            const key = JSON.stringify([frame.roomId, frame.epoch, target.item.itemId, target.status, target.playbackRate])
-            if (this.targetConfirmation?.key !== key) this.targetConfirmation = { key, id: randomUUID() }
+        if ((this.mod.confirmsTargets || marker) && target && target.status !== 'buffering') {
+            const key = JSON.stringify([frame.roomId, frame.epoch, target.item.itemId, target.status, target.playbackRate, marker])
+            if (this.targetConfirmation?.key !== key) this.targetConfirmation = { key, id: randomUUID(), marker }
             target.confirmationId = this.targetConfirmation.id
         } else {
             this.targetConfirmation = undefined
@@ -732,6 +837,8 @@ export class ListeningController {
         this.reconnect.unref()
     }
     private clearRoom(disconnect = true): void {
+        this.ugcRequests.update()
+        if (this.mod.source?.ugc) this.mod.source = undefined
         if (disconnect) this.connection.close()
         this.connection.room = null
         this.connection.resumableRoomId = null

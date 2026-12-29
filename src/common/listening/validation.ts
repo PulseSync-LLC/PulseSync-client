@@ -119,7 +119,14 @@ export function listeningSource(value: unknown): ModListeningSource | null {
         !reason(source.reason)
     )
         return null
-    return value as ModListeningSource
+    const parsed = value as ModListeningSource
+    const marker = parsed.items.find(item => listeningUgcStreamId(item.trackId))
+    if (marker || parsed.ugc !== undefined) {
+        if (!marker || parsed.items.length !== 1 || marker.albumId !== null || !listeningUuid(parsed.ugc?.roomId) || !integer(parsed.ugc.epoch, 1))
+            return null
+        if (parsed.ugc.requestId !== undefined && !listeningUuid(parsed.ugc.requestId)) return null
+    }
+    return parsed
 }
 export function listeningAction(value: unknown): value is ListeningAction {
     const action = record(value)
@@ -144,4 +151,8 @@ export function listeningOperation(value: unknown): ListeningOperation {
     )
         return value as ListeningOperation
     throw new Error('INVALID_PAYLOAD')
+}
+export function listeningUgcStreamId(trackId: string): string | null {
+    const streamId = trackId.slice(4)
+    return trackId.startsWith('ugc-') && listeningUuid(streamId) ? streamId : null
 }

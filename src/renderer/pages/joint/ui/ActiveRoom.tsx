@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next'
 import { MdAccessTime, MdClose, MdContentCopy, MdLink, MdLogout } from 'react-icons/md'
 
 import { hostIsLoading } from '@common/listening/playback'
+import { listeningUgcStreamId } from '@common/listening/validation'
 import { useFriends } from '@app/providers/FriendsProvider'
 import { useListening } from '@app/providers/ListeningProvider'
 import CustomModalPS from '@shared/ui/PSUI/CustomModalPS'
@@ -65,14 +66,16 @@ export default function ActiveRoom({ room, busy, roomFull, run, inviteCode, expi
     const canInviteFriends = friendsEnabled && state.friendRoomsAvailable && room.status === 'open'
     const hostIndex = room.participants.findIndex(member => member.userId === room.hostUserId)
     const host = room.participants[hostIndex]
+    const item = room.queue.items.find(entry => entry.itemId === room.playback?.actual.itemId)
+    const upload = item && listeningUgcStreamId(item.trackId)
+    const uploadUnavailable = upload && (host?.following === 'unavailable' || (userId === room.hostUserId && !state.modReady))
     const playback =
-        connected && room.status === 'open' && room.controller?.connection === 'online'
+        connected && room.status === 'open' && room.controller?.connection === 'online' && !uploadUnavailable
             ? hostIsLoading(room)
                 ? 'buffering'
                 : (room.playback?.actual.status ?? 'waiting')
             : 'waiting'
-    const playbackLabel = t('pages.joint.ui.playback.' + playback)
-    const item = room.queue.items.find(entry => entry.itemId === room.playback?.actual.itemId)
+    const playbackLabel = t((upload && playback !== 'waiting' ? 'pages.joint.ui.uploadPlayback.' : 'pages.joint.ui.playback.') + playback)
     const successors =
         owner && state.ownerSuccessionAvailable && (state.multiParticipantSuccessionAvailable || room.participants.length === 2)
             ? room.participants.filter(member => member.userId !== userId && member.connection === 'online')
