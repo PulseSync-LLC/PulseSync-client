@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import path from 'node:path'
 
 import semver from 'semver'
@@ -151,6 +152,18 @@ export function assetStatus(
     return 'upload'
 }
 
+function releaseNotes(plan: GithubPlan): string {
+    if (plan.mode === 'tag' && plan.channel === 'beta') {
+        const notes = readFileSync(new URL('../PATCHNOTES.md', import.meta.url), 'utf8').trim()
+        if (!notes) throw new Error('PATCHNOTES.md is empty')
+        return notes
+    }
+    if (plan.mode === 'tag' || (!Object.keys(plan.previous).length && !process.env.COMPONENT)) {
+        return api(`${repo()}/releases/generate-notes`, '-f', `tag_name=${plan.tag}`, '-f', `target_commitish=${plan.source}`, '--jq', '.body')
+    }
+    return ''
+}
+
 export async function stageGithub(
     plan: GithubPlan,
     operation: string,
@@ -170,10 +183,7 @@ export async function stageGithub(
     checkOwnership(plan, release, marker)
     checkTag(plan, release)
     if (!release) {
-        const notes =
-            plan.mode === 'tag' || (!Object.keys(plan.previous).length && !process.env.COMPONENT)
-                ? api(`${repo()}/releases/generate-notes`, '-f', `tag_name=${plan.tag}`, '-f', `target_commitish=${plan.source}`, '--jq', '.body')
-                : ''
+        const notes = releaseNotes(plan)
         release = JSON.parse(
             api(
                 `${repo()}/releases`,
