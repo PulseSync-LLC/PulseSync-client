@@ -7,6 +7,7 @@ import semver from 'semver'
 
 import { retryNetworkOperation } from './network-retry.js'
 import { type MacosSync, required } from './release-state.js'
+import { resolveReleaseTag } from './release-tag.js'
 
 export type GithubPlan = {
     mode: 'new' | 'tag' | 'reuse-latest' | 'append-macos'
@@ -59,6 +60,9 @@ function checkTag(plan: GithubPlan, release?: Release): void {
             throw new Error(`Tag target changed: ${tag}`)
         }
     }
+    if (plan.mode === 'append-macos' && plan.channel === 'beta' && api(`${repo()}/releases/latest`, '--jq', '.id') !== String(plan.existingId)) {
+        throw new Error(`Primary beta release is no longer latest: ${plan.tag}`)
+    }
 }
 
 export function resolveExistingId(tag: string, channel: string): number {
@@ -67,15 +71,26 @@ export function resolveExistingId(tag: string, channel: string): number {
     return release.id
 }
 
-export function resolveMacosRelease(sync: MacosSync, expectedId?: number): number {
-    if (!/^\d+\.\d+\.\d+-dev\.\d+$/u.test(sync.tag) || !semver.valid(sync.tag) || !/^\d+$/u.test(sync.run)) {
-        throw new Error('Invalid primary dev release')
+export function macosSyncVersion(sync: MacosSync, channel: string): string {
+    const parsed = resolveReleaseTag(sync.tag)
+    if (
+        parsed.channel !== channel ||
+        !/^\d+$/u.test(sync.run) ||
+        (channel === 'dev' && !/^\d+\.\d+\.\d+-dev\.\d+$/u.test(sync.tag)) ||
+        (channel === 'beta' && sync.bootstrapper)
+    ) {
+        throw new Error(`Invalid primary ${channel} release`)
     }
+    return parsed.version
+}
+
+export function resolveMacosRelease(sync: MacosSync, channel: string, expectedId?: number): number {
+    macosSyncVersion(sync, channel)
     const release = releaseForTag(sync.tag)
-    if (!release || !Number.isSafeInteger(release.id)) throw new Error('Missing primary dev release')
+    if (!release || !Number.isSafeInteger(release.id)) throw new Error(`Missing primary ${channel} release`)
     const plan: GithubPlan = {
         mode: sync.bootstrapper ? 'reuse-latest' : 'append-macos',
-        channel: 'dev',
+        channel,
         tag: sync.tag,
         source: sync.source,
         run: required('GITHUB_RUN_ID'),
@@ -100,17 +115,17 @@ export function checkOwnership(plan: GithubPlan, release: Release | undefined, m
     if (plan.mode === 'append-macos') {
         const owner = release?.body?.match(/<!-- pulsesync-release:(\d+):[a-f0-9]{64} -->\s*$/u)?.[1]
         if (
-            plan.channel !== 'dev' ||
+            resolveReleaseTag(plan.tag).channel !== plan.channel ||
             !release ||
             release.draft ||
-            !release.prerelease ||
+            release.prerelease !== (plan.channel === 'dev') ||
             release.id !== plan.existingId ||
             release.target_commitish !== plan.source ||
             !owner ||
             owner !== plan.primaryRun ||
             Object.keys(plan.previous).length
         ) {
-            throw new Error(`Cannot append macOS to a foreign or changed dev release: ${plan.tag}`)
+            throw new Error(`Cannot append macOS to a foreign or changed ${plan.channel} release: ${plan.tag}`)
         }
     } else if (plan.mode === 'reuse-latest') {
         if (!release || release.draft || release.id !== plan.existingId || release.prerelease !== (plan.channel === 'dev')) {
@@ -172,8 +187,9 @@ export async function stageGithub(
     const marker = `<!-- pulsesync-release:${plan.run}:${operation} -->`
     const appendMac = plan.mode === 'append-macos'
     if (appendMac) {
+        const { version } = resolveReleaseTag(plan.tag)
         for (const name of files.keys()) {
-            if (!/-darwin-universal(?:\.zip|\.json)?$/u.test(name) && name !== `pulsesync-app-${plan.tag}-x64-arm64.dmg`) {
+            if (!/-darwin-universal(?:\.zip|\.json)?$/u.test(name) && name !== `pulsesync-app-${version}-x64-arm64.dmg`) {
                 throw new Error(`Unexpected macOS asset: ${name}`)
             }
         }

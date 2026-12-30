@@ -10,9 +10,19 @@ import { isDeepStrictEqual } from 'node:util'
 import semver from 'semver'
 
 import { DESKTOP_API_VERSION } from '../src/common/desktopApi/version.js'
-import { assertCurrentDevHead, type GithubPlan, resolveExistingId, resolveMacosRelease, stageGithub } from './release-github.js'
+import { assertCurrentDevHead, type GithubPlan, macosSyncVersion, resolveExistingId, resolveMacosRelease, stageGithub } from './release-github.js'
 import { restoreBundle, saveBundle, type StagedBundle } from './release-staging.js'
-import { type ChannelState, confirmRelease, manifestName, readObject, required, sourceSha, stateKey, targetDists } from './release-state.js'
+import {
+    assertMacosPrimary,
+    type ChannelState,
+    confirmRelease,
+    manifestName,
+    readObject,
+    required,
+    sourceSha,
+    stateKey,
+    targetDists,
+} from './release-state.js'
 import { prepareRendererManifest, rendererForOrigin, type RendererManifest, requireRendererSupport } from './renderer/manifest.js'
 import { publishDirectoryToS3, publishToS3 } from './s3-upload.js'
 
@@ -139,30 +149,39 @@ async function prepareDesktop(op: Operation, state: ChannelState, apis: string[]
     op.version = op.component ? required('COMPONENT_VERSION') : desktopVersion
     // Auxiliary components use integer versions (currently "1").
     if (!/^[0-9A-Za-z][0-9A-Za-z._-]*$/u.test(op.version) && !semver.valid(op.version)) throw new Error('Invalid artifact version')
+    if (op.channel === 'beta' && (!tag || process.env.RELEASE_MODE !== 'append-macos')) delete state.macosSync
     if (tag) {
         const mode = required('RELEASE_MODE') as GithubPlan['mode']
         if (!['new', 'tag', 'reuse-latest', 'append-macos'].includes(mode)) throw new Error(`Invalid release mode: ${mode}`)
         const plan: GithubPlan = { mode, source: op.source, channel: op.channel, tag, run: op.run, previous: {} }
         const automaticDev = process.env.AUTOMATIC === 'true' && op.channel === 'dev'
+        const betaAppend = op.channel === 'beta' && mode === 'append-macos'
+        const betaPrimary = op.channel === 'beta' && mode === 'tag' && !op.component
         const macOnly = isDeepStrictEqual(op.targets, ['darwin-universal'])
-        if (mode === 'append-macos' && (!automaticDev || !macOnly || op.component)) throw new Error('Invalid macOS append request')
-        if (automaticDev && macOnly) {
+        if (mode === 'append-macos' && ((!automaticDev && !betaAppend) || !macOnly || op.component)) throw new Error('Invalid macOS append request')
+        if ((betaAppend || betaPrimary) && (required('GITHUB_REF') !== `refs/tags/${tag}` || required('GITHUB_SHA') !== op.source))
+            throw new Error('Release tag does not match the beta checkout')
+        if ((automaticDev && macOnly) || betaAppend) {
             const sync = state.macosSync
             if (
                 !sync ||
                 sync.source !== op.source ||
                 sync.tag !== tag ||
-                tag !== version ||
+                macosSyncVersion(sync, op.channel) !== version ||
+                (betaAppend && sync.run !== required('MACOS_PRIMARY_RUN')) ||
                 (sync.bootstrapper ? mode !== 'reuse-latest' || op.component !== 'bootstrapper' : mode !== 'append-macos')
             ) {
                 throw new Error('macOS does not match the confirmed primary release')
             }
-            plan.existingId = resolveMacosRelease(sync, Number(required('MACOS_RELEASE_ID')))
+            const releaseId = Number(required('MACOS_RELEASE_ID'))
+            if (!Number.isSafeInteger(releaseId) || releaseId <= 0) throw new Error('Invalid primary release ID')
+            plan.existingId = resolveMacosRelease(sync, op.channel, releaseId)
             plan.primaryRun = sync.run
             op.syncHead = required('GITHUB_SHA')
             delete state.macosSync
-        } else if (automaticDev && isDeepStrictEqual(op.targets, targetDists('windows+linux'))) {
+        } else if ((automaticDev || betaPrimary) && isDeepStrictEqual(op.targets, targetDists('windows+linux'))) {
             state.macosSync = { source: op.source, tag, run: op.run, bootstrapper: op.component === 'bootstrapper' }
+            if (betaPrimary && macosSyncVersion(state.macosSync, op.channel) !== op.version) throw new Error('Unexpected beta version')
         } else if (op.channel === 'dev') {
             delete state.macosSync
         }
@@ -248,6 +267,11 @@ function desktopOptions(op: Operation) {
 async function preflight(op: Operation): Promise<void> {
     for (const [channel, state] of Object.entries(op.states)) {
         assertBaseline(channel, await readObject(stateKey(channel)), fingerprint(state.before), state.after)
+    }
+    if (op.channel === 'beta' && op.github?.mode === 'append-macos') {
+        const primary = op.states[op.channel].before
+        if (!primary || !op.version) throw new Error('Missing primary beta release')
+        await assertMacosPrimary(op.channel, primary, op.version)
     }
     for (const [name, before] of Object.entries(op.baselines)) {
         const current = await readObject(`builds/app/${op.channel}/${name}`)

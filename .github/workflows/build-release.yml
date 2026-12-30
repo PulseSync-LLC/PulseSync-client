@@ -59,6 +59,7 @@ jobs:
         id: verify
         env:
           CHANNEL: ${{ steps.tag.outputs.channel }}
+          BUILD_OS: ${{ steps.tag.outputs.channel == 'beta' && 'windows+linux' || 'all' }}
         run: yarn tsx scripts/release-routing.mjs verify
 
   tests:
@@ -75,7 +76,7 @@ jobs:
     environment: SIGNING
     strategy:
       matrix:
-        os: [blacksmith-4vcpu-ubuntu-2204, blacksmith-4vcpu-windows-2025, macos-26]
+        os: ${{ fromJSON(needs.tag.outputs.channel == 'beta' && '["blacksmith-4vcpu-ubuntu-2204","blacksmith-4vcpu-windows-2025"]' || '["blacksmith-4vcpu-ubuntu-2204","blacksmith-4vcpu-windows-2025","macos-26"]') }}
 
     steps:
       - uses: actions/checkout@v7
@@ -160,9 +161,28 @@ jobs:
       channel: ${{ needs.tag.outputs.channel }}
       renderer_channel: ${{ needs.tag.outputs.channel }}
       build_version: ${{ needs.tag.outputs.version }}
-      build_os: all
+      build_os: ${{ needs.tag.outputs.channel == 'beta' && 'windows+linux' || 'all' }}
       tag: ${{ github.ref_name }}
       release_mode: tag
+
+  queue_macos:
+    name: Queue macOS for the published release
+    needs: [tag, github_release]
+    if: needs.tag.outputs.channel == 'beta'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Dispatch macOS at the same tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run_url="$(gh workflow run build-manual.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" \
+            -f target="$GITHUB_SHA" -f build_os=macos-26 -f s3_branch=beta \
+            -f upload_to_s3=true -f upload_to_glitchtip=true -f sync_release_run="$GITHUB_RUN_ID")"
+          echo "Queued macOS for $GITHUB_REF_NAME ($GITHUB_SHA). $run_url" >> "$GITHUB_STEP_SUMMARY"
 
   publish_aur:
     name: Publish AUR Package
