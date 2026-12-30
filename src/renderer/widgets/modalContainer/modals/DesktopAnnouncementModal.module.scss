@@ -92,6 +92,7 @@
 .modal > :has(> .action) {
     display: flex;
 
+    flex: none;
     flex-wrap: wrap;
 
     gap: 10px;
@@ -102,17 +103,27 @@
 }
 
 .modal .action {
-    flex: 1 1 auto;
+    box-sizing: border-box;
 
-    min-width: 0;
+    flex: 1 1 140px;
+
+    align-items: center;
+    justify-content: center;
+
+    min-width: fit-content;
     max-width: 100%;
     min-height: 40px;
 
-    padding: 9px 16px;
+    padding: 9px 12px;
 
     font-size: 15px;
 
+    line-height: 20px;
+
+    text-align: center;
+    text-wrap: balance;
     overflow-wrap: anywhere;
+    white-space: normal;
 
     border-radius: 10px;
 
@@ -136,8 +147,8 @@
 
     min-width: 0;
     max-width: none;
-    min-height: min(120px, 30vh);
-    max-height: min(68vh, 560px);
+    min-height: min(64px, 20dvh);
+    max-height: min(68dvh, 560px);
 
     padding-inline-end: 10px;
     margin-inline-end: -10px;
