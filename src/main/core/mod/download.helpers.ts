@@ -1,9 +1,10 @@
+import { pipeline } from 'node:stream/promises'
+
 import axios from 'axios'
 import crypto from 'crypto'
 import * as https from 'https'
 import * as fs from 'original-fs'
-import { pipeline as nodePipeline, Transform } from 'stream'
-import { promisify } from 'util'
+import { Transform } from 'stream'
 
 import RendererEvents from '../../../common/types/rendererEvents'
 import { t } from '../../shared/i18n'
@@ -13,7 +14,6 @@ import type { RendererEvent } from '../../../common/types/rendererEvents'
 import type { BrowserWindow } from 'electron'
 import type { Readable } from 'stream'
 
-const pipeline = promisify(nodePipeline)
 const DOWNLOAD_REQUEST_TIMEOUT_MS = 30_000
 const DOWNLOAD_INACTIVITY_TIMEOUT_MS = 30_000
 
@@ -65,9 +65,22 @@ export async function downloadToTempWithProgress(args: {
     progressBase?: number
     userAgent: string
     rejectUnauthorized?: boolean
+    signal?: AbortSignal
     name: string
 }): Promise<{ totalBytes: number; computedHash?: string }> {
-    const { window, url, tempFilePath, expectedChecksum, progressScale = 0.6, progressBase = 0, userAgent, rejectUnauthorized = true, name } = args
+    const {
+        window,
+        url,
+        tempFilePath,
+        expectedChecksum,
+        progressScale = 0.6,
+        progressBase = 0,
+        userAgent,
+        rejectUnauthorized = true,
+        signal,
+        name,
+    } = args
+    signal?.throwIfAborted()
     const startedAt = Date.now()
     const downloadHost = (() => {
         try {
@@ -106,6 +119,7 @@ export async function downloadToTempWithProgress(args: {
     try {
         const response = await axios.get(url, {
             httpsAgent,
+            signal,
             responseType: 'stream',
             headers,
             timeout: DOWNLOAD_REQUEST_TIMEOUT_MS,
@@ -133,8 +147,9 @@ export async function downloadToTempWithProgress(args: {
 
         const writer = fs.createWriteStream(tempFilePath)
         resetInactivityTimer()
-        await pipeline(response.data, progressTap, writer)
+        await pipeline(response.data, progressTap, writer, { signal })
     } catch (error: any) {
+        signal?.throwIfAborted()
         logger.modManager.warn(`${name} download failed from ${downloadHost}`, {
             bytes: downloaded,
             durationMs: Date.now() - startedAt,
