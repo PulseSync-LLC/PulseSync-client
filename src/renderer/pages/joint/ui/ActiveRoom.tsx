@@ -58,11 +58,18 @@ function RoomLimitUpgrade({ room, roomFull }: Pick<Props, 'room' | 'roomFull'>) 
     const { t } = useTranslation()
     const [open, setOpen] = useState(false)
     const offerBasic = room.participantLimit === 2 && room.participants.length < 4
-    const { subscriptionPageEnabled, actionLabel, openSubscription } = useRoomSubscription(offerBasic)
+    const { subscriptionPageEnabled, actionLabel, openBasicBoosty, openSubscription } = useRoomSubscription()
     const upgradeBoosty = !subscriptionPageEnabled && room.participantLimit === 4
     const description = subscriptionPageEnabled
         ? t(offerBasic ? 'pages.joint.ui.roomPlans' : 'pages.joint.ui.roomInfinite')
         : t(offerBasic ? 'pages.joint.ui.roomBoostyPlans' : 'pages.joint.ui.roomBoostyRespeks')
+    const subscriptionButtons =
+        !subscriptionPageEnabled && offerBasic
+            ? [
+                  { text: t('pages.joint.ui.basicBoostyPlan'), onClick: openBasicBoosty },
+                  { text: t('pages.joint.ui.respeksBoostyPlan'), onClick: openSubscription },
+              ]
+            : [{ text: upgradeBoosty ? t('pages.joint.ui.upgradeSubscription') : actionLabel, onClick: openSubscription }]
 
     return (
         <>
@@ -84,7 +91,7 @@ function RoomLimitUpgrade({ room, roomFull }: Pick<Props, 'room' | 'roomFull'>) 
                 text={description}
                 subText={!subscriptionPageEnabled && room.participantLimit === 2 ? t('pages.joint.ui.boostyDiscord') : undefined}
                 buttons={[
-                    { text: upgradeBoosty ? t('pages.joint.ui.upgradeSubscription') : actionLabel, onClick: openSubscription },
+                    ...subscriptionButtons,
                     { text: t('pages.joint.ui.closeSubscriptionModal'), onClick: () => setOpen(false), variant: 'secondary' },
                 ]}
             />
