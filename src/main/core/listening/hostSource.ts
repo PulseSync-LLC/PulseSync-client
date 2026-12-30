@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
-import { record } from '@common/listening/validation'
+import { listeningUgcStreamId, record } from '@common/listening/validation'
 
 import { listeningLogCode, logListening } from './log'
 import { hasOnlinePeer } from './projection'
@@ -39,6 +39,8 @@ export class HostSource {
     awaitingCommand: string | null = null
     error: string | null = null
 
+    constructor(private readonly currentUgcSource: (source: ModListeningSource) => boolean) {}
+
     async report(connection: ListeningConnection, source: ModListeningSource, force = false): Promise<void> {
         this.pending = { connection, source }
         if (this.busy) return
@@ -54,15 +56,30 @@ export class HostSource {
             room.hostUserId !== connection.userId ||
             !room.controller ||
             room.status !== 'open' ||
-            source.reason ||
+            (source.ugc ? !this.currentUgcSource(source) : source.items.some(item => listeningUgcStreamId(item.trackId))) ||
             performance.now() - source.capturedAtMs > 3000
         )
             return
+        const alone = connection.playbackRecovery && !force && !this.appliedCommandId && !hasOnlinePeer(room, connection.userId)
+        const clearUpload = !source.ugc && (source.reason || alone) && room.queue.items.some(item => listeningUgcStreamId(item.trackId))
+        if ((source.reason || alone) && !clearUpload) return
         this.prepare(room)
         const generation = this.generation
+        if (clearUpload) this.clearCommand()
         if (this.awaitingCommand && !this.appliedCommandId) return
         const appliedCommandId = this.appliedCommandId
-        if (connection.playbackRecovery && !force && !appliedCommandId && !hasOnlinePeer(room, connection.userId)) return
+        const commandItem = appliedCommandId && room.queue.items.find(item => item.itemId === this.targetItemId)
+        if (
+            commandItem &&
+            (source.ugc || listeningUgcStreamId(commandItem.trackId)) &&
+            commandItem.trackId !== source.items[source.currentIndex]?.trackId
+        )
+            return
+        const checked = (payload: unknown) => () => {
+            if (source.ugc && (generation !== this.generation || !this.currentUgcSource(source) || performance.now() - source.capturedAtMs >= 3000))
+                throw new Error('CANCELLED')
+            return payload
+        }
         this.busy = true
         try {
             const available = new Map<string, string[]>()
@@ -72,11 +89,11 @@ export class HostSource {
                 ids.push(item.itemId)
                 available.set(key, ids)
             }
-            const items: ListeningItem[] = source.items.map(item => {
+            const items: ListeningItem[] = (clearUpload ? [] : source.items).map(item => {
                 const key = JSON.stringify([item.trackId, item.albumId])
-                return { ...item, itemId: available.get(key)?.shift() ?? randomUUID() }
+                return { trackId: item.trackId, albumId: item.albumId, itemId: available.get(key)?.shift() ?? randomUUID() }
             })
-            const currentItemId = items[source.currentIndex]!.itemId
+            const currentItemId = items[source.currentIndex]?.itemId ?? null
             const queue = {
                 items,
                 currentItemId,
@@ -119,22 +136,22 @@ export class HostSource {
                 const result = record(
                     await connection.request(
                         'room:queue:replace',
-                        {
+                        checked({
                             roomId: room.roomId,
                             commandId: randomUUID(),
                             controllerId: room.controller.controllerId,
                             epoch: room.epoch,
                             expectedQueueRevision: room.queueRevision,
                             queue,
-                            ...(connection.queuePlayback
+                            ...(connection.queuePlayback && currentItemId
                                 ? { playback: playbackSample(source, currentItemId, ++this.sequence, connection.clock ?? clock) }
                                 : {}),
-                        },
-                        true,
+                        }),
+                        !source.ugc,
                     ),
                 )
                 if (generation !== this.generation) return
-                if (connection.queuePlayback) {
+                if (connection.queuePlayback && currentItemId) {
                     if (!result.snapshot) throw new Error('PROTOCOL_INVALID')
                     connection.accept(result.snapshot)
                     atomic = true
@@ -153,7 +170,11 @@ export class HostSource {
             )
                 return
             const itemId = appliedCommandId ? this.targetItemId : currentItemId
-            if (!itemId) return
+            if (!itemId) {
+                this.lastActual = undefined
+                this.error = null
+                return
+            }
             if (!atomic) {
                 const currentClock = connection.clock
                 if (!currentClock) return
@@ -166,8 +187,8 @@ export class HostSource {
                     ...playbackSample(source, itemId, ++this.sequence, currentClock),
                     appliedCommandId,
                 }
-                if (urgent) await connection.request('room:playback:report', payload, true)
-                else await connection.requestLatest('room:playback:report', () => payload)
+                if (urgent) await connection.request('room:playback:report', checked(payload), !source.ugc)
+                else await connection.requestLatest('room:playback:report', checked(payload))
             }
             if (generation !== this.generation) return
             if (appliedCommandId !== null && this.awaitingCommand === appliedCommandId) this.clearCommand()
@@ -178,6 +199,7 @@ export class HostSource {
         } catch (error) {
             if (generation !== this.generation) return
             const reason = error instanceof Error ? error.message : 'PLAYBACK_FAILED'
+            if (source.ugc && reason === 'CANCELLED') return
             const code = listeningLogCode(reason)
             if (code !== 'CANCELLED' && (this.error === null || code !== listeningLogCode(this.error))) {
                 logListening('playback_report_failed', { roomId: room.roomId, code })

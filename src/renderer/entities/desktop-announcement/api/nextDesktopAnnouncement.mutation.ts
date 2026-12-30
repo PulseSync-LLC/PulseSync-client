@@ -8,6 +8,7 @@ export default gql`
             preview
             expiresAt
             content {
+                category
                 title
                 blocks {
                     kind

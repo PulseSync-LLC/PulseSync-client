@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { LuAudioLines } from 'react-icons/lu'
 import { MdMusicNote, MdPauseCircleOutline, MdSync } from 'react-icons/md'
 
-import { record } from '@common/listening/validation'
+import { listeningUgcStreamId, record } from '@common/listening/validation'
 import { normalizeTrack } from '@common/player/track'
 import trackInitials from '@entities/track/model/track.initials'
 import { desktopApi } from '@shared/desktop/desktopApi'
@@ -13,10 +13,11 @@ import TrackProgress from './TrackProgress'
 
 import * as styles from '../joint.module.scss'
 
-import type { ListeningActual } from '@common/listening/types'
+import type { ListeningActual, ListeningView } from '@common/listening/types'
 
 interface Props {
     trackId: string
+    ugcMetadata?: ListeningView['ugcMetadata']
     status: ListeningActual['status']
     label: string
     actual: ListeningActual
@@ -52,9 +53,11 @@ function trackDetails(payload: unknown) {
     }
 }
 
-function useRoomTrack(trackId: string) {
+function useRoomTrack(trackId: string | null) {
     const [track, setTrack] = useState<ReturnType<typeof trackDetails>>(null)
+    const catalog = trackId !== null
     useEffect(() => {
+        if (!catalog) return
         const unsubscribe = desktopApi.music.onTrackInfo(payload => {
             const data = record(payload)
             if (!data.track && data.type !== 'refresh') return
@@ -80,7 +83,7 @@ function useRoomTrack(trackId: string) {
         })
         desktopApi.music.requestTrackInfo()
         return unsubscribe
-    }, [])
+    }, [catalog])
     // The local player may still be on another song while the room synchronizes.
     return track?.id === trackId || track?.realId === trackId ? track : null
 }
@@ -113,27 +116,34 @@ function Cover({ sources }: { sources?: string[] }) {
     )
 }
 
-export default function RoomPlayback({ trackId, status, label, actual, ageMs }: Props) {
-    const track = useRoomTrack(trackId)
+export default function RoomPlayback({ trackId, ugcMetadata, status, label, actual, ageMs }: Props) {
+    const streamId = listeningUgcStreamId(trackId)
+    const catalog = useRoomTrack(streamId ? null : trackId)
+    const metadata = streamId && ugcMetadata?.streamId === streamId ? ugcMetadata : undefined
+    const cover = coverUrl(metadata?.coverUri)
+    const covers = cover ? [cover] : catalog?.covers
+    const title = metadata?.title ?? catalog?.title
+    const artists = metadata?.artists ?? catalog?.artists
+    const description = [title, artists, label].filter(Boolean).join(' · ')
     const Icon = icons[status]
-    const elapsed = status === 'playing' ? Math.max(0, ageMs) * actual.playbackRate : 0
+    const elapsed = actual.status === 'playing' ? ageMs * actual.playbackRate : 0
     const duration = actual.durationMs
     const position = Math.min(duration ?? Infinity, actual.positionMs + elapsed)
     const time = duration ? `${formatTime(position)} / ${formatTime(duration)}` : formatTime(position)
     return (
         <>
-            <div key={actual.itemId} className={styles.nowPlaying} role="status" aria-label={label} data-playing={status === 'playing'}>
-                <Cover key={track?.covers.join('|')} sources={track?.covers} />
+            <div key={actual.itemId} className={styles.nowPlaying} role="status" aria-label={description} data-playing={status === 'playing'}>
+                <Cover key={covers?.join('|')} sources={covers} />
                 <Icon size={26} aria-hidden="true" />
                 <TooltipButton
-                    key={track?.id || track?.realId}
+                    key={streamId || catalog?.id || catalog?.realId}
                     as="span"
                     side="bottom"
                     className={styles.trackText}
-                    tooltipText={[track?.title, track?.artists, label].filter(Boolean).join(' · ')}
+                    tooltipText={description}
                 >
-                    <strong>{track?.title || label}</strong>
-                    {track?.artists && <span>{track.artists}</span>}
+                    <strong>{title || label}</strong>
+                    {artists && <span>{artists}</span>}
                 </TooltipButton>
             </div>
             <span className={styles.trackTime}>{time}</span>
@@ -141,6 +151,7 @@ export default function RoomPlayback({ trackId, status, label, actual, ageMs }: 
                 <TrackProgress
                     key={`progress:${actual.itemId}`}
                     position={position}
+                    ageMs={ageMs}
                     duration={duration}
                     rate={status === 'playing' ? actual.playbackRate : 0}
                     label={label}

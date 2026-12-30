@@ -5,7 +5,7 @@ import { BACKGROUND_IPC, MAX_TRAY_PAGE_STATE_LENGTH } from '@common/background'
 import { authSessionEvents, deleteAuthToken } from './auth/session'
 import { notifyBackgroundEvent, showBackgroundNotification, translateRenderer } from './backgroundNotifications'
 import { backgroundTasks } from './backgroundTasks'
-import { get_current_track } from './httpServer'
+import { get_current_track, sendUserValidationToken } from './httpServer'
 import { listening } from './listening'
 import { realtime } from './realtime'
 import { isRendererSuspended, scheduleRendererSuspension } from './rendererMemory'
@@ -35,6 +35,8 @@ export function registerBackgroundEvents(window: BrowserWindow, options: { autho
         if (!window.isDestroyed() && isUiReady() && !isRendererSuspended()) window.webContents.send(BACKGROUND_IPC.changed, event)
     }
     realtime.onEvent = event => {
+        if (event.type === 'gateway' && event.frame.e === 'notification_created') listening.receiveFriendApproval(event.frame.d)
+        if (event.type === 'connection' && event.connection.connected) void listening.recoverFriendApprovals(event.connection.userId).catch(() => {})
         if (event.type === 'gateway' && isRendererSuspended()) {
             if (event.frame.e === 'notification_created') notifyBackgroundEvent(event.frame.d)
             if (event.frame.e === 'deprecated_version')
@@ -43,16 +45,20 @@ export function registerBackgroundEvents(window: BrowserWindow, options: { autho
                 showBackgroundNotification(translateRenderer('common.attentionTitle'), translateRenderer('auth.hardwareIdentityWarning'))
         }
         if (event.type === 'gateway' && event.frame.e === 'addon_store_updated') void backgroundTasks.checkAddonUpdates()
+        if (event.type === 'gateway' && event.frame.e === 'subscription_update') void sendUserValidationToken()
         publish(event)
     }
     backgroundTasks.onNotice = publish
-    const signedOut = () => {
+    const stopBackgroundServices = () => {
         trayPages.clear()
         preferences = undefined
         owned = false
         realtime.stop()
         backgroundTasks.setUser('')
         listening.stop()
+    }
+    const signedOut = () => {
+        stopBackgroundServices()
         options.clearAuthorization()
     }
     realtime.onLogout = () => {
@@ -60,7 +66,8 @@ export function registerBackgroundEvents(window: BrowserWindow, options: { autho
     }
     authSessionEvents.on('cleared', signedOut)
     authSessionEvents.on('changed', signedOut)
-    app.once('before-quit', signedOut)
+    // A restart disconnects Music without revoking its validated session.
+    app.once('before-quit', stopBackgroundServices)
 
     ipcMain.handle(BACKGROUND_IPC.start, async (event, value: BackgroundConfiguration) => {
         trusted(event)

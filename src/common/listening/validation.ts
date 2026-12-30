@@ -1,4 +1,12 @@
-import type { ListeningAction, ListeningOperation, ListeningParticipant, ListeningRoom, ModListeningSource, SuggestedTrack } from './types'
+import type {
+    ListeningAction,
+    ListeningOperation,
+    ListeningParticipant,
+    ListeningRoom,
+    ListeningUgcMetadata,
+    ModListeningSource,
+    SuggestedTrack,
+} from './types'
 
 export const listeningUuid = (value: unknown): value is string =>
     typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(value)
@@ -13,6 +21,25 @@ const oneOf = (value: unknown, values: readonly unknown[]) => values.includes(va
 const connection = (value: unknown) => oneOf(value, ['online', 'reconnecting'])
 const status = (value: unknown) => oneOf(value, ['playing', 'paused', 'buffering'])
 const reason = (value: unknown) => oneOf(value, [null, 'track_unavailable', 'playback_failed', 'device_taken_over', 'client_unavailable'])
+const ugcCover =
+    /^(?:avatars\.(?:mds\.yandex\.net|yandex\.net|yandex\.ru)|music-avatars\.music\.yandex\.net)\/get-music[\w-]*\/(?:[\w-][\w.-]*\/){1,6}%%$/u
+const ugcText = (value: unknown) =>
+    typeof value === 'string' &&
+    value.length > 0 &&
+    value.length <= 160 &&
+    value.trim() === value &&
+    !/[\p{Cc}\u2028\u2029\u202a-\u202e\u2066-\u2069]|:\/\/|\\|^\//u.test(value)
+
+export function listeningUgcMetadata(value: unknown): value is ListeningUgcMetadata {
+    const metadata = record(value)
+    return (
+        Object.keys(metadata).every(key => oneOf(key, ['title', 'artists', 'coverUri'])) &&
+        ugcText(metadata.title) &&
+        (metadata.artists === undefined || ugcText(metadata.artists)) &&
+        (metadata.coverUri === undefined ||
+            (typeof metadata.coverUri === 'string' && metadata.coverUri.length <= 512 && ugcCover.test(metadata.coverUri)))
+    )
+}
 export function listeningSuggestedTrack(value: unknown): value is SuggestedTrack {
     const track = record(value)
     const trackId = (value: unknown) => typeof value === 'string' && /^\d{1,32}$/u.test(value)
@@ -58,7 +85,7 @@ export function listeningRoom(value: unknown): ListeningRoom {
         integer(room.serverNowMs, 1) &&
         Array.isArray(room.participants) &&
         room.participants.length <= 10 &&
-        (room.participantLimit === undefined || oneOf(room.participantLimit, [3, 10])) &&
+        (room.participantLimit === undefined || oneOf(room.participantLimit, [2, 3, 4, 10])) &&
         room.participants.every(listeningParticipant) &&
         new Set(room.participants.map(entry => record(entry).userId)).size === room.participants.length &&
         (queue.repeatMode === undefined || oneOf(queue.repeatMode, ['none', 'context', 'one'])) &&
@@ -119,7 +146,15 @@ export function listeningSource(value: unknown): ModListeningSource | null {
         !reason(source.reason)
     )
         return null
-    return value as ModListeningSource
+    const parsed = value as ModListeningSource
+    const marker = parsed.items.find(item => listeningUgcStreamId(item.trackId))
+    if (marker || parsed.ugc !== undefined) {
+        if (!marker || parsed.items.length !== 1 || marker.albumId !== null || !listeningUuid(parsed.ugc?.roomId) || !integer(parsed.ugc.epoch, 1))
+            return null
+        if (parsed.ugc.requestId !== undefined && !listeningUuid(parsed.ugc.requestId)) return null
+        if (parsed.ugc.metadata !== undefined && !listeningUgcMetadata(parsed.ugc.metadata)) return null
+    }
+    return parsed
 }
 export function listeningAction(value: unknown): value is ListeningAction {
     const action = record(value)
@@ -139,9 +174,17 @@ export function listeningOperation(value: unknown): ListeningOperation {
         (operation.type === 'join' && typeof operation.invitation === 'string' && operation.invitation.length < 512) ||
         (oneOf(operation.type, ['offer', 'transfer', 'kick', 'friendRoomStatus']) && id(operation.userId)) ||
         (operation.type === 'inviteFriendToRoom' && id(operation.userId) && listeningUuid(operation.roomId)) ||
+        (operation.type === 'approveFriendRoomRequest' &&
+            id(operation.userId) &&
+            listeningUuid(operation.roomId) &&
+            listeningUuid(operation.requestId)) ||
         (operation.type === 'requestFriendRoom' && id(operation.userId) && (operation.roomId === undefined || listeningUuid(operation.roomId))) ||
         (operation.type === 'control' && listeningAction(operation.action))
     )
         return value as ListeningOperation
     throw new Error('INVALID_PAYLOAD')
+}
+export function listeningUgcStreamId(trackId: string): string | null {
+    const streamId = trackId.slice(4)
+    return trackId.startsWith('ugc-') && listeningUuid(streamId) ? streamId : null
 }

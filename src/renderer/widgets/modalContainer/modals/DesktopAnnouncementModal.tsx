@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 
-import { Badge } from '@pulsesync/uikit/data-display'
 import { useTranslation } from 'react-i18next'
+import { LuCircleArrowUp, LuImageOff, LuMegaphone, LuTriangleAlert, LuWrench } from 'react-icons/lu'
+import { validate as isUuid, version as uuidVersion } from 'uuid'
 
+import { normalizeSupportedLanguage } from '@app/i18n'
 import { useModalContext } from '@app/providers/modal'
 import { fetchNextAnnouncement } from '@entities/desktop-announcement/api/announcements'
 import { flushAnnouncementEvents, isAnnouncementClosing, queueAnnouncementEvent } from '@entities/desktop-announcement/model/events'
@@ -13,18 +15,25 @@ import MarkdownContent from '@shared/ui/PSUI/MarkdownContent'
 
 import * as styles from './DesktopAnnouncementModal.module.scss'
 
-import type { AnnouncementAction, AnnouncementDelivery } from '@entities/desktop-announcement/model/types'
+import type { AnnouncementAction, AnnouncementCategory, AnnouncementDelivery } from '@entities/desktop-announcement/model/types'
 import type { ModalButton } from '@shared/ui/PSUI/CustomModalPS'
+import type { IconType } from 'react-icons'
 import type { Components } from 'react-markdown'
 
 const dialogSelector = '[role="dialog"], [role="alertdialog"], [aria-modal="true"]'
+const categoryIcons: Record<AnnouncementCategory, IconType> = {
+    news: LuMegaphone,
+    update: LuCircleArrowUp,
+    warning: LuTriangleAlert,
+    maintenance: LuWrench,
+}
 
 function isForeground() {
     return document.visibilityState === 'visible' && document.hasFocus()
 }
 
 function isHttps(value?: string) {
-    if (!value) return false
+    if (typeof value !== 'string' || !value) return false
     try {
         const url = new URL(value)
         return url.protocol === 'https:' && !url.username && !url.password
@@ -33,8 +42,48 @@ function isHttps(value?: string) {
     }
 }
 
+function isValidAction(action: AnnouncementAction) {
+    if (!isUuid(action?.id) || uuidVersion(action.id) !== 4 || typeof action.label !== 'string' || !action.label.trim()) return false
+    switch (action.kind) {
+        case 'close':
+        case 'settings':
+        case 'snooze':
+            return action.target == null
+        case 'link':
+            return isHttps(action.target)
+        case 'route':
+            return announcementRoutes.some(path => path === action.target)
+        case 'addon':
+            return isUuid(action.target)
+        case 'profile':
+            return typeof action.target === 'string' && /^[a-z0-9._]{3,32}$/.test(action.target)
+        default:
+            return false
+    }
+}
+
+function isCurrent({ expiresAt, preview }: AnnouncementDelivery) {
+    return expiresAt == null ? !preview : Date.parse(expiresAt) > Date.now()
+}
+
 function openExternal(url: string) {
     if (isHttps(url)) desktopApi.system.openExternal(url)
+}
+
+function AnnouncementImage({ src, alt }: { src?: string; alt?: string }) {
+    const { t } = useTranslation()
+    const [failedSrc, setFailedSrc] = useState<string>()
+
+    if (!src || !isHttps(src) || src === failedSrc) {
+        return (
+            <span className={styles.imageFallback}>
+                <LuImageOff size={20} aria-hidden />
+                {alt || t('desktopAnnouncement.imageUnavailable')}
+            </span>
+        )
+    }
+
+    return <img className={styles.image} src={src} alt={alt ?? ''} referrerPolicy="no-referrer" onError={() => setFailedSrc(src)} />
 }
 
 const markdownComponents: Components = {
@@ -52,18 +101,20 @@ const markdownComponents: Components = {
         ) : (
             <>{children}</>
         ),
-    img: ({ src, alt }) => (isHttps(src) ? <img className={styles.image} src={src} alt={alt ?? ''} referrerPolicy="no-referrer" /> : null),
+    img: ({ src, alt }) => <AnnouncementImage src={src} alt={alt} />,
 }
 
 type Props = {
     userId: string
     version: string
-    onNavigate: (path: string) => void
+    onNavigate: (path: string, options?: { state: { openAddonId: string } }) => void
 }
 
 export default function DesktopAnnouncementModal({ userId, version, onNavigate }: Props) {
-    const { t } = useTranslation()
+    const { t, i18n } = useTranslation()
+    const locale = normalizeSupportedLanguage(i18n.language)
     const { Modals, openModal, closeModal, isModalOpen } = useModalContext()
+    const titleId = useId()
     const modal = Modals.DESKTOP_ANNOUNCEMENT
     const [foreground, setForeground] = useState(() => ({ active: isForeground(), cycle: 0 }))
     const [dialogOpen, setDialogOpen] = useState(() => Boolean(document.querySelector(dialogSelector)))
@@ -129,87 +180,141 @@ export default function DesktopAnnouncementModal({ userId, version, onNavigate }
         }
         if (modalBusy || dialogOpen || !version) return
         const controller = new AbortController()
-        void (async () => {
+        let retryTimer: number | undefined
+        let retryDelay = 15000
+        let reconnected = false
+
+        const retry = () => {
+            // The connection can return before the in-flight request reports its failure.
+            if (retryTimer === undefined) {
+                reconnected = true
+                return
+            }
+            window.clearTimeout(retryTimer)
+            retryTimer = undefined
+            void load()
+        }
+
+        const load = async () => {
             await flushAnnouncementEvents(userId)
             if (controller.signal.aborted) return
-            const next = await fetchNextAnnouncement(userId, version, controller.signal).catch(() => null)
+            reconnected = false
+            let next: AnnouncementDelivery | null
+            try {
+                next = await fetchNextAnnouncement(userId, version, locale, controller.signal)
+            } catch {
+                if (controller.signal.aborted) return
+                retryTimer = window.setTimeout(retry, reconnected ? 0 : retryDelay)
+                retryDelay = reconnected ? 15000 : Math.min(retryDelay * 2, 120000)
+                return
+            }
             if (controller.signal.aborted || !isForeground() || document.querySelector(dialogSelector)) return
             setCompletedCycle(cycle)
-            if (!next || isAnnouncementClosing(userId, next) || (next.expiresAt && Date.parse(next.expiresAt) <= Date.now())) return
+            if (!next || isAnnouncementClosing(userId, next) || !isCurrent(next)) return
             actionTaken.current = false
             setDelivery(next)
             openModal(modal)
-        })()
-        return () => controller.abort()
-    }, [completedCycle, dialogOpen, foreground, isOpen, modal, modalBusy, openModal, userId, version])
+        }
+
+        void load()
+        window.addEventListener('online', retry)
+        return () => {
+            controller.abort()
+            window.clearTimeout(retryTimer)
+            window.removeEventListener('online', retry)
+        }
+    }, [completedCycle, dialogOpen, foreground, isOpen, locale, modal, modalBusy, openModal, userId, version])
+
+    useEffect(() => {
+        if (!isOpen || !delivery?.expiresAt) return
+        const expiresAt = Date.parse(delivery.expiresAt)
+        let timer: number
+        const checkExpiry = () => {
+            const remaining = expiresAt - Date.now()
+            if (remaining > 0) {
+                timer = window.setTimeout(checkExpiry, Math.min(remaining, 2_147_483_647))
+                return
+            }
+            closeModal(modal)
+            setDelivery(null)
+        }
+        checkExpiry()
+        return () => window.clearTimeout(timer)
+    }, [closeModal, delivery, isOpen, modal])
 
     useEffect(() => {
         if (!isOpen || !delivery || delivery === shownDelivery.current) return
         shownDelivery.current = delivery
         const { id, deliveryVersion, preview } = delivery
-        queueAnnouncementEvent({ id, deliveryVersion, preview, userId, event: 'shown' })
+        queueAnnouncementEvent({ id, deliveryVersion, preview, previewExpiresAt: preview ? delivery.expiresAt : undefined, userId, event: 'shown' })
     }, [delivery, isOpen, userId])
 
     const dismiss = (action?: AnnouncementAction) => {
-        if (!delivery || actionTaken.current) return
+        if (!isOpen || delivery !== shownDelivery.current || actionTaken.current) return
         actionTaken.current = true
+        closeModal(modal)
+        setDelivery(null)
+        if (!isCurrent(delivery)) return
         const { id, deliveryVersion, preview } = delivery
         queueAnnouncementEvent({
             id,
             deliveryVersion,
             preview,
+            previewExpiresAt: preview ? delivery.expiresAt : undefined,
             userId,
-            ...(action ? { event: 'clicked', actionId: action.id } : { event: 'dismissed' }),
+            ...(action ? { event: action.kind === 'snooze' ? 'snoozed' : 'clicked', actionId: action.id } : { event: 'dismissed' }),
         })
-        closeModal(modal)
         if (action?.kind === 'link') openExternal(action.target)
-        if (action?.kind === 'route' && announcementRoutes.some(path => path === action.target)) onNavigate(action.target)
+        if (action?.kind === 'route') onNavigate(action.target)
+        if (action?.kind === 'addon') onNavigate('/store', { state: { openAddonId: action.target } })
+        if (action?.kind === 'profile') openModal(Modals.USER_PROFILE, { profileName: action.target })
+        if (action?.kind === 'settings') openModal(Modals.SETTINGS)
     }
 
-    const actions = delivery?.content.actions ?? []
-    const primaryAction = actions.find(action => action.kind !== 'close') ?? actions[0]
+    const category = delivery && Object.hasOwn(categoryIcons, delivery.content.category) ? delivery.content.category : 'news'
+    const CategoryIcon = categoryIcons[category]
+    const actions = delivery?.content.actions.filter(isValidAction) ?? []
+    const primaryAction =
+        actions.find(action => action.kind !== 'close' && action.kind !== 'snooze') ?? actions.find(action => action.kind === 'snooze') ?? actions[0]
     const buttons: ModalButton[] = actions.map(action => ({
         text: action.label,
         onClick: () => dismiss(action),
         variant: action === primaryAction ? 'primary' : 'secondary',
+        className: styles.action,
+        initialFocus: action.kind === 'close',
     }))
     if (delivery && !actions.some(action => action.kind === 'close')) {
         buttons.unshift({
             text: t('desktopAnnouncement.close'),
             onClick: () => dismiss(),
             variant: actions.length ? 'secondary' : 'primary',
+            className: styles.action,
+            initialFocus: true,
         })
     }
 
     return (
-        <CustomModalPS
-            className={styles.modal}
-            isOpen={isOpen}
-            onClose={() => dismiss()}
-            title={
-                delivery && (
-                    <div className={styles.heading}>
-                        <span>{delivery.content.title}</span>
-                        {delivery.preview && (
-                            <Badge variant="neutral" size="sm" uppercase={false}>
-                                {t('desktopAnnouncement.preview')}
-                            </Badge>
-                        )}
-                    </div>
-                )
-            }
-            buttons={buttons}
-        >
+        <CustomModalPS className={styles.modal} isOpen={isOpen} onClose={() => dismiss()} labelledBy={titleId} buttons={buttons}>
             {delivery && (
-                <div className={styles.content}>
+                <div className={styles.content} tabIndex={0} role="region" aria-labelledby={titleId}>
+                    <h1 className={styles.heading} id={titleId} data-category={category}>
+                        <span className={styles.icon} aria-hidden>
+                            <CategoryIcon size={20} />
+                        </span>
+                        <span className={styles.title}>
+                            <span className={styles.category}>{t(`desktopAnnouncement.category.${category}`)}</span>
+                            {delivery.content.title}
+                        </span>
+                        {delivery.preview && <span className={styles.preview}>{t('desktopAnnouncement.preview')}</span>}
+                    </h1>
                     {delivery.content.blocks.map((block, index) =>
                         block.kind === 'text' ? (
                             <MarkdownContent key={index} className={styles.markdown} allowHtml={false} components={markdownComponents}>
                                 {block.text}
                             </MarkdownContent>
-                        ) : isHttps(block.url) ? (
-                            <img key={index} className={styles.image} src={block.url} alt={block.alt} referrerPolicy="no-referrer" />
-                        ) : null,
+                        ) : (
+                            <AnnouncementImage key={index} src={block.url} alt={block.alt} />
+                        ),
                     )}
                 </div>
             )}

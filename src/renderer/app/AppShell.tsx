@@ -60,6 +60,7 @@ function App() {
     const [isAppDeprecated, setIsAppDeprecated] = useState(false)
     const [legacyAddonRestrictions, setLegacyAddonRestrictions] = useState<LegacyAddonRestrictionsState>({ enabled: false, loading: true })
     const toastReference = useRef<string | null>(null)
+    const modUpdateRevisionRef = useRef(0)
     const lastNotInstalledToastKeyRef = useRef<string | null>(null)
     const storeAddonUpdateCheckInFlightRef = useRef(false)
     const autoUpdatingStoreAddonIdsRef = useRef<Set<string>>(new Set())
@@ -107,7 +108,9 @@ function App() {
     }, [isAutonomousMode, loading, router])
 
     const refreshInstalledMod = useCallback(async () => {
+        const updateRevision = modUpdateRevisionRef.current
         const mod = { ...settingsInitials.mod, ...(await desktopApi.mods.getInstalledState()) }
+        if (updateRevision !== modUpdateRevisionRef.current) return appRef.current.mod
         if (JSON.stringify(appRef.current.mod) !== JSON.stringify(mod)) {
             appRef.current = { ...appRef.current, mod }
             setApp(previous => ({ ...previous, mod }))
@@ -135,8 +138,14 @@ function App() {
         }
     }, [localSettingsReady, refreshInstalledMod])
 
+    const handleModUpdating = useCallback<typeof setIsModUpdating>(active => {
+        modUpdateRevisionRef.current += 1
+        setIsModUpdating(active)
+    }, [])
+
     const fetchModInfo = useCallback(
         async (app: SettingsInterface, options?: { manual?: boolean; silentNotInstalled?: boolean; useHydratedMod?: boolean }) => {
+            const updateRevision = modUpdateRevisionRef.current
             const isManualCheck = !!options?.manual
             const silentNotInstalled = !!options?.silentNotInstalled
             const manualToastId = isManualCheck
@@ -149,12 +158,19 @@ function App() {
                 if (!manualToastId) return
                 toast.update(manualToastId, { kind, title, msg, sticky: false, duration: 5000 })
             }
+            const discardStaleCheck = () => {
+                if (updateRevision === modUpdateRevisionRef.current && appRef.current.mod.integrityStatus !== 'UPDATING') return false
+                if (manualToastId) toast.dismiss(manualToastId)
+                return true
+            }
 
             try {
                 const [mods] = await Promise.all([
                     desktopApi.mods.getReleases() as Promise<ModInterface[] | undefined>,
-                    options?.useHydratedMod ? Promise.resolve() : refreshInstalledMod(),
+                    options?.useHydratedMod && updateRevision === 0 ? Promise.resolve() : refreshInstalledMod(),
                 ])
+                if (Array.isArray(mods)) setMod(mods[0]?.downloadUrl ? mods : [])
+                if (discardStaleCheck()) return
                 if (!Array.isArray(mods)) {
                     console.error('Invalid response format for mod releases:', mods)
                     updateManualToast('error', tRef.current('common.errorTitle'), tRef.current('common.somethingWrongTitle'))
@@ -163,12 +179,9 @@ function App() {
 
                 const latest = mods[0]
                 if (!latest?.downloadUrl) {
-                    setMod([])
                     updateManualToast('info', tRef.current('updates.mod.notFoundTitle'), tRef.current('updates.mod.notFoundMessage'))
                     return
                 }
-
-                setMod(mods)
 
                 if (app.settings.modSource.type === 'branch' && latest.channel === 'stable') {
                     setApp(previous => {
@@ -226,6 +239,7 @@ function App() {
                     updateManualToast('info', tRef.current('updates.mod.notFoundTitle'), tRef.current('updates.mod.notFoundMessage'))
                 }
             } catch (modFetchError) {
+                if (discardStaleCheck()) return
                 console.error('Failed to fetch mod info:', modFetchError)
                 if (isManualCheck) {
                     updateManualToast('error', tRef.current('common.errorTitle'), tRef.current('common.somethingWrongTitle'))
@@ -444,7 +458,7 @@ function App() {
         setNavigateState,
         setNavigateTo,
         setPreparedModUpdate,
-        setIsModUpdating,
+        setIsModUpdating: handleModUpdating,
         setUpdate,
         t,
         toastReference,

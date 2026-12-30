@@ -114,6 +114,7 @@ export function useLayoutInstallers({ app, modInfo, musicInstalled, openModal, s
             const isUpdate = (typeof data?.isUpdate === 'boolean' ? data.isUpdate : wasInstalled) && wasInstalled
             currentModActionRef.current = isUpdate ? 'update' : 'install'
             isApplyingPreparedUpdateRef.current = isUpdate && Boolean(data?.prepared)
+            preparedUpdateRef.current = null
             modActionActiveRef.current = true
             setIsUpdating(true)
             setModInstallError(null)
@@ -173,6 +174,7 @@ export function useLayoutInstallers({ app, modInfo, musicInstalled, openModal, s
             const installPreparedUpdate = () => {
                 const release = preparedUpdateRef.current
                 if (!release) return
+                preparedUpdateRef.current = null
 
                 currentModActionRef.current = 'update'
                 modActionActiveRef.current = true

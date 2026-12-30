@@ -28,7 +28,7 @@ interface RegisterSocketClientEventsOptions {
     mainWindow: BrowserWindow
     allowedWebOrigins: readonly string[]
     getAuthorized: () => boolean
-    hasAuthorizationStatus: () => boolean
+    getAuthorizationStatus: () => { authorized: boolean; pending: boolean; validationContext?: string }
     trackSources: ReturnType<typeof createTrackSources>
     sendDataToMusic: (options?: {
         targetSocket?: Socket
@@ -51,7 +51,7 @@ export const registerSocketClientEvents = ({
     mainWindow,
     allowedWebOrigins,
     getAuthorized,
-    hasAuthorizationStatus,
+    getAuthorizationStatus,
     trackSources,
     sendDataToMusic,
     sendUserValidationToken,
@@ -94,7 +94,7 @@ export const registerSocketClientEvents = ({
             socket.data.addonSettingsActionsVersion = payload?.addonSettingsActionsVersion
             ;(socket as any).webHostAddonProtocolVersion = payload?.webHostAddonProtocolVersion
             ;(socket as any).userValidationProtocolVersion = payload?.userValidationProtocolVersion
-            socket.emit('AUTH_STATUS', { authorized: getAuthorized(), pending: !hasAuthorizationStatus() })
+            socket.emit('AUTH_STATUS', getAuthorizationStatus())
             if (getAuthorized()) {
                 void sendUserValidationToken(socket)
                 sendDataToMusic({

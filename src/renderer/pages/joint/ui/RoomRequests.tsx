@@ -4,7 +4,7 @@ import { AnimatePresence } from 'framer-motion'
 import { useTranslation } from 'react-i18next'
 import { MdClose, MdPersonAddAlt } from 'react-icons/md'
 
-import { getRoomNotificationOperation, useListeningNotifications } from '@app/providers/ListeningNotificationsProvider'
+import { useListeningNotifications } from '@app/providers/ListeningNotificationsProvider'
 import { getAvatarMediaUrls } from '@shared/lib/mediaVariants'
 import TooltipButton from '@shared/ui/tooltip_button'
 
@@ -43,7 +43,8 @@ export default function RoomRequests({ disabled }: { disabled: boolean }) {
                                         hash: typeof item.payload?.avatarHash === 'string' ? item.payload.avatarHash : null,
                                         ext: typeof item.payload?.avatarType === 'string' ? item.payload.avatarType : null,
                                     })
-                                    const operation = getRoomNotificationOperation(item)
+                                    const approving = item.payload?.autoJoin === true
+                                    const action = t(approving ? 'header.notifications.approveShort' : 'header.notifications.inviteShort')
                                     return (
                                         <RoomRow key={item.id}>
                                             <div className={styles.requestRow}>
@@ -65,11 +66,12 @@ export default function RoomRequests({ disabled }: { disabled: boolean }) {
                                                         variant="primary"
                                                         size="compact"
                                                         uppercase={false}
-                                                        icon={<MdPersonAddAlt />}
-                                                        disabled={disabled || pending || !operation || !canRun(operation)}
+                                                        icon={<MdPersonAddAlt aria-hidden="true" />}
+                                                        aria-label={`${action} · ${name}`}
+                                                        disabled={disabled || pending || !canRun(item)}
                                                         onClick={() => void run(item)}
                                                     >
-                                                        {t('header.notifications.inviteShort')}
+                                                        {action}
                                                     </Button>
                                                     <TooltipButton as="span" side="top" tooltipText={t('pages.joint.ui.hideRequest')}>
                                                         <IconButton

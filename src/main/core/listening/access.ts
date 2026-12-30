@@ -40,15 +40,47 @@ export class ListeningAccess {
         if (!response.ok || !isCurrentAuthToken(token)) throw new Error('ACCESS_UNAVAILABLE')
         return record(response.data)
     }
+    async recentRoomApprovals(sessionId: string): Promise<unknown[]> {
+        const token = await getAuthToken()
+        const approvals: unknown[] = []
+        const cutoff = Date.now() - 11 * 60_000
+        let cursor: string | undefined
+        while (token && sessionId === this.sessionId() && isCurrentAuthToken(token)) {
+            const response = await mainHttpClient.get<unknown>('/notifications', {
+                authToken: token,
+                query: { tab: 'rooms', limit: 50, cursor },
+                timeoutMs: 5000,
+            })
+            if (sessionId !== this.sessionId()) return []
+            if (!response.ok || !isCurrentAuthToken(token)) throw new Error('ACCESS_UNAVAILABLE')
+            const { notifications, hasMore, nextCursor } = record(response.data)
+            if (!Array.isArray(notifications) || !notifications.length) break
+            for (const item of notifications) if (record(item).type === 'listening.friend.approved') approvals.push(item)
+            const oldest = record(notifications.at(-1)).createdAt
+            if (!hasMore || typeof nextCursor !== 'string' || nextCursor === cursor || typeof oldest !== 'string' || Date.parse(oldest) < cutoff)
+                break
+            cursor = nextCursor
+        }
+        return approvals
+    }
+    async markRoomApprovalRead(sessionId: string, notificationId: string): Promise<void> {
+        const token = await getAuthToken()
+        if (!token || sessionId !== this.sessionId() || !isCurrentAuthToken(token)) return
+        await mainHttpClient.patch('/notifications/' + encodeURIComponent(notificationId) + '/read', { authToken: token, timeoutMs: 5000 })
+    }
     async ticket(sessionId: string) {
         const token = await getAuthToken()
         if (!token || sessionId !== this.sessionId()) throw new Error('AUTH_CHANGED')
         const requestedAt = performance.now()
-        const response = await mainHttpClient.post<unknown>('/auth/listening/ticket', {
-            authToken: token,
-            body: { clientId: this.clientId },
-            timeoutMs: 5000,
-        })
+        const response = await mainHttpClient
+            .post<unknown>('/auth/listening/ticket', {
+                authToken: token,
+                body: { clientId: this.clientId },
+                timeoutMs: 5000,
+            })
+            .catch((cause: unknown) => {
+                throw new Error('ACCESS_UNAVAILABLE', { cause })
+            })
 
         const ticket = record(response.data)
         const expiresAt = ticket.expiresAt

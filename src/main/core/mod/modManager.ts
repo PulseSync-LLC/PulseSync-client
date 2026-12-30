@@ -43,6 +43,7 @@ import {
     clearModState,
     closeMusicIfRunning,
     fileExists,
+    getModUpdatePreparationSignal,
     readChecksum,
     sendSuccessAfterLaunch,
     setProgressPercent,
@@ -85,6 +86,18 @@ const getModUpdateIdentity = (request: DesktopInstallModRequest): string =>
         request.unpackedChecksum || '',
     ])
 
+const isUpdateForInstalledMod = (request: DesktopInstallModRequest): boolean => {
+    const installedBranch = State.get('mod.sourceType') === 'branch'
+    if (request.channel === 'branch') {
+        if (!request.commit) return false
+        return !installedBranch || State.get('mod.branch') !== request.branch || State.get('mod.commit') !== request.commit
+    }
+    if (installedBranch) return true
+    const installedVersion = semver.valid(State.get('mod.version'))
+    const nextVersion = semver.valid(request.version)
+    return Boolean(installedVersion && nextVersion && semver.gt(nextVersion, installedVersion))
+}
+
 const getModUpdateCachePaths = (request: DesktopInstallModRequest) => {
     const identityHash = crypto.createHash('sha256').update(getModUpdateIdentity(request)).digest('hex')
     const asarKey = request.checksum || identityHash
@@ -109,6 +122,7 @@ const getModUpdateCachePaths = (request: DesktopInstallModRequest) => {
 const downloadModUpdateToCache = async (
     window: BrowserWindow,
     request: DesktopInstallModRequest,
+    signal: AbortSignal,
     onFailure: (failure: ModDownloadFailure) => void,
 ): Promise<PreparedModUpdate | null> => {
     if (!normalizeAsarChecksum(request.checksum) || (request.unpackedChecksum && !normalizeAsarChecksum(request.unpackedChecksum))) {
@@ -122,14 +136,16 @@ const downloadModUpdateToCache = async (
     const tempUnpackedPath = path.join(TEMP_DIR, `mod-update-unpacked-${process.pid}-${Date.now()}${unpackedExtension || '.download'}`)
     let stage: 'asar' | 'unpacked' = 'asar'
 
-    await ensureDir(CACHE_DIR)
-
     try {
-        if (await isCachedArchiveValid(asarPath, request.checksum)) {
+        await ensureDir(CACHE_DIR)
+        const asarCached = await isCachedArchiveValid(asarPath, request.checksum)
+        signal.throwIfAborted()
+        if (asarCached) {
             setProgressPercent(window, hasUnpacked ? PROGRESS_ASAR_WITH_UNPACKED.scale : PROGRESS_ASAR_ONLY.scale, 'app.asar')
         } else {
             await downloadToTempWithProgress({
                 window,
+                signal,
                 url: request.link,
                 tempFilePath: tempAsarPath,
                 expectedChecksum: request.checksum,
@@ -138,17 +154,28 @@ const downloadModUpdateToCache = async (
                 rejectUnauthorized: false,
                 name: 'app.asar',
             })
+            signal.throwIfAborted()
             await copyFile(tempAsarPath, asarPath)
-            await pruneCacheFiles(CACHE_DIR, asarPath, file => file.toLowerCase().endsWith('.asar'), 'Failed to remove old asar cache:')
+            signal.throwIfAborted()
+            await pruneCacheFiles(
+                CACHE_DIR,
+                asarPath,
+                file => !signal.aborted && file.toLowerCase().endsWith('.asar'),
+                'Failed to remove old asar cache:',
+            )
         }
 
         if (request.unpackLink && unpackedPath) {
+            signal.throwIfAborted()
             stage = 'unpacked'
-            if (await isCachedArchiveValid(unpackedPath, request.unpackedChecksum)) {
+            const unpackedCached = await isCachedArchiveValid(unpackedPath, request.unpackedChecksum)
+            signal.throwIfAborted()
+            if (unpackedCached) {
                 setProgressPercent(window, PROGRESS_UNPACKED.base + PROGRESS_UNPACKED.scale, 'app.asar.unpacked')
             } else {
                 await downloadToTempWithProgress({
                     window,
+                    signal,
                     url: request.unpackLink,
                     tempFilePath: tempUnpackedPath,
                     expectedChecksum: request.unpackedChecksum,
@@ -158,19 +185,23 @@ const downloadModUpdateToCache = async (
                     rejectUnauthorized: false,
                     name: 'app.asar.unpacked',
                 })
+                signal.throwIfAborted()
                 await copyFile(tempUnpackedPath, unpackedPath)
+                signal.throwIfAborted()
                 await pruneCacheFiles(
                     CACHE_DIR,
                     unpackedPath,
-                    file => file.toLowerCase().endsWith(unpackedExtension.toLowerCase()),
+                    file => !signal.aborted && file.toLowerCase().endsWith(unpackedExtension.toLowerCase()),
                     'Failed to remove old unpacked cache:',
                 )
             }
         }
 
+        signal.throwIfAborted()
         setProgressPercent(window, 1, hasUnpacked ? 'app.asar.unpacked' : 'app.asar')
         return { asarPath, identity, request, unpackedPath }
     } catch (error: any) {
+        if (signal.aborted) return null
         logger.modManager.error('Failed to prepare mod update cache:', error)
         const type =
             error instanceof DownloadError && error.code === 'checksum_mismatch'
@@ -234,6 +265,16 @@ export const modManager = (window: BrowserWindow): (() => Promise<boolean>) => {
     let queuedManualInstall: DesktopInstallModRequest | null = null
     let lastAutomaticAttempt: string | null = null
 
+    const discardPendingUpdate = () => {
+        if (preparingModUpdateIdentity) resetProgress(window)
+        queuedModUpdate = null
+        queuedManualInstall = null
+        preparingModUpdateIdentity = null
+        preparedModUpdate = null
+        preparedRequestIdentity = null
+        lastAutomaticAttempt = null
+    }
+
     const processModUpdateQueue = async () => {
         if (preparingModUpdate) return
         preparingModUpdate = true
@@ -242,30 +283,33 @@ export const modManager = (window: BrowserWindow): (() => Promise<boolean>) => {
             while (queuedModUpdate) {
                 const requested = queuedModUpdate
                 queuedModUpdate = null
+                const signal = getModUpdatePreparationSignal()
                 const requestedIdentity = getModUpdateIdentity(requested)
                 preparingModUpdateIdentity = requestedIdentity
 
                 sendToRenderer(window, RendererEvents.MOD_UPDATE_DOWNLOAD_STARTED, { version: requested.version })
                 const request = await resolveInstallRequest(requested).catch(error => {
-                    logger.modManager.warn('Could not resolve official mod update', error)
+                    if (!signal.aborted) logger.modManager.warn('Could not resolve official mod update', error)
                     return null
                 })
+                if (signal.aborted) continue
                 if (!request) {
                     sendFailure(window, { error: t('main.modManager.modVersionNotFoundByChecksum'), type: 'release_unavailable' })
                     continue
                 }
 
                 let primaryFailure: ModDownloadFailure | null = null
-                let prepared = await downloadModUpdateToCache(window, request, failure => {
+                let prepared = await downloadModUpdateToCache(window, request, signal, failure => {
                     primaryFailure = failure
                 })
 
+                if (signal.aborted) continue
                 if (!prepared && request.source !== 'github' && isFallbackEligibleDownloadFailure(primaryFailure)) {
                     try {
                         logger.modManager.warn('Backend mod update preparation failed, trying GitHub fallback', primaryFailure)
                         const fallbackRelease = await getGithubModRelease()
-                        if (fallbackRelease?.downloadUrl) {
-                            prepared = await downloadModUpdateToCache(window, toInstallRequest(fallbackRelease), failure => {
+                        if (!signal.aborted && fallbackRelease?.downloadUrl) {
+                            prepared = await downloadModUpdateToCache(window, toInstallRequest(fallbackRelease), signal, failure => {
                                 primaryFailure = failure
                             })
                         }
@@ -274,7 +318,7 @@ export const modManager = (window: BrowserWindow): (() => Promise<boolean>) => {
                     }
                 }
 
-                if (queuedModUpdate && getModUpdateIdentity(queuedModUpdate) !== requestedIdentity) {
+                if (signal.aborted || (queuedModUpdate && getModUpdateIdentity(queuedModUpdate) !== requestedIdentity)) {
                     continue
                 }
 
@@ -295,6 +339,10 @@ export const modManager = (window: BrowserWindow): (() => Promise<boolean>) => {
     }
 
     ipcMain.on(MainEvents.PREPARE_MOD_UPDATE, (_event, request: DesktopInstallModRequest) => {
+        const signal = getModUpdatePreparationSignal()
+        if (signal.aborted || installingMod || isInstalledModMutationInProgress()) return
+        const replacingPreparation = Boolean(queuedModUpdate || preparingModUpdateIdentity || preparedModUpdate)
+        if (!replacingPreparation && State.get('mod.installed') && !isUpdateForInstalledMod(request)) return
         const identity = getModUpdateIdentity(request)
         const currentPreparedUpdate = preparedModUpdate
         if (
@@ -310,6 +358,7 @@ export const modManager = (window: BrowserWindow): (() => Promise<boolean>) => {
         if (queuedModUpdate && getModUpdateIdentity(queuedModUpdate) === identity) return
 
         const shouldStartQueue = !queuedModUpdate && !preparingModUpdate
+        signal.addEventListener('abort', discardPendingUpdate, { once: true })
         queuedModUpdate = request
         logger.modManager.info('Accepted PREPARE_MOD_UPDATE', { version: request.version, sinceUiReadyMs: millisecondsSinceUiReady() })
         if (shouldStartQueue) runWhenUiReady(() => void processModUpdateQueue())
@@ -340,7 +389,8 @@ export const modManager = (window: BrowserWindow): (() => Promise<boolean>) => {
     })
 
     const installMod = async (requested: DesktopInstallModRequest, automatic = false): Promise<void> => {
-        if (installingMod || isInstalledModMutationInProgress()) {
+        if (installingMod) return
+        if (isInstalledModMutationInProgress()) {
             if (!automatic) sendFailure(window, { error: t('main.modNetwork.patchError'), type: 'install_already_running' })
             return
         }
@@ -575,6 +625,7 @@ export const modManager = (window: BrowserWindow): (() => Promise<boolean>) => {
     }
 
     ipcMain.on(MainEvents.INSTALL_MOD, (_event, request: DesktopInstallModRequest) => {
+        if (getModUpdatePreparationSignal().aborted) return
         if (installingMod === 'automatic') {
             queuedManualInstall = request
             return
@@ -649,16 +700,8 @@ export const modManager = (window: BrowserWindow): (() => Promise<boolean>) => {
 
         const selected = getModSourceSelection()
         if (selected.type !== (request.channel ?? 'stable') || (selected.type === 'branch' && selected.branch !== request.branch)) return false
-        const installedBranch = State.get('mod.sourceType') === 'branch'
-        if (selected.type === 'branch') {
-            if (!request.commit || (installedBranch && State.get('mod.branch') === selected.branch && State.get('mod.commit') === request.commit))
-                return false
-        } else if (!installedBranch) {
-            const installedVersion = semver.valid(State.get('mod.version'))
-            const nextVersion = semver.valid(request.version)
-            if (!installedVersion || !nextVersion || !semver.gt(nextVersion, installedVersion)) return false
-        }
-        if (!(await canInstallIdleUpdate(true))) return false
+        if (!isUpdateForInstalledMod(request)) return false
+        if (!(await canInstallIdleUpdate(true)) || preparedModUpdate !== prepared) return false
         await installMod(request, true)
         return lastAutomaticAttempt === prepared.identity
     }

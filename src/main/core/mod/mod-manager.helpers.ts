@@ -21,6 +21,16 @@ import type { BrowserWindow } from 'electron'
 const State = getState()
 const MUSIC_CLOSE_TIMEOUT_MS = 5000
 const MUSIC_CLOSE_POLL_INTERVAL_MS = 250
+let modUpdatePreparation = new AbortController()
+
+export const getModUpdatePreparationSignal = (): AbortSignal => modUpdatePreparation.signal
+
+export function suspendModUpdatePreparation(): () => void {
+    modUpdatePreparation.abort()
+    return () => {
+        modUpdatePreparation = new AbortController()
+    }
+}
 
 export const fileExists = (filePath: string) => nativeFileExists(filePath) || fs.existsSync(filePath)
 

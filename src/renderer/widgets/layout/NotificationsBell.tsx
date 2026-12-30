@@ -6,6 +6,7 @@ import { LuVolume2, LuVolumeX } from 'react-icons/lu'
 import { useNavigate } from 'react-router'
 
 import config from '@common/appConfig'
+import { isListeningRoomNotification } from '@common/notificationPresentation'
 import { getRoomNotificationOperation, useListeningNotifications } from '@app/providers/ListeningNotificationsProvider'
 import { useModalContext } from '@app/providers/modal'
 import { useNotifications } from '@app/providers/notifications'
@@ -172,7 +173,7 @@ const NotificationsBell: React.FC = () => {
 
     const handleNotificationClick = useCallback(
         async (notification: NotificationItem) => {
-            if (notification.type === 'listening.friend.invite' || notification.type === 'listening.friend.request') return
+            if (isListeningRoomNotification(notification)) return
             setOpen(false)
 
             if (!notification.read) {
@@ -187,8 +188,10 @@ const NotificationsBell: React.FC = () => {
     )
 
     const renderRoomAction = (item: NotificationItem, now: number) => {
-        const join = item.type === 'listening.friend.invite'
+        const join = item.type !== 'listening.friend.request'
         const handled = roomNotifications.handled[item.id]
+        if (!join && (item.payload?.approved === true || (handled?.status === 'done' && item.payload?.autoJoin === true)))
+            return <span className={styles.roomStatus}>{t('header.notifications.approved')}</span>
         if (handled) {
             return (
                 <span className={styles.roomStatus}>
@@ -203,15 +206,20 @@ const NotificationsBell: React.FC = () => {
             )
         }
         const operation = getRoomNotificationOperation(item, now)
+        if (!operation && item.type === 'listening.friend.approved') return null
         if (!operation) return <span className={styles.roomStatus}>{t('header.notifications.expired')}</span>
-        if (!roomNotifications.canRun(operation)) return null
-        const title = t(join ? 'header.notifications.joinRoom' : 'header.notifications.approveRoomRequest')
+        if (!roomNotifications.canRun(item)) return null
+        const approve = operation.type === 'approveFriendRoomRequest'
+        const title = t(
+            join ? 'header.notifications.joinRoom' : approve ? 'header.notifications.approveRoomRequest' : 'header.notifications.inviteShort',
+        )
+        const name = typeof item.payload?.name === 'string' ? item.payload.name : t('header.notifications.items.friendFallbackName')
         return (
             <button
                 type="button"
                 className={styles.action}
                 title={title}
-                aria-label={title}
+                aria-label={`${title} · ${name}`}
                 disabled={roomNotifications.pending}
                 onClick={() =>
                     void roomNotifications.run(item).then(ok => {
@@ -219,7 +227,7 @@ const NotificationsBell: React.FC = () => {
                     })
                 }
             >
-                {t(join ? 'header.notifications.joinShort' : 'header.notifications.inviteShort')}
+                {t(join ? 'header.notifications.joinShort' : approve ? 'header.notifications.approveShort' : 'header.notifications.inviteShort')}
             </button>
         )
     }

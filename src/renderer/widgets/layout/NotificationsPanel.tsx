@@ -5,6 +5,7 @@ import { LayoutGroup, motion, useReducedMotion } from 'framer-motion'
 import { useTranslation } from 'react-i18next'
 import { LuCheck, LuCheckCheck, LuInbox } from 'react-icons/lu'
 
+import { isListeningRoomNotification } from '@common/notificationPresentation'
 import { useFriends } from '@app/providers/FriendsProvider'
 import { useNotifications } from '@app/providers/notifications'
 import { getAvatarMediaUrls } from '@shared/lib/mediaVariants'
@@ -23,7 +24,7 @@ const tabs = ['all', 'friends', 'rooms', 'addons', 'subscription'] as const
 
 function tabFor(item: NotificationItem): NotificationTab {
     if (item.type === 'friend.requested' || item.type === 'friend.accepted') return 'friends'
-    if (item.type === 'listening.friend.invite' || item.type === 'listening.friend.request') return 'rooms'
+    if (isListeningRoomNotification(item)) return 'rooms'
     if (item.category === 'addon' || item.type.startsWith('module.') || item.type.startsWith('addon.')) return 'addons'
     if (item.category === 'subscription' || item.type.startsWith('subscription.')) return 'subscription'
     return 'all'

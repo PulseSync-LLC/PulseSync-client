@@ -15,6 +15,18 @@ export interface ModTrackSuggestion {
     track: SuggestedTrack
     validForMs: number
 }
+export interface ListeningUgcMetadata {
+    title: string
+    artists?: string
+    coverUri?: string
+}
+export type ListeningUgcLink = {
+    roomId: string
+    epoch: number
+    streamId: string
+    peerId: string
+    requestId: string
+} & ({ type: 'request'; transport: 'raw' } | { type: 'link' | 'offer'; url: string; metadata?: ListeningUgcMetadata } | { type: 'unavailable' })
 export interface ListeningActual {
     itemId: string
     status: 'playing' | 'paused' | 'buffering'
@@ -39,7 +51,7 @@ export interface ListeningRoom {
     revision: number
     queueRevision: number
     participants: ListeningParticipant[]
-    participantLimit?: 3 | 10
+    participantLimit?: 2 | 3 | 4 | 10
     controller: { controllerId: string; userId: string; connection: 'online' | 'reconnecting' } | null
     queue: { items: ListeningItem[]; currentItemId: string | null; repeatMode?: 'none' | 'context' | 'one'; shuffle?: boolean }
     playback: {
@@ -66,6 +78,7 @@ export type ListeningOperation =
     | { type: 'transfer' | 'kick'; userId: string }
     | { type: 'friendRoomStatus'; userId: string }
     | { type: 'inviteFriendToRoom'; userId: string; roomId: string }
+    | { type: 'approveFriendRoomRequest'; userId: string; roomId: string; requestId: string }
     | { type: 'requestFriendRoom'; userId: string; roomId?: string }
     | { type: 'control'; action: ListeningAction }
 
@@ -82,10 +95,14 @@ export interface ListeningView {
     connection: 'idle' | 'connecting' | 'connected' | 'reconnecting'
     userId: string | null
     room: ListeningRoom | null
+    playbackAgeMs?: number
+    ugcMetadata?: ListeningUgcMetadata & { streamId: string }
     modReady: boolean
     error: string | null
     moderationAvailable?: boolean
     friendRoomsAvailable?: boolean
+    friendRoomApprovalsAvailable?: boolean
+    pendingFriendRoomRequestIds?: string[]
     ownerSuccessionAvailable?: boolean
     multiParticipantSuccessionAvailable?: boolean
     roomOwnershipTransferAvailable?: boolean
@@ -119,6 +136,7 @@ export const LISTENING_MOD = {
     member: 'LISTENING_MEMBER',
     suggest: 'LISTENING_TRACK_SUGGEST',
     suggestion: 'LISTENING_TRACK_SUGGESTION',
+    ugcLink: 'LISTENING_UGC_LINK',
 } as const
 export interface ModListeningRoom {
     roomId: string
@@ -136,6 +154,7 @@ export interface ModListeningRoom {
 }
 export type ModListeningRoomResult = { ok: true; room: ModListeningRoom } | { ok: false; error: string }
 export interface ModListeningSource {
+    ugc?: { roomId: string; epoch: number; requestId?: string; metadata?: ListeningUgcMetadata }
     synchronization?: 'preparing' | 'timeout' | null
     confirmedTargetId?: string | null
     repeatMode?: 'none' | 'context' | 'one'
@@ -152,9 +171,11 @@ export interface ModListeningSource {
 export interface ModListeningFrame {
     protocolVersion: 1
     enabled: boolean
+    capturedAtMs?: number
     canLeave?: boolean
     roomPanel?: boolean
     trackSuggestions?: boolean
+    ugc?: { hostUserId: string; listenerIds: string[]; streamId: string | null; metadata?: ListeningUgcMetadata }
     role: 'host' | 'listener' | null
     roomId: string | null
     epoch: number

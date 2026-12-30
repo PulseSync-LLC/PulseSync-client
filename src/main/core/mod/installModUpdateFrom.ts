@@ -16,7 +16,7 @@ import { resetProgress, sendToRenderer } from './download.helpers'
 import { hasPendingModRecovery, installModArtifacts } from './installTransaction'
 import { beginInstalledModMutation, isInstalledModMutationInProgress, normalizeAsarChecksum } from './integrity'
 import { ensureLinuxModPath, resolveBasePaths } from './mod-files'
-import { closeMusicIfRunning, sendSuccessAfterLaunch } from './mod-manager.helpers'
+import { closeMusicIfRunning, sendSuccessAfterLaunch, suspendModUpdatePreparation } from './mod-manager.helpers'
 import { downloadAndExtractUnpacked } from './network'
 import { prepareAsarArtifactInWorker } from './network/artifactWorkerClient'
 import { resolveInstallModMatch } from './network/modCatalog'
@@ -118,6 +118,7 @@ const sendInstallStarted = (window: BrowserWindow | null | undefined): void => {
     sendToRenderer(window, RendererEvents.MOD_INSTALL_STARTED, {
         success: true,
         isUpdate: Boolean(State.get('mod.installed')),
+        prepared: true,
     })
 }
 
@@ -186,8 +187,6 @@ const runInstallModUpdateFromAsar = async (
     window: BrowserWindow | null | undefined,
     source: InstallModUpdateFromSource,
 ): Promise<InstallModUpdateFromResult> => {
-    sendInstallStarted(window)
-
     const asarPath = toAsarPathCandidate(rawPath)
     if (!asarPath) {
         const error = 'Invalid mod archive path'
@@ -205,8 +204,10 @@ const runInstallModUpdateFromAsar = async (
 
     let wasClosed = false
     const finishMutation = beginInstalledModMutation()
+    const resumePreparation = suspendModUpdatePreparation()
 
     try {
+        sendInstallStarted(window)
         const { incomingChecksum, matchedMod } = await resolveInstallModMatch(asarPath)
 
         if (!matchedMod) {
@@ -311,5 +312,6 @@ const runInstallModUpdateFromAsar = async (
         return { success: false, type: 'install_mod_update_from_error', error: message }
     } finally {
         finishMutation()
+        resumePreparation()
     }
 }

@@ -8,6 +8,7 @@ import { Input } from '@pulsesync/uikit/inputs'
 import { useTranslation } from 'react-i18next'
 import { MdCheck, MdPersonAddAlt, MdSearch, MdSend } from 'react-icons/md'
 
+import { useListeningNotifications } from '@app/providers/ListeningNotificationsProvider'
 import { friendshipListsRevision, MY_FRIENDSHIPS, readCachedFriends, refreshExpiredFriendshipLists } from '@features/friendships/api'
 import { getAvatarMediaUrls } from '@shared/lib/mediaVariants'
 
@@ -26,6 +27,7 @@ type FriendsList = { state: 'loading' | 'error' } | { state: 'ready'; users: Fri
 
 export default function RoomInviteMenu({ disabled, participants, onInviteFriend }: Props) {
     const { t } = useTranslation()
+    const { approvals, canRun, run } = useListeningNotifications()
     const client = useApolloClient()
     const revision = useReactiveVar(friendshipListsRevision)
     const panelId = useId()
@@ -195,21 +197,20 @@ export default function RoomInviteMenu({ disabled, participants, onInviteFriend 
                             const name = user.nickname || user.username
                             const avatar = getAvatarMediaUrls({ hash: user.avatarHash, ext: user.avatarType })
                             const inRoom = participants.some(participant => participant.userId === user.id)
-                            const sent = !inRoom && sentUntil[user.id] !== undefined
-                            const detail =
-                                inRoom || sent
-                                    ? t(inRoom ? 'pages.joint.ui.inviteInRoom' : 'pages.joint.ui.inviteSent')
-                                    : name === user.username
-                                      ? null
-                                      : `@${user.username}`
+                            const approval = approvals.get(user.id)
+                            const sent = !inRoom && (approval ? approval.approved : sentUntil[user.id] !== undefined)
+                            let detail = name === user.username ? null : `@${user.username}`
+                            if (inRoom) detail = t('pages.joint.ui.inviteInRoom')
+                            else if (approval) detail = t(approval.approved ? 'header.notifications.approved' : 'header.notifications.approveShort')
+                            else if (sent) detail = t('pages.joint.ui.inviteSent')
                             return (
                                 <li key={user.id}>
                                     <button
                                         type="button"
                                         className={styles.inviteRecipient}
                                         data-sent={sent}
-                                        disabled={disabled || sent || inRoom}
-                                        onClick={() => void sendInvite(user.id)}
+                                        disabled={disabled || sent || inRoom || (!!approval && !canRun(approval.item))}
+                                        onClick={() => void (approval ? run(approval.item) : sendInvite(user.id))}
                                     >
                                         <Avatar
                                             size="sm"

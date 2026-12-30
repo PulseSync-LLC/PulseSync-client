@@ -2,11 +2,11 @@ import { randomUUID } from 'node:crypto'
 
 import { io } from 'socket.io-client'
 
-import { listeningParticipant, listeningRoom, listeningUuid, record } from '@common/listening/validation'
+import { PLAYBACK_MAX_AGE_MS } from '@common/listening/playback'
+import { listeningParticipant, listeningRoom, listeningUgcStreamId, listeningUuid, record } from '@common/listening/validation'
 
 import { getPulseSyncUserAgent } from '../mod/network/userAgent'
 import { listeningLogCode, logListening } from './log'
-import { PLAYBACK_MAX_AGE_MS } from './projection'
 import { type ListeningRequestMetrics, ListeningRequestQueue } from './requestQueue'
 import { ServerClock } from './serverClock'
 
@@ -43,7 +43,9 @@ export class ListeningConnection {
     participantRtt = false
     moderation = false
     trackSuggestions = false
+    ugcLinks = false
     friendRooms = false
+    friendRoomApprovals = false
     ownerSuccession = false
     multiParticipantSuccession = false
     roomOwnershipTransfer = false
@@ -67,6 +69,7 @@ export class ListeningConnection {
         private readonly lost: (reason: string) => void,
         private readonly command: (value: unknown) => void,
         private readonly suggestedTrack: (value: unknown) => boolean,
+        private readonly ugcLink: (value: unknown) => boolean,
     ) {}
 
     async connect(serverUrl: string, socketPath = '/ws'): Promise<void> {
@@ -97,7 +100,7 @@ export class ListeningConnection {
                 delta.queueRevision !== room.queueRevision ||
                 delta.revision !== room.revision + 1
             )
-                return this.refreshRoomGap()
+                return this.refresh(true)
             this.accept({ ...room, playback: delta.playback, revision: delta.revision, serverNowMs: delta.serverNowMs }, false, 'delta')
         })
         socket.on('room:participant', value => {
@@ -105,11 +108,11 @@ export class ListeningConnection {
                 room = this.room
             if (room && delta.roomId === room.roomId && typeof delta.revision === 'number' && delta.revision <= room.revision) return
             if (!room || delta.roomId !== room.roomId || delta.revision !== room.revision + 1 || !listeningParticipant(delta.participant))
-                return this.refreshRoomGap()
+                return this.refresh(true)
             const participant = delta.participant
             const previous = room.participants.find(entry => entry.userId === participant.userId)
+            if (!previous) return this.refresh(true)
             const presenceOnly =
-                previous &&
                 previous.role === participant.role &&
                 previous.connection === participant.connection &&
                 (previous.following !== participant.following || previous.reason !== participant.reason || previous.rttMs !== participant.rttMs)
@@ -126,6 +129,9 @@ export class ListeningConnection {
         socket.on('room:command', value => this.command(value))
         socket.on('room:track:suggestion', (value: unknown, acknowledge: unknown) => {
             if (typeof acknowledge === 'function') acknowledge(this.socket === socket && this.suggestedTrack(value))
+        })
+        socket.on('room:ugc:link', (value: unknown, acknowledge: unknown) => {
+            if (typeof acknowledge === 'function') acknowledge(this.socket === socket && this.ugcLink(value))
         })
         socket.on('room:closed', value => {
             const closed = record(value)
@@ -209,7 +215,9 @@ export class ListeningConnection {
                     this.participantRtt = session.participantRtt === true
                     this.moderation = session.capabilities.includes('rooms:moderation')
                     this.trackSuggestions = session.trackSuggestions === true
+                    this.ugcLinks = session.ugcLinks === true
                     this.friendRooms = session.friendRooms === true
+                    this.friendRoomApprovals = this.friendRooms && session.friendRoomApprovals === true
                     this.ownerSuccession = session.ownerSuccession === true
                     this.multiParticipantSuccession = session.multiParticipantSuccession === true
                     this.roomOwnershipTransfer = session.roomOwnershipTransfer === true
@@ -312,15 +320,6 @@ export class ListeningConnection {
             this.lost('PROTOCOL_INVALID')
         }
     }
-    private refreshRoomGap(): void {
-        if (!this.room) return
-        if (!this.roomNeedsRefresh) {
-            this.roomNeedsRefresh = true
-            this.presenceRevisionBase = undefined
-            this.changed()
-        }
-        this.refresh()
-    }
     refreshIfPlaybackStale(): void {
         const room = this.room
         const clock = this.clock
@@ -335,9 +334,16 @@ export class ListeningConnection {
         this.staleRefreshAt = now
         this.refresh()
     }
-    refresh(): void {
+    refresh(gap = false): void {
         const roomId = this.room?.roomId
-        if (!roomId || this.refreshGeneration === this.generation || !this.connected) return
+        if (!roomId) return
+        const hasUpload = this.ugcLinks && this.room?.queue.items.some(item => listeningUgcStreamId(item.trackId))
+        if ((gap || hasUpload) && !this.roomNeedsRefresh) {
+            this.roomNeedsRefresh = true
+            this.presenceRevisionBase = undefined
+            this.changed()
+        }
+        if (this.refreshGeneration === this.generation || !this.connected) return
         const generation = this.generation
         this.refreshGeneration = generation
         void this.request('room:get', { roomId })
@@ -436,7 +442,9 @@ export class ListeningConnection {
         this.participantRtt = false
         this.moderation = false
         this.trackSuggestions = false
+        this.ugcLinks = false
         this.friendRooms = false
+        this.friendRoomApprovals = false
         this.ownerSuccession = false
         this.multiParticipantSuccession = false
         this.roomOwnershipTransfer = false

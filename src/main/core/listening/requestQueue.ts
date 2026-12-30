@@ -35,6 +35,7 @@ export class ListeningRequestQueue {
 
     request(event: string, payload: () => unknown, retry: boolean, latest: boolean): Promise<unknown> {
         if (this.closed || !this.socket.connected) return Promise.reject(new Error('NOT_CONNECTED'))
+        if (event === 'room:ugc:link') return this.send(event, payload(), COMMAND_TIMEOUT_MS)
         return new Promise((resolve, reject) => this.enqueue({ event, payload, retry, latest, resolve, reject }))
     }
 
