@@ -3,7 +3,7 @@ import { type ReactNode, useEffect, useState } from 'react'
 import { Button, IconButton } from '@pulsesync/uikit/actions'
 import { AnimatePresence } from 'framer-motion'
 import { useTranslation } from 'react-i18next'
-import { MdAccessTime, MdClose, MdContentCopy, MdLink, MdLogout } from 'react-icons/md'
+import { MdAccessTime, MdClose, MdContentCopy, MdGroupAdd, MdLink, MdLogout } from 'react-icons/md'
 
 import { hostIsLoading } from '@common/listening/playback'
 import { listeningUgcStreamId } from '@common/listening/validation'
@@ -12,6 +12,7 @@ import { useListening } from '@app/providers/ListeningProvider'
 import CustomModalPS from '@shared/ui/PSUI/CustomModalPS'
 import TooltipButton from '@shared/ui/tooltip_button'
 
+import { useRoomSubscription } from '../useRoomSubscription'
 import ListeningLayout from './ListeningLayout'
 import ParticipantProfile, { ParticipantName } from './ParticipantProfile'
 import RoomInviteMenu from './RoomInviteMenu'
@@ -50,6 +51,44 @@ function InviteLifetime({ expiresAt }: { expiresAt: number }) {
             <MdAccessTime aria-hidden="true" size={18} />
             {t('pages.joint.ui.timeLeft', { count: minutes })}
         </span>
+    )
+}
+
+function RoomLimitUpgrade({ room, roomFull }: Pick<Props, 'room' | 'roomFull'>) {
+    const { t } = useTranslation()
+    const [open, setOpen] = useState(false)
+    const offerBasic = room.participantLimit === 2 && room.participants.length < 4
+    const { subscriptionPageEnabled, actionLabel, openSubscription } = useRoomSubscription(offerBasic)
+    const upgradeBoosty = !subscriptionPageEnabled && room.participantLimit === 4
+    const description = subscriptionPageEnabled
+        ? t(offerBasic ? 'pages.joint.ui.roomPlans' : 'pages.joint.ui.roomInfinite')
+        : t(offerBasic ? 'pages.joint.ui.roomBoostyPlans' : 'pages.joint.ui.roomBoostyRespeks')
+
+    return (
+        <>
+            <Button
+                type="button"
+                size="compact"
+                variant={roomFull ? 'primary' : 'secondary'}
+                uppercase={false}
+                icon={<MdGroupAdd aria-hidden="true" />}
+                aria-haspopup="dialog"
+                onClick={() => setOpen(true)}
+            >
+                {t(subscriptionPageEnabled ? 'pages.joint.ui.increaseLimit' : 'pages.joint.ui.increaseLimitBoosty')}
+            </Button>
+            <CustomModalPS
+                isOpen={open}
+                onClose={() => setOpen(false)}
+                title={t('pages.joint.ui.increaseLimit')}
+                text={description}
+                subText={!subscriptionPageEnabled && room.participantLimit === 2 ? t('pages.joint.ui.boostyDiscord') : undefined}
+                buttons={[
+                    { text: upgradeBoosty ? t('pages.joint.ui.upgradeSubscription') : actionLabel, onClick: openSubscription },
+                    { text: t('pages.joint.ui.closeSubscriptionModal'), onClick: () => setOpen(false), variant: 'secondary' },
+                ]}
+            />
+        </>
     )
 }
 
@@ -223,6 +262,9 @@ export default function ActiveRoom({ room, busy, roomFull, run, inviteCode, expi
                             {room.participants.length}
                             {room.participantLimit !== undefined && ` / ${room.participantLimit}`}
                         </span>
+                        {owner && connected && room.status === 'open' && (room.participantLimit === 2 || room.participantLimit === 4) && (
+                            <RoomLimitUpgrade room={room} roomFull={roomFull} />
+                        )}
                         {roomFull && (
                             <span className={styles.hint} role="status">
                                 {t(

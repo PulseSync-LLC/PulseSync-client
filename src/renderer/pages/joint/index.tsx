@@ -16,6 +16,7 @@ import toast from '@shared/ui/toast'
 import ActiveRoom from './ui/ActiveRoom'
 import ListeningLayout from './ui/ListeningLayout'
 import { RoomSection } from './ui/RoomTransition'
+import { useRoomSubscription } from './useRoomSubscription'
 
 import * as styles from './joint.module.scss'
 
@@ -23,15 +24,13 @@ import type { ListeningOperation } from '@common/listening/types'
 
 const INVITE_LIFETIME_MS = 600000
 const ACCESS_REFRESH_INTERVAL_MS = 30000
-const RESPEKS_PURCHASE_URL = 'https://boosty.to/evt/purchase/3449055?ssource=DIRECT&share=subscription_link'
-
-const openSubscription = () => void desktopApi.system.openExternal(RESPEKS_PURCHASE_URL)
 
 export default function JointPage() {
     const { t } = useTranslation()
     const { user, socketConnected } = useContext(UserContext)
     const state = useListening()
     const roomNotifications = useListeningNotifications()
+    const { subscriptionPageEnabled, actionLabel, openSubscription } = useRoomSubscription()
     const [invitation, setInvitation] = useState('')
     const [rejectedInvitation, setRejectedInvitation] = useState<string | null>(null)
     const [operationBusy, setBusy] = useState(false)
@@ -165,6 +164,7 @@ export default function JointPage() {
     const lostRoomConnection = Boolean(room && !connected)
     const canJoin = !busy && !connecting && state.available && state.modReady && Boolean(invitation.trim())
     const subscriptionRequired = state.canCreateRoom === false
+    const subscriptionPromo = t(subscriptionPageEnabled ? 'pages.joint.ui.webSubscriptionPromo' : 'pages.joint.ui.subscriptionPromo')
     const notices = (
         <>
             <RoomSection>
@@ -219,7 +219,7 @@ export default function JointPage() {
             ) : (
                 <ListeningLayout
                     title={t('pages.joint.ui.createTitle')}
-                    detail={t(subscriptionRequired ? 'pages.joint.ui.subscriptionPromo' : 'pages.joint.ui.createDescription')}
+                    detail={subscriptionRequired ? subscriptionPromo : t('pages.joint.ui.createDescription')}
                     actions={
                         <Button
                             variant="primary"
@@ -230,7 +230,7 @@ export default function JointPage() {
                             disabled={!subscriptionRequired && (busy || connecting || !state.available || !state.modReady)}
                             onClick={subscriptionRequired ? openSubscription : () => void run({ type: 'create' })}
                         >
-                            {t(subscriptionRequired ? 'pages.joint.ui.buyOnBoosty' : 'pages.joint.create')}
+                            {subscriptionRequired ? actionLabel : t('pages.joint.create')}
                         </Button>
                     }
                 >
@@ -280,10 +280,10 @@ export default function JointPage() {
             <CustomModalPS
                 isOpen={subscriptionModalOpen}
                 onClose={() => setSubscriptionModalOpen(false)}
-                title={t('pages.joint.ui.subscriptionModalTitle')}
-                text={t('pages.joint.ui.subscriptionModalDescription')}
+                title={t(subscriptionPageEnabled ? 'pages.joint.ui.webSubscriptionTitle' : 'pages.joint.ui.subscriptionModalTitle')}
+                text={subscriptionPageEnabled ? subscriptionPromo : t('pages.joint.ui.subscriptionModalDescription')}
                 buttons={[
-                    { text: t('pages.joint.ui.buyOnBoosty'), onClick: openSubscription },
+                    { text: actionLabel, onClick: openSubscription },
                     { text: t('pages.joint.ui.closeSubscriptionModal'), onClick: () => setSubscriptionModalOpen(false), variant: 'secondary' },
                 ]}
             />
