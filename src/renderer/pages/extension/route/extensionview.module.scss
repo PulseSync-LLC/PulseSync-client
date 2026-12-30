@@ -129,6 +129,22 @@
     min-width: 0;
 }
 
+.licenseText {
+    min-width: 0;
+
+    padding: 24px;
+
+    font-size: 1rem;
+    font-weight: 500;
+
+    line-height: 1.5;
+
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+
+    user-select: text;
+}
+
 .changelogPanel,
 .changelogList,
 .changelogItem {

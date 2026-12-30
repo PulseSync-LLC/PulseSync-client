@@ -10,8 +10,12 @@
 }
 
 @media (width <= 1150px) {
+    .list {
+        width: fit-content;
+    }
+
     .list .item {
-        flex: 0 0 34px;
+        flex: 0 1 auto;
 
         gap: 0;
 
@@ -19,22 +23,18 @@
 
         padding-inline: 8px;
 
-        &[aria-selected='true'] {
-            flex-grow: 1;
+        &[aria-selected='true'] .label {
+            max-width: max-content;
 
-            .label {
-                max-width: 100%;
+            margin-inline-start: 6px;
 
-                margin-inline-start: 6px;
-
-                opacity: 1;
-            }
+            opacity: 1;
         }
     }
 
     .list .label {
         min-width: 0;
-        max-width: 0%;
+        max-width: 0;
 
         margin-inline-start: 0;
 
@@ -45,17 +45,13 @@
     }
 
     @media (prefers-reduced-motion: no-preference) {
-        .list .item {
-            transition:
-                flex-grow 220ms ease,
-                color 200ms ease;
-        }
-
         .list .label {
             transition:
                 max-width 220ms ease,
                 margin-inline-start 220ms ease,
                 opacity 180ms ease;
+
+            interpolate-size: allow-keywords;
         }
     }
 }
