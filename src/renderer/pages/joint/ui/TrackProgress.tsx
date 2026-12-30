@@ -1,21 +1,22 @@
 import { useLayoutEffect, useRef } from 'react'
 
+import { PLAYBACK_MAX_AGE_MS } from '@common/listening/playback'
+
 import * as styles from '../joint.module.scss'
 
 interface Props {
     position: number
+    ageMs: number
     duration: number
     rate: number
     label: string
     time: string
 }
 
-// The controller publishes the snapshot age in whole seconds. Run the playback
-// clock between ticks, but stop extrapolating if the next tick never arrives.
 const TICK_MS = 1000
 const MAX_ADVANCE_MS = TICK_MS * 1.5
 
-export default function TrackProgress({ position, duration, rate, label, time }: Props) {
+export default function TrackProgress({ position, ageMs, duration, rate, label, time }: Props) {
     const fill = useRef<HTMLSpanElement>(null)
     const last = useRef<number | null>(null)
 
@@ -24,19 +25,21 @@ export default function TrackProgress({ position, duration, rate, label, time }:
         if (!bar) return
         const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
         const start = performance.now()
+        const advanceMs = Math.min(MAX_ADVANCE_MS, Math.max(0, PLAYBACK_MAX_AGE_MS - ageMs))
+        const correctionMs = Math.min(TICK_MS, advanceMs)
         const drift = (last.current ?? position) - position
         // Ease out small timing differences over one tick. A seek is immediate.
-        const offset = Math.abs(drift) < (rate * TICK_MS) / 2 ? drift : 0
+        const offset = Math.abs(drift) < (rate * correctionMs) / 2 ? drift : 0
         let frame: number | undefined
 
         const paint = () => {
-            const running = rate > 0 && !document.hidden && !reduced.matches
-            const elapsed = running ? Math.min(performance.now() - start, MAX_ADVANCE_MS) : 0
-            const correction = running ? offset * Math.max(0, 1 - elapsed / TICK_MS) : 0
+            const running = rate > 0 && advanceMs > 0 && !document.hidden && !reduced.matches
+            const elapsed = running ? Math.min(performance.now() - start, advanceMs) : 0
+            const correction = running ? offset * Math.max(0, 1 - elapsed / correctionMs) : 0
             const shown = Math.min(duration, position + elapsed * rate + correction)
             bar.style.transform = `scaleX(${shown / duration})`
             last.current = running ? shown : null
-            if (running && shown < duration && elapsed < MAX_ADVANCE_MS) frame = requestAnimationFrame(paint)
+            if (running && shown < duration && elapsed < advanceMs) frame = requestAnimationFrame(paint)
         }
 
         function sync() {
@@ -52,7 +55,7 @@ export default function TrackProgress({ position, duration, rate, label, time }:
             reduced.removeEventListener('change', sync)
             document.removeEventListener('visibilitychange', sync)
         }
-    }, [position, duration, rate])
+    }, [position, ageMs, duration, rate])
 
     return (
         <span

@@ -81,20 +81,14 @@ export class ListeningModTransport {
         socket.on(LISTENING_MOD.source, (value: unknown) => {
             if (socket !== this.selected) return
             const source = listeningSource(value)
-            if (source && this.acceptsSource(source)) {
-                this.source = { ...source, capturedAtMs: Math.round(performance.now()) }
-                this.onSource()
-            }
+            if (source && this.acceptsSource(source)) this.updateSource(source)
         })
         socket.on(LISTENING_MOD.applied, (value: unknown) => {
             const result = record(value)
             if (socket !== this.selected || typeof result.commandId !== 'string' || typeof result.ok !== 'boolean') return
             const source = listeningSource(result.source)
             if (source && !this.acceptsSource(source)) return
-            if (source) {
-                this.source = { ...source, capturedAtMs: Math.round(performance.now()) }
-                this.onSource()
-            }
+            if (source) this.updateSource(source)
             this.onApplied(result.commandId, result.ok && Boolean(source))
         })
         socket.on(LISTENING_MOD.open, () => {
@@ -163,6 +157,12 @@ export class ListeningModTransport {
             this.sockets.delete(socket)
             select()
         })
+    }
+    private updateSource(source: ModListeningSource): void {
+        const ageMs = Math.max(0, Date.now() - source.capturedAtMs)
+        if (ageMs >= 3000) return
+        this.source = { ...source, capturedAtMs: Math.round(performance.now()) - ageMs }
+        this.onSource()
     }
     send(frame: ModListeningFrame): void {
         this.selected?.emit(LISTENING_MOD.frame, frame)

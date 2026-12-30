@@ -126,7 +126,7 @@ export default function RoomPlayback({ trackId, ugcMetadata, status, label, actu
     const artists = metadata?.artists ?? catalog?.artists
     const description = [title, artists, label].filter(Boolean).join(' · ')
     const Icon = icons[status]
-    const elapsed = status === 'playing' ? Math.max(0, ageMs) * actual.playbackRate : 0
+    const elapsed = actual.status === 'playing' ? ageMs * actual.playbackRate : 0
     const duration = actual.durationMs
     const position = Math.min(duration ?? Infinity, actual.positionMs + elapsed)
     const time = duration ? `${formatTime(position)} / ${formatTime(duration)}` : formatTime(position)
@@ -151,6 +151,7 @@ export default function RoomPlayback({ trackId, ugcMetadata, status, label, actu
                 <TrackProgress
                     key={`progress:${actual.itemId}`}
                     position={position}
+                    ageMs={ageMs}
                     duration={duration}
                     rate={status === 'playing' ? actual.playbackRate : 0}
                     label={label}

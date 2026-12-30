@@ -95,6 +95,7 @@ export interface ListeningView {
     connection: 'idle' | 'connecting' | 'connected' | 'reconnecting'
     userId: string | null
     room: ListeningRoom | null
+    playbackAgeMs?: number
     ugcMetadata?: ListeningUgcMetadata & { streamId: string }
     modReady: boolean
     error: string | null
@@ -170,6 +171,7 @@ export interface ModListeningSource {
 export interface ModListeningFrame {
     protocolVersion: 1
     enabled: boolean
+    capturedAtMs?: number
     canLeave?: boolean
     roomPanel?: boolean
     trackSuggestions?: boolean

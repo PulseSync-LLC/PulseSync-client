@@ -2,11 +2,11 @@ import { randomUUID } from 'node:crypto'
 
 import { io } from 'socket.io-client'
 
+import { PLAYBACK_MAX_AGE_MS } from '@common/listening/playback'
 import { listeningParticipant, listeningRoom, listeningUgcStreamId, listeningUuid, record } from '@common/listening/validation'
 
 import { getPulseSyncUserAgent } from '../mod/network/userAgent'
 import { listeningLogCode, logListening } from './log'
-import { PLAYBACK_MAX_AGE_MS } from './projection'
 import { type ListeningRequestMetrics, ListeningRequestQueue } from './requestQueue'
 import { ServerClock } from './serverClock'
 

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { setTimeout as wait } from 'node:timers/promises'
 
+import { hostIsLoading, PLAYBACK_MAX_AGE_MS } from '@common/listening/playback'
 import { LISTENING_IPC } from '@common/listening/types'
 import {
     listeningAction,
@@ -394,10 +395,29 @@ export class ListeningController {
         const preparing = this.targetConfirmation && !this.targetConfirmed(freshSource)
         const ugc = freshSource?.ugc && this.ugcContext()
         const metadata = this.currentUgcMetadata(ugc)
+        const room = this.connection.room
+        const playback = room?.playback
+        let playbackAgeMs: number | undefined
+        if (room && playback?.actual.status === 'playing') {
+            const prior = this.published?.room
+            const sameAnchor =
+                prior?.roomId === room.roomId &&
+                prior.epoch === room.epoch &&
+                prior.playback?.anchorServerMs === playback.anchorServerMs &&
+                prior.playback.actual.itemId === playback.actual.itemId &&
+                prior.playback.actual.positionMs === playback.actual.positionMs
+            const previousAge = sameAnchor ? this.published?.playbackAgeMs : undefined
+            const now = this.connection.clock?.nowMs ?? room.serverNowMs
+            playbackAgeMs =
+                previousAge !== undefined && hostIsLoading(prior) && hostIsLoading(room)
+                    ? previousAge
+                    : Math.min(PLAYBACK_MAX_AGE_MS, Math.max(previousAge ?? 0, now - playback.anchorServerMs))
+        }
         return {
             ...this.view,
             userId: this.connection.userId,
-            room: this.connection.room,
+            room,
+            playbackAgeMs,
             ugcMetadata: metadata && ugc?.streamId ? { ...metadata, streamId: ugc.streamId } : undefined,
             modReady: this.mod.ready,
             moderationAvailable: this.connection.moderation,
@@ -784,6 +804,7 @@ export class ListeningController {
         this.participantWork = participantWork
         const generation = this.generation
         let reportedState = participantState
+        let observedRevision = room.revision
         void this.connection
             .requestLatest('room:participant:report', () => {
                 const current = this.connection.room
@@ -791,12 +812,13 @@ export class ListeningController {
                 if (this.connection.playbackRecovery && !hasOnlinePeer(current, this.connection.userId)) throw new Error('CANCELLED')
                 const report = this.participantReport(this.frame())
                 reportedState = JSON.stringify(report)
+                observedRevision = current.revision
                 this.participantTokens--
                 this.participantAt = performance.now()
                 return {
                     roomId: current.roomId,
                     reportSeq: ++this.participantSeq,
-                    observedRevision: current.revision,
+                    observedRevision,
                     ...report,
                     ...(this.connection.participantRtt ? { rttMs: this.connection.clock ? this.connection.diagnostics.rttMs : null } : {}),
                 }
@@ -810,6 +832,8 @@ export class ListeningController {
                     this.participantTokens = 0
                     this.participantTokenAt = performance.now()
                 } else if (error instanceof Error && ['REVISION_CONFLICT', 'STALE_SOURCE', 'FORBIDDEN'].includes(error.message)) {
+                    const current = this.connection.room
+                    if (error.message === 'REVISION_CONFLICT' && current?.roomId === room.roomId && current.revision > observedRevision) return
                     this.connection.refresh()
                 }
             })
@@ -845,6 +869,7 @@ export class ListeningController {
             this.host.commandApplied(awaiting, false)
             this.pendingCommand = null
         }
+        const ugc = this.ugcContext()
         const frame = projectListeningFrame(
             {
                 room,
@@ -856,9 +881,8 @@ export class ListeningController {
             this.view.available,
             this.disconnectedAt,
             this.pendingCommand,
+            ugc,
         )
-        const ugc = this.ugcContext()
-        if (ugc) frame.ugc = ugc
         if (this.mod.source?.ugc && (this.ugcSourceRole !== frame.role || !this.acceptsSource(this.mod.source))) this.mod.source = undefined
         this.ugcRequests.update(frame, this.mod.source)
         if (ugc && frame.role === 'listener') {

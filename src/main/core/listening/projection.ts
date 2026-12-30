@@ -1,10 +1,10 @@
-import { hostIsLoading } from '@common/listening/playback'
+import { hostIsLoading, PLAYBACK_MAX_AGE_MS } from '@common/listening/playback'
 import { listeningUgcStreamId } from '@common/listening/validation'
 
 import type { ListeningConnection } from './connection'
 import type { ListeningRoom, ModListeningFrame } from '@common/listening/types'
 
-export const PLAYBACK_MAX_AGE_MS = 10000
+const UPLOAD_PLAYBACK_WINDOW_MS = 8000
 const RECONNECT_GRACE_MS = 60000
 
 export function hasOnlinePeer(room: ListeningRoom, userId: string | null): boolean {
@@ -52,6 +52,7 @@ export function projectListeningFrame(
     available: boolean,
     disconnectedAt: number,
     command: ModListeningFrame['command'],
+    ugc?: ModListeningFrame['ugc'],
 ): ModListeningFrame {
     const room = connection.room,
         clock = connection.clock
@@ -88,16 +89,20 @@ export function projectListeningFrame(
                   ),
               }
             : null
+    const playingUpload =
+        active && role === 'listener' && target?.status === 'playing' && ugc?.streamId && target.item.trackId === `ugc-${ugc.streamId}`
     return {
         protocolVersion: 1,
         enabled: active,
+        capturedAtMs: Date.now(),
+        ugc,
         canLeave: Boolean(room),
         roomPanel: Boolean(room),
         role: active ? role : null,
         roomId: room?.roomId ?? null,
         epoch: room?.epoch ?? 0,
         revision: room?.revision ?? 0,
-        validForMs: 3000,
+        validForMs: playingUpload ? Math.min(UPLOAD_PLAYBACK_WINDOW_MS, Math.ceil(PLAYBACK_MAX_AGE_MS - age)) : 3000,
         target: role === 'listener' ? target : null,
         command: role === 'host' && connection.connected && !connection.roomNeedsRefresh ? command : null,
         queue: room?.queue.items ?? [],

@@ -108,7 +108,7 @@ export default function ActiveRoom({ room, busy, roomFull, run, inviteCode, expi
                             status={playback}
                             label={playbackLabel}
                             actual={room.playback.actual}
-                            ageMs={room.serverNowMs - room.playback.anchorServerMs + (state.diagnostics?.snapshotAgeMs ?? 0)}
+                            ageMs={state.playbackAgeMs ?? 0}
                         />
                     )
                 }
