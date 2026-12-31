@@ -2,7 +2,7 @@ import gql from 'graphql-tag'
 
 export default gql`
     query findUserByName($name: String!) {
-        findUserByName(name: $name, newCalc: true) {
+        findUserByName(name: $name) {
             id
             avatarHash
             avatarType
@@ -34,37 +34,6 @@ export default gql`
                 type
                 createdAt
                 expireAt
-            }
-
-
-            levelInfoV2 {
-                totalPoints
-            }
-
-            userAchievements {
-                id
-                status
-                progressCurrent
-                progressTotal
-                completedAt
-                criteriaProgress {
-                    id
-                    name
-                    isCompleted
-                }
-                achievement {
-                    id
-                    title
-                    description
-                    hint
-                    imageUrl
-                    type
-                    difficulty
-                    points
-                    createdAt
-                    progressCompleted
-                    progressTotal
-                }
             }
         }
     }

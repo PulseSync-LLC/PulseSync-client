@@ -48,7 +48,6 @@ export type UserContextValue = {
     preparedModUpdate: DesktopInstallModRequest | null
     isModUpdating: boolean
     setMod: Dispatch<SetStateAction<ModInterface[]>>
-    achievementCatalogRevision: number
     checkModUpdates: CheckModUpdates
     refreshAddons: () => Promise<void>
     emitGateway: EmitGateway

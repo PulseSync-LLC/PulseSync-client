@@ -32,15 +32,12 @@ const UserListFields = gql`
             createdAt
             expireAt
         }
-        levelInfoV2 {
-            totalPoints
-        }
     }
 `
 
 export const GetUsersFirstPageQuery = gql`
     query GetUsersFirstPage($page: Int!, $perPage: Int!, $sorting: [SortOptionInput!], $search: String, $after: String) {
-        getUsersWithPagination(newCalc: true, page: $page, pageSize: $perPage, sortOptions: $sorting, search: $search, after: $after) {
+        getUsersWithPagination(page: $page, pageSize: $perPage, sortOptions: $sorting, search: $search, after: $after) {
             totalPages
             hasMore
             endCursor
@@ -54,7 +51,7 @@ export const GetUsersFirstPageQuery = gql`
 
 export const GetUsersNextPageQuery = gql`
     query GetUsersNextPage($page: Int!, $perPage: Int!, $sorting: [SortOptionInput!], $search: String, $after: String) {
-        getUsersWithPagination(newCalc: true, page: $page, pageSize: $perPage, sortOptions: $sorting, search: $search, after: $after) {
+        getUsersWithPagination(page: $page, pageSize: $perPage, sortOptions: $sorting, search: $search, after: $after) {
             hasMore
             endCursor
             users {
@@ -67,7 +64,7 @@ export const GetUsersNextPageQuery = gql`
 
 export default gql`
     query GetAllUsers($page: Int!, $perPage: Int!, $sorting: [SortOptionInput!], $search: String) {
-        getUsersWithPagination(newCalc: true, page: $page, pageSize: $perPage, sortOptions: $sorting, search: $search) {
+        getUsersWithPagination(page: $page, pageSize: $perPage, sortOptions: $sorting, search: $search) {
             totalPages
             users {
                 ...UserListFields

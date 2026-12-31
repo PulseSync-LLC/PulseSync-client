@@ -812,9 +812,6 @@
                 "addonPending": "Add-on under review",
                 "modulePending": "Module under review",
                 "moduleAccepted": "Module approved for publishing",
-                "achievement": "Achievement",
-                "achievementPoints_one": "Achievement · +{{count}} point",
-                "achievementPoints_other": "Achievement · +{{count}} points",
                 "localizationApproved": "Translation approved",
                 "localizationPublished": "Changes published",
                 "localizationRejected": "Translation rejected",
@@ -826,7 +823,6 @@
             },
             "categories": {
                 "addon": "Add-ons",
-                "achievement": "Achievements",
                 "localization": "Localization",
                 "subscription": "Subscription",
                 "security": "Security",
@@ -847,8 +843,6 @@
                 "moduleRejectedTitle": "Module rejected",
                 "moduleRejectedBody": "Module “{{name}}” did not pass review.",
                 "moduleRejectedWithNoteBody": "Module “{{name}}”: {{note}}",
-                "achievementCompletedTitle": "Achievement completed",
-                "achievementCompletedBody": "Achievement unlocked: \"{{title}}\" (+{{points}} points).",
                 "localizationApprovedTitle": "Localization suggestion approved",
                 "localizationApprovedBody": "Your changes passed review and are already published.",
                 "localizationRejectedTitle": "Localization suggestion rejected",
@@ -1150,10 +1144,6 @@
         "updatingAction": "Updating…",
         "unknownError": "Unknown error."
     },
-    "levelProgress": {
-        "level": "Level {{level}}",
-        "totalPoints": "Total points across all levels: {{totalPoints}}"
-    },
     "metadata": {
         "authorsEditor": {
             "title": "Authors",
@@ -1317,7 +1307,6 @@
             },
             "openProfile": "Open profile",
             "openTrack": "Open track",
-            "level": "Level",
             "accept": "Accept",
             "decline": "Decline",
             "cancel": "Cancel request",
@@ -1552,24 +1541,10 @@
         }
     },
     "profile": {
-        "achievements": {
-            "completed": "Completed",
-            "difficulty": {
-                "easy": "Easy",
-                "extreme": "Extreme",
-                "hard": "Hard",
-                "normal": "Normal"
-            },
-            "noCompleted": "🎯 No completed achievements yet",
-            "none": "No achievements",
-            "notReceived": "Unreceived achievements",
-            "points": "{{points}} points",
-            "progress": "Progress: {{current}} / {{total}}",
-            "subtitle": "Reach the highest level.",
-            "title": "Achievements",
-            "unknown": "Unknown",
-            "warningDescription": "The achievement system is unavailable while we decide its future.",
-            "warningTitle": "Attention! The achievement system is temporarily unavailable"
+        "addons": {
+            "title": "Add-ons by this author",
+            "downloads_one": "{{count, number}} download",
+            "downloads_other": "{{count, number}} downloads"
         },
         "errors": {
             "loadFailed": "Load error",
@@ -1581,7 +1556,6 @@
             "addFriend": "Send friend request",
             "editProfile": "Edit profile"
         },
-        "level": "Level {{level}}",
         "noNickname": "No nickname",
         "registrationDate": "Registration date",
         "settings": {
@@ -1604,7 +1578,6 @@
         "sort": {
             "createdAt": "Registration date",
             "lastOnline": "Last active",
-            "level": "Level",
             "username": "Username"
         },
         "title": "Users"

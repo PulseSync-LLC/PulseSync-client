@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 export type { NotificationCategory, NotificationItem } from '@common/notificationPresentation'
 
 export type NotificationTab = 'all' | 'friends' | 'rooms' | 'addons' | 'subscription'
-export type NotificationUnreadCounts = Record<NotificationTab, number>
+export type NotificationUnreadCounts = Record<NotificationTab, number> & { desktop?: number }
 export type NotificationPage = {
     notifications: NotificationItem[]
     nextCursor: string | null

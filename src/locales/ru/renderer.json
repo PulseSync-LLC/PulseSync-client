@@ -812,11 +812,6 @@
                 "addonPending": "Аддон на проверке",
                 "modulePending": "Модуль на проверке",
                 "moduleAccepted": "Модуль одобрен для публикации",
-                "achievement": "Достижение",
-                "achievementPoints_one": "Достижение · +{{count}} очко",
-                "achievementPoints_few": "Достижение · +{{count}} очка",
-                "achievementPoints_many": "Достижение · +{{count}} очков",
-                "achievementPoints_other": "Достижение · +{{count}} очка",
                 "localizationApproved": "Перевод принят",
                 "localizationPublished": "Изменения опубликованы",
                 "localizationRejected": "Перевод отклонён",
@@ -828,7 +823,6 @@
             },
             "categories": {
                 "addon": "Аддоны",
-                "achievement": "Достижения",
                 "localization": "Локализация",
                 "subscription": "Подписка",
                 "security": "Безопасность",
@@ -849,8 +843,6 @@
                 "moduleRejectedTitle": "Модуль отклонён",
                 "moduleRejectedBody": "Модуль «{{name}}» не прошёл модерацию.",
                 "moduleRejectedWithNoteBody": "Модуль «{{name}}»: {{note}}",
-                "achievementCompletedTitle": "Достижение выполнено",
-                "achievementCompletedBody": "Получено достижение «{{title}}» (+{{points}} очков).",
                 "localizationApprovedTitle": "Предложение по локализации принято",
                 "localizationApprovedBody": "Изменения прошли проверку и уже опубликованы.",
                 "localizationRejectedTitle": "Предложение по локализации отклонено",
@@ -1152,10 +1144,6 @@
         "updatingAction": "Обновление…",
         "unknownError": "Неизвестная ошибка."
     },
-    "levelProgress": {
-        "level": "Уровень {{level}}",
-        "totalPoints": "Всего очков за все уровни: {{totalPoints}}"
-    },
     "metadata": {
         "authorsEditor": {
             "title": "Авторы",
@@ -1319,7 +1307,6 @@
             },
             "openProfile": "Открыть профиль",
             "openTrack": "Открыть трек",
-            "level": "Уровень",
             "accept": "Принять",
             "decline": "Отклонить",
             "cancel": "Отменить заявку",
@@ -1554,24 +1541,12 @@
         }
     },
     "profile": {
-        "achievements": {
-            "completed": "Выполненные",
-            "difficulty": {
-                "easy": "Легко",
-                "extreme": "Экстремально",
-                "hard": "Сложно",
-                "normal": "Нормально"
-            },
-            "noCompleted": "🎯 Пока нет выполненных достижений",
-            "none": "Нет достижений",
-            "notReceived": "Неполученные достижения",
-            "points": "{{points}} очков",
-            "progress": "Прогресс: {{current}} / {{total}}",
-            "subtitle": "Достигайте самого высокого уровня.",
-            "title": "Достижения",
-            "unknown": "Неизвестно",
-            "warningDescription": "Мы в данный момент решаем дальнейшую судьбу системы достижений. До этого момента она будет недоступна",
-            "warningTitle": "Внимание! Система достижений временно не работает"
+        "addons": {
+            "title": "Аддоны автора",
+            "downloads_one": "{{count, number}} скачивание",
+            "downloads_few": "{{count, number}} скачивания",
+            "downloads_many": "{{count, number}} скачиваний",
+            "downloads_other": "{{count, number}} скачивания"
         },
         "errors": {
             "loadFailed": "Ошибка загрузки",
@@ -1583,7 +1558,6 @@
             "addFriend": "Отправить заявку",
             "editProfile": "Редактировать профиль"
         },
-        "level": "Уровень {{level}}",
         "noNickname": "Без ника",
         "registrationDate": "Дата регистрации",
         "settings": {
@@ -1606,7 +1580,6 @@
         "sort": {
             "createdAt": "Дата регистрации",
             "lastOnline": "Последняя активность",
-            "level": "Уровень",
             "username": "Имя пользователя"
         },
         "title": "Пользователи"

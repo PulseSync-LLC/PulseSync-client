@@ -2,7 +2,6 @@ export const CLIENT_EXPERIMENTS = {
     ClientListenTogether: 'ClientListenTogether',
     ClientFriends: 'ClientFriends',
     ClientAddonRelations: 'ClientAddonRelations',
-    ClientAchievements: 'ClientAchievements',
     ClientExtensionStoreAccess: 'ClientExtensionStoreAccess',
     ClientExtensionStorePublishing: 'ClientExtensionStorePublishing',
     ClientLegacyAddonRestrictions: 'ClientLegacyAddonRestrictions',

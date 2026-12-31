@@ -15,7 +15,6 @@ type CreateGatewayHandlerParams = {
     setSocketConnected: Dispatch<SetStateAction<boolean>>
     setUser: Dispatch<SetStateAction<UserInterface>>
     onLogout: () => Promise<void>
-    onAchievementsUpdate?: (payload: unknown) => Promise<void> | void
     onAddonStoreUpdated?: (payload: unknown) => Promise<void> | void
     onNotificationCreated?: (payload: unknown) => Promise<void> | void
     onNotificationRead?: (payload: unknown) => Promise<void> | void
@@ -29,7 +28,6 @@ export function createDecodedGatewayHandler({
     setSocketConnected,
     setUser,
     onLogout,
-    onAchievementsUpdate,
     onAddonStoreUpdated,
     onNotificationCreated,
     onNotificationRead,
@@ -84,10 +82,6 @@ export function createDecodedGatewayHandler({
                 if (gatewayPayload?.hasSupporterBadge) {
                     onPremiumUnlocked?.()
                 }
-                break
-            case IncomingGatewayEvents.ACHIEVEMENTS_UPDATE:
-                console.debug('Gateway achievements update', gatewayPayload)
-                await onAchievementsUpdate?.(gatewayPayload)
                 break
             case IncomingGatewayEvents.ADDON_STORE_UPDATED:
                 console.debug('Gateway store addon update', gatewayPayload)

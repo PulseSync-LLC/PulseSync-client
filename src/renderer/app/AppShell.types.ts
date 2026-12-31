@@ -47,7 +47,6 @@ export type AppProvidersProps = {
     modInfo: ModInterface[]
     preparedModUpdate: DesktopInstallModRequest | null
     isModUpdating: boolean
-    achievementCatalogRevision: number
     checkModUpdates: (app: SettingsInterface, options?: { manual?: boolean; silentNotInstalled?: boolean }) => Promise<void>
     refreshAddons: () => Promise<void>
     notificationsValue: NotificationsContextValue

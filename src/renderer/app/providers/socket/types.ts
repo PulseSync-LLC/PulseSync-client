@@ -15,7 +15,6 @@ export type SocketProviderProps = {
     setUser: Dispatch<SetStateAction<UserInterface>>
     onLogout: () => Promise<void>
     onReconnect?: () => Promise<void> | void
-    onAchievementsUpdate?: (payload: unknown) => Promise<void> | void
     onAddonStoreUpdated?: (payload: unknown) => Promise<void> | void
     onLocalAddonsChanged?: () => Promise<void> | void
     onNotificationCreated?: (payload: unknown) => Promise<void> | void
