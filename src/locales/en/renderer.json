@@ -1546,7 +1546,7 @@
     },
     "profile": {
         "addons": {
-            "title": "Add-ons by this author",
+            "title": "Published add-ons",
             "downloads_one": "{{count, number}} download",
             "downloads_other": "{{count, number}} downloads"
         },

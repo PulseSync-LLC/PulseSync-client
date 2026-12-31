@@ -1550,7 +1550,7 @@
     },
     "profile": {
         "addons": {
-            "title": "Аддоны автора",
+            "title": "Опубликованные аддоны",
             "downloads_one": "{{count, number}} скачивание",
             "downloads_few": "{{count, number}} скачивания",
             "downloads_many": "{{count, number}} скачиваний",

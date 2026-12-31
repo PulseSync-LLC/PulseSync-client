@@ -15,7 +15,7 @@ type AuthorAddonsData = {
 
 const getAuthorAddonsQuery: TypedDocumentNode<AuthorAddonsData, { userId: string; page: number }> = gql`
     query GetAuthorAddons($userId: String!, $page: Int!) {
-        getPublicStoreAddons(submittedById: $userId, page: $page, pageSize: 6, sortBy: "publishedAt", sortOrder: "desc") {
+        getPublicStoreAddons(authorId: $userId, page: $page, pageSize: 6, sortBy: "publishedAt", sortOrder: "desc") {
             totalCount
             totalPages
             addons {
