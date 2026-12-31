@@ -68,6 +68,26 @@ export async function readObject<T>(key: string): Promise<T | null> {
     }
 }
 
+export async function assertMacosPrimary(channel: string, state: ChannelState, version: string): Promise<void> {
+    const sync = state.macosSync
+    if (!sync) throw new Error(`No confirmed ${channel} release awaiting macOS`)
+    for (const dist of targetDists('windows+linux')) {
+        const manifest = await readObject<{ channel: string; desktopVersion: string; sourceSha: string; metadataVersion: number }>(
+            `builds/app/${channel}/${manifestName(dist)}`,
+        )
+        if (
+            !manifest ||
+            manifest.channel !== channel ||
+            manifest.desktopVersion !== version ||
+            manifest.sourceSha !== sync.source ||
+            String(manifest.metadataVersion) !== sync.run ||
+            state.targets[dist]?.metadataVersion !== manifest.metadataVersion
+        ) {
+            throw new Error(`Primary ${channel} release changed for ${dist}`)
+        }
+    }
+}
+
 export async function confirmRelease(channel: string, state: ChannelState): Promise<void> {
     const client = createS3Client()
     try {

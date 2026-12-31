@@ -138,14 +138,6 @@
     align-items: center;
 }
 
-.badgeWide {
-    @include shimmer.surface;
-    width: 40px;
-    height: 20px;
-
-    border-radius: 6px;
-}
-
 .badgeSmall {
     @include shimmer.surface;
     width: 20px;
@@ -181,220 +173,6 @@
     border-radius: 8px;
 }
 
-.section {
-    display: flex;
-
-    flex: 1;
-    flex-direction: column;
-
-    gap: 15px;
-
-    min-height: 240px;
-
-    padding: 20px 40px 32px;
-
-    background: var(--surface-primary);
-}
-
-.sectionHeader {
-    display: flex;
-
-    flex-direction: column;
-
-    gap: 6px;
-}
-
-.sectionTitle {
-    @include shimmer.text-surface;
-    width: min(185px, 34%);
-    height: 18px;
-}
-
-.sectionSubtitle {
-    @include shimmer.text-surface;
-    width: min(255px, 44%);
-    height: 14px;
-}
-
-.progressCard {
-    display: flex;
-
-    flex-direction: column;
-
-    gap: 8px;
-
-    min-height: 96px;
-
-    padding: 8px 12px 12px;
-
-    background: var(--surface-secondary);
-    border: 1px solid var(--border);
-    border-radius: 12px;
-}
-
-.progressHeader {
-    display: flex;
-
-    gap: 12px;
-
-    justify-content: space-between;
-}
-
-.progressLabel {
-    @include shimmer.text-surface;
-    width: 92px;
-    height: 16px;
-}
-
-.progressLabelShort {
-    @include shimmer.text-surface;
-    width: 210px;
-    height: 16px;
-}
-
-.progressBar {
-    position: relative;
-
-    height: 45px;
-
-    background: var(--surface-tertiary);
-    border-radius: 8px;
-}
-
-.progressFill {
-    @include shimmer.surface(color-mix(in srgb, var(--accent) 32%, transparent));
-    position: absolute;
-    top: 4px;
-    bottom: 4px;
-    left: 4px;
-
-    width: 30%;
-
-    border-radius: 8px;
-}
-
-.progressLevelLeft,
-.progressLevelRight {
-    @include shimmer.surface(rgba(184, 195, 230, 0.24));
-    position: absolute;
-    top: 8px;
-
-    width: 29px;
-    height: 29px;
-
-    border-radius: 4px;
-}
-
-.progressLevelLeft {
-    left: 8px;
-}
-
-.progressLevelRight {
-    right: 8px;
-}
-
-.progressValue {
-    @include shimmer.text-surface(rgba(70, 78, 104, 0.24));
-    position: absolute;
-    top: 13px;
-    left: 50%;
-
-    width: 108px;
-    height: 16px;
-
-    transform: translateX(-50%);
-}
-
-.achievementList {
-    display: flex;
-
-    flex-direction: column;
-
-    gap: 5px;
-}
-
-.achievementListTitle {
-    @include shimmer.text-surface;
-    width: 110px;
-    height: 16px;
-}
-
-.achievementRow {
-    display: flex;
-
-    gap: 14px;
-
-    align-items: center;
-
-    min-height: 82px;
-
-    padding: 10px 16px;
-
-    background: var(--surface-secondary);
-    border: 1px solid var(--border);
-    border-radius: 12px;
-}
-
-.achievementThumb {
-    @include shimmer.surface;
-    width: 40px;
-    height: 40px;
-
-    border-radius: 8px;
-}
-
-.achievementContent {
-    display: flex;
-
-    flex: 1 1 auto;
-    flex-direction: column;
-
-    gap: 5px;
-
-    min-width: 0;
-}
-
-.achievementTitle {
-    @include shimmer.text-surface;
-    width: min(230px, 62%);
-    height: 14px;
-}
-
-.achievementSubtitle {
-    @include shimmer.text-surface;
-    width: min(150px, 38%);
-    height: 12px;
-}
-
-.achievementMeta {
-    @include shimmer.surface;
-    width: 28px;
-    height: 28px;
-
-    border-radius: 999px;
-}
-
-.achievementFooter {
-    display: flex;
-
-    gap: 8px;
-
-    margin-top: 2px;
-}
-
-.achievementPill,
-.achievementPillShort {
-    @include shimmer.surface;
-    width: 86px;
-    height: 20px;
-
-    border-radius: 8px;
-}
-
-.achievementPillShort {
-    width: 58px;
-}
-
 @media (width <= 1200px) {
     .statusBar {
         padding-left: 24px;
@@ -403,10 +181,6 @@
     .banner {
         height: clamp(230px, 27vh, 280px);
 
-        padding-inline: 24px;
-    }
-
-    .section {
         padding-inline: 24px;
     }
 }
@@ -437,13 +211,5 @@
 
     .buttons {
         width: auto;
-    }
-
-    .section {
-        padding: 16px;
-    }
-
-    .achievementRow {
-        padding: 10px 12px;
     }
 }

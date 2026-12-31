@@ -1,8 +1,6 @@
-import { getEffectiveLevelInfo } from '@shared/lib/levelInfo'
-
 import type UserInterface from '@entities/user/model/user.interface'
 
-export const SORT_FIELDS = ['level', 'lastOnline', 'createdAt', 'username'] as const
+export const SORT_FIELDS = ['lastOnline', 'createdAt', 'username'] as const
 export const USER_CARD_MIN_WIDTH = 300
 export const USER_CARD_HEIGHT = 150
 export const USER_GRID_GAP = 10
@@ -21,17 +19,10 @@ export type UserGridMetrics = {
 export type SortField = (typeof SORT_FIELDS)[number]
 export type SortState = { id: SortField; desc: boolean }[]
 
-const SAFE_LEVEL_V2 = {
-    totalPoints: 0,
-}
-
 export function normalizeUser(u: any): UserInterface {
-    const levelInfoV2 = u?.levelInfoV2 && typeof u.levelInfoV2 === 'object' ? { ...SAFE_LEVEL_V2, ...u.levelInfoV2 } : SAFE_LEVEL_V2
-
     return {
         ...u,
         badges: Array.isArray(u?.badges) ? u.badges : [],
-        levelInfoV2,
     }
 }
 
@@ -64,14 +55,6 @@ export function sortUsers(rawUsers: UserInterface[], sortingState: SortState): U
         return [...arr].sort((a, b) => {
             const result = (a.username || '').localeCompare(b.username || '', undefined, { sensitivity: 'base' })
             return desc ? -result : result
-        })
-    }
-
-    if (id === 'level') {
-        return [...arr].sort((a, b) => {
-            const aPoints = getEffectiveLevelInfo(a).totalPoints
-            const bPoints = getEffectiveLevelInfo(b).totalPoints
-            return desc ? bPoints - aPoints : aPoints - bPoints
         })
     }
 

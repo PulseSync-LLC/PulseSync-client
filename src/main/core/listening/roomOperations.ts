@@ -36,7 +36,11 @@ export async function performRoomOperation(
             return { ok: true }
         }
         if (!room || room.roomId !== operation.roomId) throw new Error('ROOM_CLOSED')
-        if (room.ownerUserId !== connection.userId) throw new Error('FORBIDDEN')
+        if (room.ownerUserId !== connection.userId) {
+            if (operation.type !== 'inviteFriendToRoom' || !connection.memberFriendInvites) throw new Error('FORBIDDEN')
+            if (room.status !== 'open') throw new Error('ROOM_CLOSED')
+            if (!room.participants.some(entry => entry.userId === connection.userId)) throw new Error('NOT_IN_ROOM')
+        }
         const request = { friendId, roomId: room.roomId, commandId }
         if (operation.type === 'approveFriendRoomRequest') {
             if (!connection.friendRoomApprovals) throw new Error('CAPABILITY_UNAVAILABLE')
@@ -84,6 +88,7 @@ export async function performRoomOperation(
     } else {
         if (!room) throw new Error('NOT_IN_ROOM')
         if (operation.type === 'invite') {
+            if (room.ownerUserId !== connection.userId) throw new Error('FORBIDDEN')
             const invite = record(
                 await connection.request(
                     'room:invite:create',

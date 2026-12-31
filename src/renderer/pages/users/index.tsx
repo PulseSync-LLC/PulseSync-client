@@ -53,7 +53,7 @@ export default function UsersPage() {
     const [page, setPage] = useState(1)
     const [maxPages, setMaxPages] = useState(1)
     const [hasMore, setHasMore] = useState(false)
-    const [sorting, setSorting] = useState<SortState>(remembered?.state.sorting ?? [{ id: 'level', desc: true }])
+    const [sorting, setSorting] = useState<SortState>(remembered?.state.sorting ?? [{ id: 'lastOnline', desc: true }])
     const [search, setSearch] = useState(remembered?.state.search ?? '')
     const canPersistTraySearch = useCanPersistTraySearch(search)
     const [indicatorStyle, setIndicatorStyle] = useState({ left: 0, width: 0 })
@@ -66,7 +66,7 @@ export default function UsersPage() {
     const headerRef = useRef<HTMLDivElement>(null)
     const userPageRef = useRef<HTMLDivElement>(null)
     const loadMoreRef = useRef<HTMLDivElement>(null)
-    const sortRefs = useRef<(HTMLDivElement | null)[]>(Array.from({ length: 4 }, () => null))
+    const sortRefs = useRef<(HTMLDivElement | null)[]>(SORT_FIELDS.map(() => null))
     const queryKeyRef = useRef(0)
     const pageRequestPendingRef = useRef(false)
     const endCursorRef = useRef<string | null>(null)
@@ -556,7 +556,6 @@ export default function UsersPage() {
                                         lastOnline: t('users.sort.lastOnline'),
                                         createdAt: t('users.sort.createdAt'),
                                         username: t('users.sort.username'),
-                                        level: t('users.sort.level'),
                                     }[field]
                                 }{' '}
                                 {getSortIcon(field)}

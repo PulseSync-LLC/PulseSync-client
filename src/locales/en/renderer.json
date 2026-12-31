@@ -812,9 +812,6 @@
                 "addonPending": "Add-on under review",
                 "modulePending": "Module under review",
                 "moduleAccepted": "Module approved for publishing",
-                "achievement": "Achievement",
-                "achievementPoints_one": "Achievement · +{{count}} point",
-                "achievementPoints_other": "Achievement · +{{count}} points",
                 "localizationApproved": "Translation approved",
                 "localizationPublished": "Changes published",
                 "localizationRejected": "Translation rejected",
@@ -826,7 +823,6 @@
             },
             "categories": {
                 "addon": "Add-ons",
-                "achievement": "Achievements",
                 "localization": "Localization",
                 "subscription": "Subscription",
                 "security": "Security",
@@ -847,8 +843,6 @@
                 "moduleRejectedTitle": "Module rejected",
                 "moduleRejectedBody": "Module “{{name}}” did not pass review.",
                 "moduleRejectedWithNoteBody": "Module “{{name}}”: {{note}}",
-                "achievementCompletedTitle": "Achievement completed",
-                "achievementCompletedBody": "Achievement unlocked: \"{{title}}\" (+{{points}} points).",
                 "localizationApprovedTitle": "Localization suggestion approved",
                 "localizationApprovedBody": "Your changes passed review and are already published.",
                 "localizationRejectedTitle": "Localization suggestion rejected",
@@ -857,8 +851,8 @@
                 "giveawayStartedBody": "The \"{{giveaway}}\" giveaway is live. You can enter until {{date}}.",
                 "giveawayWonTitle": "You won a giveaway",
                 "giveawayWonBody": "You won \"{{prize}}\" in \"{{giveaway}}\".",
-                "giveawayClaimBody": "You won \"{{prize}}\" in \"{{giveaway}}\". Open giveaways to choose your prize.",
-                "giveawayClaimAction": "View prizes",
+                "giveawayClaimBody": "You won the “{{giveaway}}” giveaway. Open Giveaways to see when you can activate your prize.",
+                "giveawayClaimAction": "View prize",
                 "giveawayWonPrize": "{{name}} for {{months}} mo",
                 "giveawayFallbackTitle": "Subscription giveaway",
                 "friendRequestedTitle": "New friend request",
@@ -889,19 +883,23 @@
             "open": "Open subscription giveaways",
             "close": "Close giveaways",
             "title": "Subscription giveaways",
-            "count": "Active giveaways: {{count}}",
-            "availableCount": "Available to join: {{count}}",
+            "loading": "Loading giveaways and prizes…",
+            "active": "Active giveaways",
+            "listTitle": "Giveaways",
             "refresh": "Refresh",
             "loadError": "Failed to load subscription giveaways.",
-            "errorTitle": "Giveaways unavailable",
             "emptyTitle": "No active giveaways yet",
             "emptyText": "New subscription giveaways will appear here.",
-            "plan": "Plan: {{plan}}",
             "planDisplay": "{{type}} · {{duration}}",
-            "winners": "Subscriptions to win: {{count}}",
+            "winners_one": "{{count}} prize",
+            "winners_other": "{{count}} prizes",
             "planTypes": {
                 "basic": "Basic",
-                "infinite": "Lifetime"
+                "infinite": "Infinite"
+            },
+            "boostyPlanTypes": {
+                "basic": "Добрый человек",
+                "infinite": "Респекс"
             },
             "planDurations": {
                 "monthly": "1 month",
@@ -916,6 +914,7 @@
             "remainingMinutes": "{{minutes}}m",
             "join": "Join",
             "joining": "Joining…",
+            "deferredClaimNotice": "You can activate a {{basic}} prize when your {{infinite}} subscription ends. Your prize won't expire.",
             "entered": "Joined",
             "notStarted": "Soon",
             "enteredTitle": "Entry accepted",
@@ -924,24 +923,23 @@
             "enterErrorText": "Check your connection and try again.",
             "prizes": {
                 "title": "Your prizes",
-                "chooseSubscription": "Choose a PulseSync subscription",
-                "chooseCompensation": "Boosty reimbursement",
-                "compensationHint": "If you have an active subscription on our Boosty, you can request reimbursement for one month. The team will check your profile and contact you to arrange payment. After you submit, you can only activate the prize subscription if your request is declined.",
-                "subscriptionHint": "Your subscription will be granted now. You can no longer choose reimbursement for this prize once it is granted.",
-                "boostyAccount": "Boosty username",
-                "sendCompensationRequest": "Send request",
-                "activateSubscription": "Activate subscription",
+                "saved": "Prize saved",
+                "history": "Activated prizes",
+                "monthlyPlan": "{{type}} for one month",
+                "subscriptionPlan": "{{type}} for {{duration}}",
+                "review": "Claim prize",
+                "upgradePlan_one": "{{infinite}} for {{count}} day",
+                "upgradePlan_other": "{{infinite}} for {{count}} days",
+                "upgradeHint": "You already have {{basic}} on Boosty. Each month you win gives you 15 days on the higher tier. Your Boosty subscription stays the same.",
+                "subscriptionHint": "The subscription starts when you activate the prize.",
+                "activateSubscription": "Activate {{plan}}",
                 "back": "Back",
-                "invalidAccount": "Enter your Boosty username without a link. Use up to 100 letters, numbers, periods, hyphens or underscores.",
-                "submitError": "Could not save your prize choice. Refresh the list and try again.",
+                "submitError": "Could not activate your prize. Review the offer and try again.",
                 "loadError": "Could not load your prizes.",
                 "status": {
-                    "available": "Ready to claim",
-                    "subscription_claimed": "Subscription granted",
-                    "compensation_requested": "Reimbursement under review",
-                    "compensation_approved": "Reimbursement approved, awaiting payment",
-                    "compensation_paid": "Reimbursement paid",
-                    "compensation_rejected": "Request declined. You can activate the PulseSync subscription"
+                    "available": "Your prize",
+                    "subscription_claimed": "Subscription activated",
+                    "upgrade_claimed": "Upgrade activated"
                 }
             }
         },
@@ -1150,10 +1148,6 @@
         "updatingAction": "Updating…",
         "unknownError": "Unknown error."
     },
-    "levelProgress": {
-        "level": "Level {{level}}",
-        "totalPoints": "Total points across all levels: {{totalPoints}}"
-    },
     "metadata": {
         "authorsEditor": {
             "title": "Authors",
@@ -1317,7 +1311,6 @@
             },
             "openProfile": "Open profile",
             "openTrack": "Open track",
-            "level": "Level",
             "accept": "Accept",
             "decline": "Decline",
             "cancel": "Cancel request",
@@ -1391,7 +1384,7 @@
                 "ROOM_CLOSED": "This room is no longer available.",
                 "ROOM_SUSPENDED": "This room is temporarily unavailable. Try again later.",
                 "ROOM_FULL": "The room is full.",
-                "SUBSCRIPTION_REQUIRED": "You need a ‘Респекс’ subscription to create a room.",
+                "SUBSCRIPTION_REQUIRED": "You need a subscription to create a room.",
                 "ALREADY_IN_ROOM": "You are already in a room.",
                 "MOD_UNAVAILABLE": "Connect one Music app with a current mod.",
                 "RATE_LIMITED": "Too many requests. Please wait a moment.",
@@ -1478,8 +1471,21 @@
             "ui": {
                 "createTitle": "Your room",
                 "createDescription": "You choose the music and invite your friends.",
+                "increaseLimit": "Increase room capacity",
+                "increaseLimitBoosty": "More spots with Boosty",
+                "roomPlans": "Basic lets you have up to 4 people in your room. Infinite raises the limit to 10. Both limits include you.",
+                "roomInfinite": "Infinite lets you have up to 10 people in your room, including you.",
+                "roomBoostyPlans": "Choose a Boosty subscription. One spot in the room is yours.",
+                "basicBoostyPlan": "Добрый человек · 4 spots",
+                "respeksBoostyPlan": "Респекс · 10 spots",
+                "roomBoostyRespeks": "The ‘Респекс’ tier on Boosty lets you have up to 10 people in your room, including you.",
+                "boostyDiscord": "Link the same Discord account to Boosty and PulseSync to get the extra spots.",
+                "viewPlans": "Choose a plan",
+                "webSubscriptionTitle": "PulseSync subscription required",
+                "webSubscriptionPromo": "You need a PulseSync subscription to create a room. You can join a friend’s room with a code without subscribing.",
                 "subscriptionPromo": "A ‘Респекс’ subscription lets you create your own room and invite up to 9 friends.",
                 "buyOnBoosty": "Subscribe on Boosty",
+                "upgradeSubscription": "Upgrade subscription",
                 "subscriptionModalTitle": "A ‘Респекс’ subscription is required",
                 "subscriptionModalDescription": "Subscribe on Boosty to create your own room. You can join a friend’s room with a code without subscribing.",
                 "closeSubscriptionModal": "Close",
@@ -1539,24 +1545,10 @@
         }
     },
     "profile": {
-        "achievements": {
-            "completed": "Completed",
-            "difficulty": {
-                "easy": "Easy",
-                "extreme": "Extreme",
-                "hard": "Hard",
-                "normal": "Normal"
-            },
-            "noCompleted": "🎯 No completed achievements yet",
-            "none": "No achievements",
-            "notReceived": "Unreceived achievements",
-            "points": "{{points}} points",
-            "progress": "Progress: {{current}} / {{total}}",
-            "subtitle": "Reach the highest level.",
-            "title": "Achievements",
-            "unknown": "Unknown",
-            "warningDescription": "The achievement system is unavailable while we decide its future.",
-            "warningTitle": "Attention! The achievement system is temporarily unavailable"
+        "addons": {
+            "title": "Published add-ons",
+            "downloads_one": "{{count, number}} download",
+            "downloads_other": "{{count, number}} downloads"
         },
         "errors": {
             "loadFailed": "Load error",
@@ -1568,7 +1560,6 @@
             "addFriend": "Send friend request",
             "editProfile": "Edit profile"
         },
-        "level": "Level {{level}}",
         "noNickname": "No nickname",
         "registrationDate": "Registration date",
         "settings": {
@@ -1591,7 +1582,6 @@
         "sort": {
             "createdAt": "Registration date",
             "lastOnline": "Last active",
-            "level": "Level",
             "username": "Username"
         },
         "title": "Users"

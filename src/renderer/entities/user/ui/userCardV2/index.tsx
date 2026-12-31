@@ -5,8 +5,6 @@ import { useTranslation } from 'react-i18next'
 import { MdNightsStay, MdPower, MdPowerOff } from 'react-icons/md'
 
 import { getUserBadgesWithSubscription } from '@entities/user/lib/userBadges'
-import LevelBadge from '@entities/user/ui/LevelBadge'
-import { getEffectiveLevelInfo } from '@shared/lib/levelInfo'
 import { getProfileSlug } from '@shared/lib/profileSlug'
 import { staticAsset } from '@shared/lib/staticAssets'
 import { getStatusColor } from '@shared/lib/userStatus'
@@ -116,7 +114,6 @@ const UserCardV2: React.FC<UserCardProps> = ({ user, onClick, animationsEnabledR
     const statusColorDark = getStatusColor(user as UserInterface, true)
     const typedUser = user as UserInterface
     const profileSlug = getProfileSlug(typedUser)
-    const levelInfo = useMemo(() => getEffectiveLevelInfo(typedUser), [typedUser.levelInfoV2])
 
     const sortedBadges = useMemo(() => getUserBadgesWithSubscription(typedUser).sort((a, b) => (b.level ?? 0) - (a.level ?? 0)), [typedUser])
 
@@ -159,18 +156,17 @@ const UserCardV2: React.FC<UserCardProps> = ({ user, onClick, animationsEnabledR
                             allowAnimate={isHovered}
                         />
                         <div className={styles.userInfo}>
-                            <div className={styles.badges}>
-                                <TooltipButton tooltipText={t('profile.level', { level: levelInfo.currentLevel })} side="bottom">
-                                    <LevelBadge level={levelInfo.currentLevel} />
-                                </TooltipButton>
-                                {sortedBadges.map(b => (
-                                    <TooltipButton key={`${b.type}-${b.level ?? 0}-${b.uuid || ''}`} tooltipText={b.name} side="bottom">
-                                        <div className={styles.badge}>
-                                            <img src={staticAsset(`assets/badges/${b.type}.svg`)} alt={b.name} className={styles.badgeIcon} />
-                                        </div>
-                                    </TooltipButton>
-                                ))}
-                            </div>
+                            {sortedBadges.length > 0 && (
+                                <div className={styles.badges}>
+                                    {sortedBadges.map(b => (
+                                        <TooltipButton key={`${b.type}-${b.level ?? 0}-${b.uuid || ''}`} tooltipText={b.name} side="bottom">
+                                            <div className={styles.badge}>
+                                                <img src={staticAsset(`assets/badges/${b.type}.svg`)} alt={b.name} className={styles.badgeIcon} />
+                                            </div>
+                                        </TooltipButton>
+                                    ))}
+                                </div>
+                            )}
                             <div className={styles.nickname}>{user.nickname}</div>
                         </div>
                     </div>

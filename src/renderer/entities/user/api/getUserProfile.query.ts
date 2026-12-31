@@ -2,7 +2,7 @@ import { gql } from '@apollo/client'
 
 const GET_USER_PROFILE_QUERY = gql`
     query GetUserProfile($name: String!) {
-        findUserByName(name: $name, newCalc: true) {
+        findUserByName(name: $name) {
             id
             username
             nickname
@@ -11,9 +11,6 @@ const GET_USER_PROFILE_QUERY = gql`
             bannerType
             avatarHash
             avatarType
-            levelInfoV2 {
-                totalPoints
-            }
             badges {
                 uuid
                 name
@@ -26,20 +23,6 @@ const GET_USER_PROFILE_QUERY = gql`
                 type
                 createdAt
                 expireAt
-            }
-            userAchievements {
-                achievement {
-                    id
-                }
-                status
-                progressCurrent
-                progressTotal
-                completedAt
-                criteriaProgress {
-                    id
-                    name
-                    isCompleted
-                }
             }
             status
             currentTrack

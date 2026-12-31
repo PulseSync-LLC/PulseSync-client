@@ -19,13 +19,9 @@ const UserInitials: UserInterface = {
     nickname: '',
     perms: 'default',
     badges: [],
-    userAchievements: [],
     subscription: null,
     hasSupporterBadge: false,
     active: false,
-    levelInfoV2: {
-        totalPoints: 0,
-    },
 }
 
 export default UserInitials

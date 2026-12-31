@@ -432,8 +432,9 @@ export function useNotificationsController(userId: string): NotificationsControl
             }
 
             const loadedIds = tab === 'all' ? historyItemsRef.current.map(item => item.id) : visibleUnreadIds
+            const target = tab === 'all' && unreadCounts?.desktop !== undefined ? 'desktop' : tab
             const result = await requestNotifications<NotificationsUnreadCountResponse & { notificationIds?: string[] }>(
-                tab === 'all' ? '/notifications/read-all' : '/notifications/read-tab/' + tab,
+                target === 'all' ? '/notifications/read-all' : '/notifications/read-tab/' + target,
                 { method: 'PATCH' },
             )
             await applyReadResponse(started, result, result.notificationIds ?? loadedIds, tab === 'all' && !result.notificationIds)
@@ -546,6 +547,21 @@ export function useNotificationsController(userId: string): NotificationsControl
         }
     }, [refreshNotifications, resetNotifications, userId])
 
+    const visibleHistory = useMemo(() => {
+        let hiddenUnread = 0
+        const items = notifications.filter(item => {
+            if (item.category !== 'achievement') return true
+            if (!item.read) hiddenUnread++
+            return false
+        })
+        const count = unreadCounts?.desktop ?? Math.max(0, unreadCount - hiddenUnread)
+        return {
+            notifications: items,
+            unreadCount: count,
+            unreadCounts: unreadCounts && count !== unreadCounts.all ? { ...unreadCounts, all: count } : unreadCounts,
+        }
+    }, [notifications, unreadCount, unreadCounts])
+
     const notificationsValue = useMemo<NotificationsContextValue>(
         () => ({
             loading: notificationsLoading,
@@ -554,12 +570,10 @@ export function useNotificationsController(userId: string): NotificationsControl
             loadMoreError,
             hasMore: nextCursor !== null,
             loadMore: loadMoreNotifications,
-            notifications,
+            ...visibleHistory,
             liveRoomNotifications,
             getRecentRoomNotifications,
             tabPages,
-            unreadCount,
-            unreadCounts,
             refresh: refreshNotifications,
             setHistoryOpen,
             markRead: markNotificationRead,
@@ -575,11 +589,9 @@ export function useNotificationsController(userId: string): NotificationsControl
             nextCursor,
             markAllNotificationsRead,
             markNotificationRead,
-            notifications,
             notificationsLoading,
             tabPages,
-            unreadCount,
-            unreadCounts,
+            visibleHistory,
             refreshNotifications,
             setHistoryOpen,
         ],

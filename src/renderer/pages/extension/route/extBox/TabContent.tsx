@@ -392,6 +392,9 @@ const TabContent: React.FC<Props> = ({
               ? docs.find(d => /license|licence|mit/i.test(d.value || d.title))
               : docs.find(d => (d.value || d.title) === active)
     if (!doc) return null
+    if (active === LICENSE_TAB && !doc.isMarkdown) {
+        return <div className={styles.licenseText}>{doc.content}</div>
+    }
 
     return (
         <div className={styles.galleryContainer}>

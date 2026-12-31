@@ -1,16 +1,4 @@
-import {
-    LuBadgeCheck,
-    LuBell,
-    LuClock3,
-    LuGift,
-    LuHeadphones,
-    LuLanguages,
-    LuLayers,
-    LuPuzzle,
-    LuTrophy,
-    LuUserPlus,
-    LuUserRoundCheck,
-} from 'react-icons/lu'
+import { LuBadgeCheck, LuBell, LuClock3, LuGift, LuHeadphones, LuLanguages, LuLayers, LuPuzzle, LuUserPlus, LuUserRoundCheck } from 'react-icons/lu'
 
 import type { NotificationItem } from '@common/notificationPresentation'
 import type { TFunction } from 'i18next'
@@ -103,14 +91,6 @@ export function getNotificationRowPresentation(item: NotificationItem, t: TFunct
                 Icon: LuLayers,
                 tone: 'error',
             }
-        case 'achievement.completed': {
-            const points = positiveNumber(payload.points)
-            return {
-                title: payloadText(payload.title) ?? t('profile.achievements.title'),
-                subtitle: points === undefined ? t(`${rows}.achievement`) : t(`${rows}.achievementPoints`, { count: points }),
-                Icon: LuTrophy,
-            }
-        }
         case 'localization.suggestion.approved':
             return { title: t(`${rows}.localizationApproved`), subtitle: t(`${rows}.localizationPublished`), Icon: LuLanguages }
         case 'localization.suggestion.rejected':

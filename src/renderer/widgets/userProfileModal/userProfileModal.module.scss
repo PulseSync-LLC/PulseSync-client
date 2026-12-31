@@ -16,15 +16,13 @@
 
     flex-direction: column;
 
-    gap: 12px;
-
-    align-items: flex-end;
+    align-items: flex-start;
     justify-content: flex-end;
 
     width: 100%;
-    height: clamp(250px, 28vh, 320px);
+    min-height: clamp(250px, 28vh, 320px);
 
-    padding: 20px 40px;
+    padding: 64px 40px 20px;
 
     overflow: hidden;
 }
@@ -57,6 +55,21 @@
     line-height: 110%;
 
     color: var(--text-primary);
+
+    button {
+        cursor: help;
+
+        transition: color 180ms ease;
+
+        &:hover {
+            color: var(--text-secondary);
+        }
+
+        &:focus-visible {
+            outline: 2px solid var(--accent);
+            outline-offset: 2px;
+        }
+    }
 }
 
 .dateCreateTooltip {
@@ -84,28 +97,39 @@
 
     flex-direction: column;
 
+    grid-area: 1 / 2;
+
     gap: 3px;
 
     align-items: flex-start;
+    align-self: end;
     justify-content: center;
+
+    min-width: 0;
+
+    overflow-wrap: anywhere;
 }
 
 .userImage {
     position: relative;
     z-index: 2;
 
-    display: flex;
+    display: grid;
 
-    flex-direction: row;
+    grid-template-columns: auto minmax(0, 1fr);
 
-    gap: 15px;
+    gap: 3px 15px;
 
-    align-items: center;
-    justify-content: start;
+    place-items: center start;
 
     width: 100%;
+    min-width: 0;
+
+    container: profile-identity / inline-size;
 
     .avatarWrapper {
+        grid-area: 1 / 1 / 3;
+
         object-fit: cover;
 
         background: white;
@@ -115,6 +139,8 @@
 
 .userName {
     display: flex;
+
+    flex-wrap: wrap;
 
     gap: 5px;
 
@@ -128,7 +154,7 @@
     .userBadges {
         display: flex;
 
-        flex-direction: row;
+        flex-wrap: wrap;
 
         gap: 3px;
 
@@ -137,6 +163,23 @@
         .badge {
             width: 20px;
             height: 20px;
+
+            &:focus-visible {
+                outline: 2px solid var(--accent);
+                outline-offset: 2px;
+            }
+
+            @media (prefers-reduced-motion: no-preference) {
+                img {
+                    scale: 1;
+
+                    transition: scale 180ms ease-out;
+                }
+
+                &:is(:hover, :focus-visible) img {
+                    scale: 1.12;
+                }
+            }
         }
     }
 }
@@ -184,250 +227,131 @@
     align-items: center;
 }
 
-.userStatusInfo {
+.presence,
+.track {
     display: flex;
 
-    flex-direction: row;
+    grid-area: 2 / 2;
 
-    gap: 8px;
+    gap: 6px;
 
     align-items: center;
-    justify-content: space-between;
+    align-self: start;
 
-    min-height: 36px;
+    max-width: 100%;
+    min-block-size: 24px;
 
-    padding: 6px 64px 6px 40px;
-
-    font-size: 15px;
-    font-weight: 700;
-
-    color: var(--statusColorDark);
-
-    background: var(--statusColorProfile);
-
-    transition: 0.2s;
-}
-
-.hoverEffect {
-    transition: 0.2s;
-
-    &:hover {
-        padding: 10px 40px;
-    }
-}
-
-.titleHeader {
-    font-size: 18px;
-    font-weight: 900;
-
-    line-height: 140%;
-
-    color: var(--text-primary);
-}
-
-.descriptionHeader {
-    font-size: 14px;
-    font-weight: 400;
-
-    line-height: 140%;
-
-    color: var(--text-secondary);
-}
-
-.achievementsSection {
-    display: flex;
-
-    flex-direction: column;
-
-    gap: 15px;
-
-    align-items: flex-start;
-
-    width: 100%;
-
-    padding: 20px 40px 32px;
-
-    background: var(--surface-primary);
-}
-
-.userPageDown {
-    position: relative;
-
-    display: flex;
-
-    flex-direction: column;
-
-    gap: 5px;
-
-    align-items: flex-start;
-}
-
-.warning {
-    position: relative;
-    z-index: 2;
-
-    display: flex;
-
-    flex-direction: column;
-
-    align-self: stretch;
-    justify-content: center;
-
-    width: auto;
-
-    padding: 14px 20px 14px 36px;
-    margin: 20px 40px 0;
-
-    overflow: hidden;
-
-    font-weight: 700;
-
-    color: var(--warning);
-
-    background: color-mix(in srgb, var(--warning) 8%, var(--surface-secondary));
-    border: 1px solid color-mix(in srgb, var(--warning) 28%, var(--border));
-    border-radius: 12px;
-
-    .title {
-        display: flex;
-
-        gap: 10px;
-
-        align-items: center;
-
-        margin-bottom: 6px;
-
-        font-size: 16px;
-    }
-
-    .description {
-        font-size: 14px;
-        font-weight: 400;
-
-        line-height: 1.5;
-    }
-
-    .warnDot {
-        position: absolute;
-        left: 14px;
-
-        width: 8px;
-        height: 8px;
-
-        background-color: var(--warning);
-        border-radius: 50%;
-    }
-
-    .pulsingDot {
-        position: absolute;
-        left: 11px;
-
-        width: 14px;
-        height: 14px;
-
-        background-color: var(--warning);
-        border-radius: 50%;
-
-        animation: pulse 2s cubic-bezier(0.175, 0.885, 0.32, 1.275) infinite;
-    }
-
-    @keyframes pulse {
-        0% {
-            opacity: 0;
-
-            transform: scale(0.7);
-        }
-
-        50% {
-            opacity: 0.7;
-
-            transform: scale(1);
-        }
-
-        100% {
-            opacity: 0;
-
-            transform: scale(1.4);
-        }
-    }
-}
-
-//
-
-.achievementsList {
-    display: flex;
-
-    flex-direction: column;
-
-    gap: 5px;
-
-    align-items: flex-start;
-
-    width: 100%;
-}
-
-.achievementsListContainer {
-    display: flex;
-
-    flex-direction: column;
-
-    gap: 5px;
-
-    align-items: flex-start;
-
-    width: -webkit-fill-available;
-}
-
-.achievementsListTitle {
-    font-size: 14px;
-    font-weight: 900;
-
-    line-height: 140%;
-
-    color: var(--text-secondary);
-}
-
-.noAchievementsMessage {
-    position: relative;
-
-    display: flex;
-
-    flex-direction: column;
-
-    gap: 10px;
-
-    width: 100%;
-
-    padding: 10px 15px;
-
-    font-size: 14px;
+    font-size: 0.875rem;
     font-weight: 600;
 
-    line-height: 140%;
+    line-height: 1.35;
 
-    color: var(--text-secondary);
+    color: var(--text-primary);
 
-    background: var(--surface-secondary);
-    border: 1px solid var(--border);
-    border-radius: 8px;
+    text-align: start;
+    overflow-wrap: anywhere;
+}
+
+.presence {
+    font-size: 0.8125rem;
+
+    &::before {
+        flex: none;
+
+        width: 7px;
+        height: 7px;
+
+        content: '';
+
+        background: var(--statusColorProfile);
+        border-radius: 50%;
+    }
+}
+
+.equalizer,
+.openTrack {
+    flex: none;
+}
+
+.equalizer {
+    color: var(--statusColorProfile);
+}
+
+.track strong {
+    font-weight: 800;
+}
+
+@container profile-identity (width < 340px) {
+    .userImage:has(.track) {
+        .avatarWrapper {
+            grid-row: 1;
+        }
+
+        .userInfo {
+            align-self: center;
+        }
+    }
+
+    .track {
+        grid-column: 1 / -1;
+
+        margin-block-start: 5px;
+    }
+}
+
+.artists,
+.openTrack {
+    color: color-mix(in srgb, var(--text-primary) 76%, transparent);
+}
+
+button.track {
+    cursor: pointer;
+
+    border-radius: 4px;
+
+    strong {
+        text-decoration: underline transparent;
+        text-underline-offset: 3px;
+
+        transition: text-decoration-color 180ms ease;
+    }
+
+    .openTrack {
+        transition: color 180ms ease;
+    }
+
+    &:is(:hover, :focus-visible) {
+        strong {
+            text-decoration-color: currentcolor;
+        }
+
+        .openTrack {
+            color: var(--text-primary);
+        }
+    }
+
+    &:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+        .openTrack {
+            translate: 0;
+
+            transition: color 180ms ease, translate 180ms ease-out;
+        }
+
+        &:is(:hover, :focus-visible) .openTrack {
+            translate: 2px -2px;
+        }
+    }
 }
 
 @media (width <= 1200px) {
     .bannerBackground {
-        height: clamp(230px, 27vh, 280px);
+        min-height: clamp(230px, 27vh, 280px);
 
-        padding-inline: 24px;
-    }
-
-    .userStatusInfo {
-        padding-left: 24px;
-    }
-
-    .warning {
-        margin-inline: 24px;
-    }
-
-    .achievementsSection {
         padding-inline: 24px;
     }
 }
@@ -442,7 +366,6 @@
     }
 
     .bannerBackground {
-        height: auto;
         min-height: 260px;
 
         padding: 56px 16px 20px;
@@ -450,20 +373,6 @@
 
     .userButtons {
         width: auto;
-    }
-
-    .userStatusInfo {
-        padding-left: 16px;
-
-        font-size: 13px;
-    }
-
-    .warning {
-        margin: 16px 16px 0;
-    }
-
-    .achievementsSection {
-        padding: 16px;
     }
 }
 

@@ -2,6 +2,8 @@ import userInitials from '@entities/user/model/user.initials'
 
 import type UserInterface from '@entities/user/model/user.interface'
 
+const userUpdateFields = new Set([...Object.keys(userInitials), 'ban', 'isFollowing', 'isFriend', 'friendship'])
+
 export type UserUpdatePayload = {
     user: Partial<UserInterface> & { id: string }
 }
@@ -28,16 +30,8 @@ function normalizeIncomingUser(
 ): UserInterface {
     return {
         ...userInitials,
-        ...incoming,
-        levelInfoV2:
-            incoming.levelInfoV2 && typeof incoming.levelInfoV2 === 'object'
-                ? {
-                      ...userInitials.levelInfoV2,
-                      ...incoming.levelInfoV2,
-                  }
-                : userInitials.levelInfoV2,
+        ...Object.fromEntries(Object.entries(incoming).filter(([key]) => userUpdateFields.has(key))),
         badges: Array.isArray(incoming.badges) ? incoming.badges : [],
-        userAchievements: Array.isArray(incoming.userAchievements) ? incoming.userAchievements : [],
         subscription:
             patch && Object.prototype.hasOwnProperty.call(patch, 'subscription') ? (patch.subscription ?? null) : (incoming.subscription ?? null),
         hasSupporterBadge:

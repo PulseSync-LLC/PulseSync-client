@@ -24,7 +24,6 @@ export default function LegacySocketProvider({
     setUser,
     onLogout,
     onReconnect,
-    onAchievementsUpdate,
     onAddonStoreUpdated,
     onNotificationCreated,
     onNotificationRead,
@@ -115,7 +114,6 @@ export default function LegacySocketProvider({
             setSocketConnected,
             setUser,
             onLogout,
-            onAchievementsUpdate,
             onAddonStoreUpdated,
             onNotificationCreated,
             onNotificationRead,
@@ -157,7 +155,6 @@ export default function LegacySocketProvider({
             currentSocket.io.off(IncomingSocketEvents.RECONNECT, resetSocketFailures)
         }
     }, [
-        onAchievementsUpdate,
         onAddonStoreUpdated,
         onLogout,
         onNotificationCreated,

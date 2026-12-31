@@ -40,15 +40,13 @@ const TabNavigation: FC<Props> = ({
     const bookIcon = staticAsset('assets/icons/ui/tab-book.svg')
     const metadataIcon = staticAsset('assets/icons/ui/tab-metadata.svg')
     const settingsIcon = staticAsset('assets/icons/ui/tab-settings.svg')
-    const licenseDoc = docs.find(doc => /license|licence/i.test(doc.value || doc.title))
-    const licenseHeading = licenseDoc?.content.match(/^\s*#*\s*([^\r\n]*licen[cs]e[^\r\n]*)/im)?.[1]?.trim()
-    const licenseTitle = licenseHeading || licenseDoc?.title || t('extensions.tabs.license')
+    const hasLicense = docs.some(doc => /licen[cs]e/i.test(doc.value || doc.title))
     const changelogDoc = docs.find(doc => /changelog|changes|патчноут/i.test(doc.value || doc.title))
 
     const tabs: TabItem[] = [
         { title: t('extensions.tabs.description'), value: DESCRIPTION_TAB, icon: <img src={bookIcon} alt="" /> },
         ...(showSettingsTab ? [{ title: t('extensions.tabs.settings'), value: 'Settings', icon: <img src={settingsIcon} alt="" /> }] : []),
-        ...(licenseDoc ? [{ title: licenseTitle, value: LICENSE_TAB, icon: <MdGavel aria-hidden /> }] : []),
+        ...(hasLicense ? [{ title: t('extensions.tabs.license'), value: LICENSE_TAB, icon: <MdGavel aria-hidden /> }] : []),
         ...(changelogDoc
             ? [{ title: changelogDoc.title, value: changelogDoc.value || changelogDoc.title, icon: <MdHistory aria-hidden /> }]
             : hasPublicationChangelog

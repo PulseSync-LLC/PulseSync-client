@@ -41,9 +41,18 @@ on:
       macos_release_id:
         type: string
         default: ''
+      macos_primary_run:
+        type: string
+        default: ''
       automatic:
         type: boolean
         default: false
+
+# Keep a late Mac activation from changing the next beta's baseline after prepare.
+concurrency:
+  group: ${{ (inputs.channel == 'beta' || inputs.renderer_channel == 'beta') && 'client-beta-publication' || format('client-publication-{0}', github.run_id) }}
+  cancel-in-progress: false
+  queue: max
 
 env:
   SOURCE_SHA: ${{ inputs.source }}
@@ -94,7 +103,7 @@ jobs:
       - uses: $/.github/actions/setup-release-runner
         with:
           env-file: ${{ secrets.ENV_FILE }}
-          github-cli: ${{ inputs.automatic || inputs.release_mode == 'reuse-latest' }}
+          github-cli: ${{ inputs.automatic || inputs.release_mode == 'reuse-latest' || inputs.release_mode == 'append-macos' }}
 
       - name: Check Desktop API against confirmed releases
         env:
@@ -170,6 +179,7 @@ jobs:
           COMPONENT_VERSION: ${{ steps.component.outputs.version }}
           RELEASE_MODE: ${{ inputs.release_mode }}
           MACOS_RELEASE_ID: ${{ inputs.macos_release_id }}
+          MACOS_PRIMARY_RUN: ${{ inputs.macos_primary_run }}
         run: yarn tsx scripts/release-operation.ts prepare
 
       - name: Save immutable operation for activation and retries

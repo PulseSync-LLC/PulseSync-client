@@ -1,10 +1,19 @@
 import { appendFileSync } from 'node:fs'
 
 const { GITHUB_API_URL, GITHUB_REPOSITORY, GITHUB_SHA, GITHUB_SERVER_URL, GITHUB_STEP_SUMMARY, GH_TOKEN, RETRY_MACOS } = process.env
+const { GITHUB_REF, GITHUB_REF_NAME, MACOS_PRIMARY_RUN } = process.env
 if (!/^\d+:[12]$/u.test(RETRY_MACOS) || !/^[a-f0-9]{40}$/u.test(GITHUB_SHA)) throw new Error('Invalid macOS retry request')
+if (
+    MACOS_PRIMARY_RUN &&
+    (!/^[1-9]\d*$/u.test(MACOS_PRIMARY_RUN) ||
+        GITHUB_REF !== `refs/tags/${GITHUB_REF_NAME}` ||
+        !/^v?\d+\.\d+\.\d+(?:-beta(?:\.[\w-]+)*)?(?:\+[\w.-]+)?$/u.test(GITHUB_REF_NAME))
+)
+    throw new Error('Invalid beta macOS retry request')
 const [runId, attempt] = RETRY_MACOS.split(':')
 const runUrl = `actions/runs/${runId}`
 const inspect = process.argv.includes('--inspect')
+const title = MACOS_PRIMARY_RUN ? `Sync beta macOS ${GITHUB_REF_NAME} for run ${MACOS_PRIMARY_RUN}` : 'Sync dev macOS'
 
 async function api(path, method = 'GET') {
     const response = await fetch(`${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/${path}`, {
@@ -19,12 +28,13 @@ async function api(path, method = 'GET') {
 async function retry() {
     const run = await api(inspect ? `${runUrl}/attempts/${attempt}` : runUrl)
     if (
+        String(run.id) !== runId ||
         run.path !== '.github/workflows/build-manual.yml' ||
         run.event !== 'workflow_dispatch' ||
         run.actor?.login !== 'github-actions[bot]' ||
-        run.head_branch !== 'dev' ||
+        (MACOS_PRIMARY_RUN ? run.head_branch !== null && run.head_branch !== GITHUB_REF_NAME : run.head_branch !== 'dev') ||
         run.head_sha !== GITHUB_SHA ||
-        run.display_title !== `Sync dev macOS · ${GITHUB_SHA} · macos-26` ||
+        run.display_title !== `${title} · ${GITHUB_SHA} · macos-26` ||
         run.status !== 'completed' ||
         run.conclusion !== 'failure' ||
         run.run_attempt !== Number(attempt)
@@ -50,7 +60,11 @@ async function retry() {
         return 'Skipped. GitHub did not report an unassigned hosted runner.'
     }
     if (inspect) return `Capacity failure confirmed for job ${job.id}. Read-only inspection, no rerun.`
-    if ((await api('git/ref/heads/dev')).object.sha !== GITHUB_SHA) return 'Skipped. A newer dev push superseded this build.'
+    if (MACOS_PRIMARY_RUN) {
+        const tag = await api(`commits/refs/tags/${encodeURIComponent(GITHUB_REF_NAME)}`)
+        if (tag.sha !== GITHUB_SHA) return 'Skipped. The release tag moved.'
+        if ((await api('releases/latest')).tag_name !== GITHUB_REF_NAME) return 'Skipped. A newer release superseded this build.'
+    } else if ((await api('git/ref/heads/dev')).object.sha !== GITHUB_SHA) return 'Skipped. A newer dev push superseded this build.'
 
     // Rerun the registration job so the next attempt also has a check.
     // Only the macOS build and its publication depend on registration.

@@ -62,7 +62,7 @@ function getInternalNotificationPath(link: string | null | undefined): string | 
     }
 }
 
-const NotificationsBell: React.FC = () => {
+const NotificationsBell: React.FC<{ giveawaysEnabled: boolean }> = ({ giveawaysEnabled }) => {
     const { t } = useTranslation()
     const navigate = useNavigate()
     const roomNotifications = useListeningNotifications()
@@ -145,14 +145,6 @@ const NotificationsBell: React.FC = () => {
 
     const openNotificationTarget = useCallback(
         (notification: NotificationItem) => {
-            if (
-                notification.type === 'subscription.giveaway.started' ||
-                (notification.type === 'subscription.giveaway.won' && notification.payload?.claimRequired === true)
-            ) {
-                openModal(Modals.SUBSCRIPTION_GIVEAWAYS)
-                return
-            }
-
             const internalPath = getInternalNotificationPath(notification.link)
             if (internalPath) {
                 void navigate(internalPath)
@@ -168,13 +160,19 @@ const NotificationsBell: React.FC = () => {
 
             desktopApi.system.openExternal(externalUrl)
         },
-        [Modals.SUBSCRIPTION_GIVEAWAYS, navigate, openModal],
+        [navigate],
     )
 
     const handleNotificationClick = useCallback(
         async (notification: NotificationItem) => {
             if (isListeningRoomNotification(notification)) return
+            if (!giveawaysEnabled && notification.type.startsWith('subscription.giveaway.')) return
             setOpen(false)
+
+            const opensGiveaways =
+                notification.type === 'subscription.giveaway.started' ||
+                (notification.type === 'subscription.giveaway.won' && notification.payload?.claimRequired === true)
+            if (opensGiveaways) openModal(Modals.SUBSCRIPTION_GIVEAWAYS)
 
             if (!notification.read) {
                 await notificationsContext
@@ -182,9 +180,9 @@ const NotificationsBell: React.FC = () => {
                     .catch(() => toast.custom('error', t('common.errorTitle'), t('header.notifications.markReadError')))
             }
 
-            openNotificationTarget(notification)
+            if (!opensGiveaways) openNotificationTarget(notification)
         },
-        [notificationsContext, openNotificationTarget, t],
+        [giveawaysEnabled, Modals.SUBSCRIPTION_GIVEAWAYS, notificationsContext, openModal, openNotificationTarget, t],
     )
 
     const renderRoomAction = (item: NotificationItem, now: number) => {
@@ -264,6 +262,7 @@ const NotificationsBell: React.FC = () => {
                         transition={{ duration: 0.18, ease: 'easeOut' }}
                     >
                         <NotificationsPanel
+                            giveawaysEnabled={giveawaysEnabled}
                             onOpen={item => void handleNotificationClick(item)}
                             roomAction={renderRoomAction}
                             soundButton={

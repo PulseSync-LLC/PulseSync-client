@@ -2,8 +2,8 @@ import React from 'react'
 
 import { useTranslation } from 'react-i18next'
 
-import config from '@common/appConfig'
 import { useModalContext } from '@app/providers/modal'
+import { BOOSTY_BASIC_PURCHASE_URL } from '@shared/lib/boosty'
 import CustomModalPS from '@shared/ui/PSUI/CustomModalPS'
 
 const PremiumPromoModal: React.FC = () => {
@@ -15,7 +15,7 @@ const PremiumPromoModal: React.FC = () => {
     }
 
     const openBoosty = () => {
-        window.open(config.BOOSTY_PURCHASE_URL)
+        window.open(BOOSTY_BASIC_PURCHASE_URL)
     }
 
     return (

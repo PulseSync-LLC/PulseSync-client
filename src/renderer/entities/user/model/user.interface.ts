@@ -1,17 +1,6 @@
 import type { Track } from '@entities/track/model/track.interface'
 import type SubscriptionInterface from '@entities/user/model/subscription.interface'
 
-export type LevelInfo = {
-    totalPoints: number
-    currentLevel: number
-    currentLevelThreshold: number
-    progressInCurrentLevel: number
-}
-
-export type LevelInfoV2 = {
-    totalPoints: number
-}
-
 export default interface UserInterface {
     id: string
     avatar: string
@@ -28,8 +17,6 @@ export default interface UserInterface {
     bannerHash: string
     bannerType: string
     perms: string
-    levelInfoV2?: LevelInfoV2 | null
-    userAchievements: any[]
     badges: any[]
     subscription: SubscriptionInterface | null
     hasSupporterBadge: boolean

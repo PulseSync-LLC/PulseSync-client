@@ -101,6 +101,7 @@ export interface ListeningView {
     error: string | null
     moderationAvailable?: boolean
     friendRoomsAvailable?: boolean
+    memberFriendInvitesAvailable?: boolean
     friendRoomApprovalsAvailable?: boolean
     pendingFriendRoomRequestIds?: string[]
     ownerSuccessionAvailable?: boolean

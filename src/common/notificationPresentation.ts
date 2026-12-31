@@ -1,6 +1,6 @@
 import type { TOptions } from 'i18next'
 
-export type NotificationCategory = 'achievement' | 'localization' | 'subscription' | 'security' | 'system' | string
+export type NotificationCategory = 'addon' | 'localization' | 'subscription' | 'security' | 'social' | 'system' | string
 
 export type NotificationItem = {
     category: NotificationCategory
@@ -19,7 +19,6 @@ export function isListeningRoomNotification(item: NotificationItem): boolean {
 }
 
 export const REALTIME_NOTIFICATION_TYPES = new Set([
-    'achievement.completed',
     'friend.requested',
     'friend.accepted',
     'listening.friend.invite',
@@ -135,19 +134,6 @@ export function createNotificationPresenter(t: (key: string, options?: TOptions)
                     body: note
                         ? t('header.notifications.items.moduleRejectedWithNoteBody', { name, note })
                         : t('header.notifications.items.moduleRejectedBody', { name }),
-                }
-            }
-
-            case 'achievement.completed': {
-                const achievementTitle = String(notification.payload?.['title'] || t('profile.achievements.title'))
-                const points = Number(notification.payload?.['points'] || 0)
-                return {
-                    tone: 'success',
-                    title: t('header.notifications.items.achievementCompletedTitle'),
-                    body: t('header.notifications.items.achievementCompletedBody', {
-                        title: achievementTitle,
-                        points,
-                    }),
                 }
             }
 

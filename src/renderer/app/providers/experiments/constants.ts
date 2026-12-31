@@ -1,8 +1,8 @@
 export const CLIENT_EXPERIMENTS = {
     ClientListenTogether: 'ClientListenTogether',
+    ClientSubscriptionGiveaways: 'ClientSubscriptionGiveaways',
     ClientFriends: 'ClientFriends',
     ClientAddonRelations: 'ClientAddonRelations',
-    ClientAchievements: 'ClientAchievements',
     ClientExtensionStoreAccess: 'ClientExtensionStoreAccess',
     ClientExtensionStorePublishing: 'ClientExtensionStorePublishing',
     ClientLegacyAddonRestrictions: 'ClientLegacyAddonRestrictions',
@@ -22,4 +22,8 @@ export type ClientExperimentKey = KnownClientExperimentKey | (string & {})
 
 export function isKnownClientExperimentKey(key: string): key is KnownClientExperimentKey {
     return KNOWN_CLIENT_EXPERIMENT_KEYS.includes(key as KnownClientExperimentKey)
+}
+
+export function isEnabledExperimentGroup(group: string): boolean {
+    return group === 'on' || group.startsWith('on_')
 }

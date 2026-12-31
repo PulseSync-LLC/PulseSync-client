@@ -422,6 +422,7 @@ export class ListeningController {
             modReady: this.mod.ready,
             moderationAvailable: this.connection.moderation,
             friendRoomsAvailable: this.connection.friendRooms,
+            memberFriendInvitesAvailable: this.connection.memberFriendInvites,
             friendRoomApprovalsAvailable: this.connection.friendRoomApprovals,
             pendingFriendRoomRequestIds: this.friendRequests.requestIds,
             ownerSuccessionAvailable: this.connection.ownerSuccession,
@@ -1050,6 +1051,7 @@ export class ListeningController {
             previous.error === snapshot.error &&
             previous.moderationAvailable === snapshot.moderationAvailable &&
             previous.friendRoomsAvailable === snapshot.friendRoomsAvailable &&
+            previous.memberFriendInvitesAvailable === snapshot.memberFriendInvitesAvailable &&
             previous.friendRoomApprovalsAvailable === snapshot.friendRoomApprovalsAvailable &&
             previous.pendingFriendRoomRequestIds?.join() === snapshot.pendingFriendRoomRequestIds?.join() &&
             previous.ownerSuccessionAvailable === snapshot.ownerSuccessionAvailable &&

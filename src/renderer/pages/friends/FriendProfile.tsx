@@ -12,7 +12,6 @@ import { useModalContext } from '@app/providers/modal'
 import FriendButton from '@widgets/userProfileModal/tabs/ProfileTab/FriendButton'
 import getUserProfileQuery from '@entities/user/api/getUserProfile.query'
 import { desktopApi } from '@shared/desktop/desktopApi'
-import { getEffectiveLevelInfo } from '@shared/lib/levelInfo'
 import { getAvatarMediaUrls } from '@shared/lib/mediaVariants'
 import { getProfileSlug } from '@shared/lib/profileSlug'
 import { Banner } from '@shared/ui/PSUI/Image'
@@ -23,7 +22,6 @@ import FriendRoomRequestButton from './FriendRoomRequestButton'
 
 import * as styles from './friends.module.scss'
 
-import type { ExtendedUser } from '@entities/user/model/extendUser.interface'
 import type UserInterface from '@entities/user/model/user.interface'
 import type { FriendCandidate } from '@features/friendships/api'
 
@@ -32,7 +30,7 @@ export default function FriendProfile({ person, viewer }: { person?: FriendCandi
     const { Modals, openModal } = useModalContext()
     const scrollRef = useRef<HTMLDivElement>(null)
     const profileName = person ? getProfileSlug(person) : ''
-    const { data, loading, error, refetch } = useQuery<{ findUserByName: ExtendedUser | null }, { name: string }>(
+    const { data, loading, error, refetch } = useQuery<{ findUserByName: UserInterface | null }, { name: string }>(
         getUserProfileQuery,
         person ? { variables: { name: profileName }, fetchPolicy: 'cache-and-network' } : skipToken,
     )
@@ -200,48 +198,26 @@ export default function FriendProfile({ person, viewer }: { person?: FriendCandi
                             )}
                         </div>
                     )}
-                    {profile && (
+                    {registered && !Number.isNaN(registered.getTime()) && (
                         <dl className={styles.metadata}>
-                            <div>
-                                <Typography as="dt" variant="bodySmall" tone="secondary">
-                                    {t('pages.friends.level')}
-                                </Typography>
-                                <Typography as="dd" variant="body">
-                                    {getEffectiveLevelInfo(profile).currentLevel}
-                                </Typography>
-                            </div>
-                            {registered && !Number.isNaN(registered.getTime()) && (
-                                <div>
-                                    <Typography as="dt" variant="bodySmall" tone="secondary">
-                                        {t('profile.registrationDate')}
-                                    </Typography>
-                                    <Typography as="dd" variant="body">
-                                        <time dateTime={registered.toISOString()}>
-                                            {registered.toLocaleDateString(i18n.language, { day: 'numeric', month: 'short', year: 'numeric' })}
-                                        </time>
-                                    </Typography>
-                                </div>
-                            )}
+                            <Typography as="dt" variant="bodySmall" tone="secondary">
+                                {t('profile.registrationDate')}
+                            </Typography>
+                            <Typography as="dd" variant="body">
+                                <time dateTime={registered.toISOString()}>
+                                    {registered.toLocaleDateString(i18n.language, { day: 'numeric', month: 'short', year: 'numeric' })}
+                                </time>
+                            </Typography>
                         </dl>
                     )}
                     {pending && (
                         <dl className={styles.metadata} aria-hidden="true">
-                            <div>
-                                <Typography as="dt" variant="bodySmall" className={styles.profileTextSkeleton}>
-                                    <Skeleton width={48} height={10} borderRadius={4} className={styles.skeletonShape} />
-                                </Typography>
-                                <Typography as="dd" variant="body" className={styles.profileTextSkeleton}>
-                                    <Skeleton width={20} height={12} borderRadius={4} className={styles.skeletonShape} />
-                                </Typography>
-                            </div>
-                            <div>
-                                <Typography as="dt" variant="bodySmall" className={styles.profileTextSkeleton}>
-                                    <Skeleton width={108} height={10} borderRadius={4} className={styles.skeletonShape} />
-                                </Typography>
-                                <Typography as="dd" variant="body" className={styles.profileTextSkeleton}>
-                                    <Skeleton width={84} height={12} borderRadius={4} className={styles.skeletonShape} />
-                                </Typography>
-                            </div>
+                            <Typography as="dt" variant="bodySmall" className={styles.profileTextSkeleton}>
+                                <Skeleton width={108} height={10} borderRadius={4} className={styles.skeletonShape} />
+                            </Typography>
+                            <Typography as="dd" variant="body" className={styles.profileTextSkeleton}>
+                                <Skeleton width={84} height={12} borderRadius={4} className={styles.skeletonShape} />
+                            </Typography>
                         </dl>
                     )}
                     {error && (

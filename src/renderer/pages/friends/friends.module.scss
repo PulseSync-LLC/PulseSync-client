@@ -574,11 +574,9 @@
 .metadata {
     display: flex;
 
-    flex-wrap: wrap;
+    flex-direction: column;
 
-    gap: 10px 16px;
-
-    align-content: center;
+    justify-content: center;
 
     min-width: 0;
 
@@ -588,12 +586,6 @@
     background: var(--surface-secondary);
     border: 1px solid var(--border);
     border-radius: 12px;
-
-    > div {
-        flex: 1 1 120px;
-
-        min-width: 0;
-    }
 
     dd {
         margin: 2px 0 0;

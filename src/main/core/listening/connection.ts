@@ -45,6 +45,7 @@ export class ListeningConnection {
     trackSuggestions = false
     ugcLinks = false
     friendRooms = false
+    memberFriendInvites = false
     friendRoomApprovals = false
     ownerSuccession = false
     multiParticipantSuccession = false
@@ -217,6 +218,7 @@ export class ListeningConnection {
                     this.trackSuggestions = session.trackSuggestions === true
                     this.ugcLinks = session.ugcLinks === true
                     this.friendRooms = session.friendRooms === true
+                    this.memberFriendInvites = this.friendRooms && session.memberFriendInvites === true
                     this.friendRoomApprovals = this.friendRooms && session.friendRoomApprovals === true
                     this.ownerSuccession = session.ownerSuccession === true
                     this.multiParticipantSuccession = session.multiParticipantSuccession === true
@@ -444,6 +446,7 @@ export class ListeningConnection {
         this.trackSuggestions = false
         this.ugcLinks = false
         this.friendRooms = false
+        this.memberFriendInvites = false
         this.friendRoomApprovals = false
         this.ownerSuccession = false
         this.multiParticipantSuccession = false

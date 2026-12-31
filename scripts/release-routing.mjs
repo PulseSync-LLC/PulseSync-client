@@ -9,8 +9,8 @@ import { parse } from 'yaml'
 import { classifyCommonPush } from './classify-common-changes.mjs'
 import { classifyCorePackagePush } from './classify-core-package-changes.mjs'
 import { classifyDependencyPush } from './classify-dependency-changes.mjs'
-import { resolveMacosRelease } from './release-github.js'
-import { manifestName, readObject, required, sourceSha, stateKey, targetDists, targetRunners } from './release-state.js'
+import { macosSyncVersion, resolveMacosRelease } from './release-github.js'
+import { assertMacosPrimary, manifestName, readObject, required, sourceSha, stateKey, targetDists, targetRunners } from './release-state.js'
 import { verifyDesktopApiVersion } from './verify-desktop-api-version.mjs'
 import { isBootstrapperInput, isHostInput, verifyRuntimeVersions } from './verify-runtime-versions.mjs'
 
@@ -117,33 +117,25 @@ export function planDev(state, head, before, decisions = new Map()) {
     }
 }
 
-async function resolveMacosSync(state, head) {
+async function resolveMacosSync(state, head, channel) {
     const sync = state?.macosSync
-    if (!sync || !commit.test(sync.source)) throw new Error('No confirmed dev release awaiting macOS')
-    if (sync.source !== head) {
+    if (!sync || !commit.test(sync.source)) throw new Error(`No confirmed ${channel} release awaiting macOS`)
+    const version = macosSyncVersion(sync, channel)
+    if (channel === 'beta') {
+        if (sync.source !== head || required('GITHUB_REF') !== `refs/tags/${sync.tag}` || required('MACOS_PRIMARY_RUN') !== sync.run)
+            throw new Error('macOS dispatch does not match the confirmed beta release')
+    } else if (sync.source !== head) {
         // A renderer-only push may have superseded the dispatch. Build the original
         // tagged sources, and only while they are still valid for the current dev HEAD.
         const changes = compareSources(head)(sync.source)
         if (changes.host || changes.desktopCore || changes.bootstrapper) throw new Error('Newer desktop changes require a primary dev release')
     }
-    for (const dist of targetDists('windows+linux')) {
-        const manifest = await readObject(`builds/app/dev/${manifestName(dist)}`)
-        if (
-            !manifest ||
-            manifest.channel !== 'dev' ||
-            manifest.desktopVersion !== sync.tag ||
-            manifest.sourceSha !== sync.source ||
-            String(manifest.metadataVersion) !== sync.run ||
-            state.targets[dist]?.metadataVersion !== manifest.metadataVersion
-        ) {
-            throw new Error(`Primary dev release changed for ${dist}`)
-        }
-    }
-    const id = resolveMacosRelease(sync)
-    output({ mac_source: sync.source, build_version: sync.tag, release_id: id, component: sync.bootstrapper ? 'bootstrapper' : '' })
+    await assertMacosPrimary(channel, state, version)
+    const id = resolveMacosRelease(sync, channel)
+    output({ mac_source: sync.source, build_version: version, release_id: id, component: sync.bootstrapper ? 'bootstrapper' : '' })
     if (process.env.GITHUB_STEP_SUMMARY)
         fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `macOS · ${sync.tag} · ${sync.source} · GitHub release ${id} · primary run ${sync.run}\n`)
-    return verify('dev', state, sync.source, 'macos-26')
+    return verify(channel, state, sync.source, 'macos-26')
 }
 
 function snapshotVersion(component, ref) {
@@ -229,8 +221,9 @@ async function main() {
     const state = await readObject(stateKey(channel))
     const head = sourceSha()
     if (process.argv[2] === 'resolve-macos') {
-        if (channel !== 'dev' || process.env.BUILD_OS !== 'macos-26' || head !== required('GITHUB_SHA')) throw new Error('Invalid macOS sync')
-        return resolveMacosSync(state, head)
+        if (!['dev', 'beta'].includes(channel) || process.env.BUILD_OS !== 'macos-26' || head !== required('GITHUB_SHA'))
+            throw new Error('Invalid macOS sync')
+        return resolveMacosSync(state, head, channel)
     }
     if (process.argv[2] === 'verify-api') return verifyPublishedApi(channel, state, head)
     if (process.argv[2] === 'dev') {

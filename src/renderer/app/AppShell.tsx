@@ -49,7 +49,6 @@ function App() {
     const [preparedModUpdate, setPreparedModUpdate] = useState<DesktopInstallModRequest | null>(null)
     const [isModUpdating, setIsModUpdating] = useState(false)
     const [addons, setAddons] = useState<Addon[]>(AddonInitials)
-    const [achievementCatalogRevision, setAchievementCatalogRevision] = useState(0)
     const [navigateTo, setNavigateTo] = useState<string | null>(null)
     const [navigateState, setNavigateState] = useState<Addon | null>(null)
     const [loading, setLoading] = useState(true)
@@ -370,36 +369,6 @@ function App() {
         ],
     )
 
-    const handleSocketAchievementsUpdate = useCallback(async (payload: unknown) => {
-        setAchievementCatalogRevision(revision => revision + 1)
-
-        if (!payload || typeof payload !== 'object') return
-
-        const {
-            userId: incomingUserId,
-            userAchievements: incomingUserAchievements,
-            levelInfoV2: incomingLevelInfo,
-        } = payload as {
-            userId?: string
-            userAchievements?: unknown
-            levelInfoV2?: unknown
-        }
-
-        if (!incomingUserId || !Array.isArray(incomingUserAchievements)) return
-
-        setUser(prev => {
-            if (prev.id !== incomingUserId) return prev
-            return {
-                ...prev,
-                userAchievements: incomingUserAchievements,
-                levelInfoV2:
-                    incomingLevelInfo && typeof incomingLevelInfo === 'object'
-                        ? (incomingLevelInfo as UserInterface['levelInfoV2'])
-                        : prev.levelInfoV2,
-            }
-        })
-    }, [])
-
     const handleSocketStoreAddonUpdated = useCallback(async () => {
         if (isAutonomousMode || !addons.length) {
             return
@@ -467,7 +436,6 @@ function App() {
     const handleSocketLogout = useCallback(async () => {
         await client.clearStore()
         setUser(userInitials)
-        setAchievementCatalogRevision(0)
         await router.navigate('/home', { replace: true })
     }, [router])
 
@@ -478,7 +446,6 @@ function App() {
             setUser={setUser}
             onLogout={handleSocketLogout}
             onReconnect={notificationsValue.refresh}
-            onAchievementsUpdate={handleSocketAchievementsUpdate}
             onAddonStoreUpdated={backgroundOwnsAddonUpdates ? undefined : handleSocketStoreAddonUpdated}
             onLocalAddonsChanged={handleBackgroundAddonsChanged}
             onNotificationCreated={handleNotificationCreated}
@@ -511,7 +478,6 @@ function App() {
                 modInfo={modInfo}
                 isModUpdating={isModUpdating}
                 preparedModUpdate={preparedModUpdate}
-                achievementCatalogRevision={achievementCatalogRevision}
                 checkModUpdates={fetchModInfo}
                 refreshAddons={refreshAddons}
                 notificationsValue={notificationsValue}

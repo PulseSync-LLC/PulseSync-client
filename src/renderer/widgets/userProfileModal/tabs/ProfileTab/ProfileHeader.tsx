@@ -2,9 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 
 import { useTranslation } from 'react-i18next'
 
+import UserStatus from '@widgets/userProfileModal/tabs/ProfileTab/UserStatus'
 import { getUserBadgesWithSubscription } from '@entities/user/lib/userBadges'
-import LevelBadge from '@entities/user/ui/LevelBadge'
-import { getEffectiveLevelInfo } from '@shared/lib/levelInfo'
 import { staticAsset } from '@shared/lib/staticAssets'
 import { Avatar, Banner } from '@shared/ui/PSUI/Image'
 import TooltipButton from '@shared/ui/tooltip_button'
@@ -12,8 +11,10 @@ import TooltipButton from '@shared/ui/tooltip_button'
 import * as scrollbarStyles from '@shared/ui/PSUI/Scrollbar/Scrollbar.module.scss'
 import * as styles from '@widgets/userProfileModal/userProfileModal.module.scss'
 
+import type UserInterface from '@entities/user/model/user.interface'
+
 interface ProfileHeaderProps {
-    userProfile: any
+    userProfile: UserInterface
     children?: React.ReactNode
 }
 
@@ -21,7 +22,6 @@ const ProfileHeader: React.FC<ProfileHeaderProps> = ({ userProfile, children }) 
     const { t, i18n } = useTranslation()
     const headerRef = useRef<HTMLDivElement>(null)
     const [allowAnimate, setAllowAnimate] = useState(true)
-    const levelInfo = useMemo(() => getEffectiveLevelInfo(userProfile), [userProfile?.levelInfoV2])
     const visibleBadges = useMemo(() => getUserBadgesWithSubscription(userProfile), [userProfile])
 
     useEffect(() => {
@@ -146,14 +146,11 @@ const ProfileHeader: React.FC<ProfileHeaderProps> = ({ userProfile, children }) 
                         </div>
                         <div className={styles.userName}>
                             {userProfile.nickname || t('profile.noNickname')}
-                            <div className={styles.userBadges}>
-                                <TooltipButton tooltipText={t('profile.level', { level: levelInfo.currentLevel })} side="top">
-                                    <LevelBadge level={levelInfo.currentLevel} />
-                                </TooltipButton>
-                                {visibleBadges.length > 0 &&
-                                    visibleBadges
-                                        .sort((a: any, b: any) => (b.level ?? 0) - (a.level ?? 0))
-                                        .map((badge: any) => (
+                            {visibleBadges.length > 0 && (
+                                <div className={styles.userBadges}>
+                                    {visibleBadges
+                                        .sort((a, b) => (b.level ?? 0) - (a.level ?? 0))
+                                        .map(badge => (
                                             <TooltipButton
                                                 tooltipText={badge.name}
                                                 side="top"
@@ -163,10 +160,12 @@ const ProfileHeader: React.FC<ProfileHeaderProps> = ({ userProfile, children }) 
                                                 <img src={staticAsset(`assets/badges/${badge.type}.svg`)} alt={badge.type} />
                                             </TooltipButton>
                                         ))}
-                            </div>
+                                </div>
+                            )}
                         </div>
                         <div className={styles.userUsername}>@{userProfile.username}</div>
                     </div>
+                    <UserStatus userProfile={userProfile} />
                 </div>
                 <div className={styles.userButtons}>{children}</div>
             </div>

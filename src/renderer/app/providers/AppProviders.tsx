@@ -7,6 +7,7 @@ import { RouterProvider } from 'react-router/dom'
 import { ClientUpdateChannelProvider } from '@app/providers/ClientUpdateChannelProvider'
 import { CLIENT_EXPERIMENTS, ExperimentsProvider, useExperiments } from '@app/providers/experiments'
 import LegacyAddonRestrictionsController from '@app/providers/experiments/LegacyAddonRestrictionsController'
+import { useSubscriptionGiveawaysAccess } from '@app/providers/experiments/useSubscriptionGiveawaysAccess'
 import FriendsProvider from '@app/providers/FriendsProvider'
 import ListeningNotificationsProvider from '@app/providers/ListeningNotificationsProvider'
 import ListeningProvider from '@app/providers/ListeningProvider'
@@ -127,6 +128,23 @@ function DeferredSettingsModal({ onNavigate }: { onNavigate: (path: string) => v
     )
 }
 
+function DeferredGiveawaysModal() {
+    const enabled = useSubscriptionGiveawaysAccess()
+    const { Modals, isModalOpen, closeModal } = useModalContext()
+    const isOpen = isModalOpen(Modals.SUBSCRIPTION_GIVEAWAYS)
+
+    useEffect(() => {
+        if (!enabled && isOpen) closeModal(Modals.SUBSCRIPTION_GIVEAWAYS)
+    }, [enabled, isOpen, closeModal, Modals.SUBSCRIPTION_GIVEAWAYS])
+
+    if (!enabled) return null
+    return (
+        <DeferredContent active={isOpen}>
+            <SubscriptionGiveawaysModal />
+        </DeferredContent>
+    )
+}
+
 function DeferredPublicationModal() {
     const { Modals, isModalOpen } = useModalContext()
     return (
@@ -162,7 +180,6 @@ export default function AppProviders({
     modInfo,
     preparedModUpdate,
     isModUpdating,
-    achievementCatalogRevision,
     checkModUpdates,
     refreshAddons,
     notificationsValue,
@@ -171,8 +188,7 @@ export default function AppProviders({
 }: AppProvidersProps) {
     const { socketConnected, emitGateway } = useSocketContext()
     const { t } = useTranslation()
-    const { Modals, openModal, isModalOpen, closeModal } = useModalContext()
-    const giveawaysOpen = isModalOpen(Modals.SUBSCRIPTION_GIVEAWAYS)
+    const { Modals, openModal } = useModalContext()
     const modInstallers = useLayoutInstallers({
         app,
         modInfo,
@@ -185,10 +201,6 @@ export default function AppProviders({
         modals: Modals,
     })
     const cloudSettings = useCloudSettings(user.id, !loading && !isAutonomousMode, setApp, setAddons)
-
-    useEffect(() => {
-        if (isAutonomousMode && giveawaysOpen) closeModal(Modals.SUBSCRIPTION_GIVEAWAYS)
-    }, [isAutonomousMode, giveawaysOpen, closeModal, Modals.SUBSCRIPTION_GIVEAWAYS])
 
     useEffect(() => {
         const showDevFrame = app.info.devmark && app.settings.showDevFrame
@@ -227,7 +239,6 @@ export default function AppProviders({
             modInfo,
             preparedModUpdate,
             isModUpdating,
-            achievementCatalogRevision,
             checkModUpdates,
             refreshAddons,
             emitGateway,
@@ -241,7 +252,6 @@ export default function AppProviders({
             emitGateway,
             isAppDeprecated,
             loading,
-            achievementCatalogRevision,
             modInfo,
             preparedModUpdate,
             isModUpdating,
@@ -271,11 +281,7 @@ export default function AppProviders({
                             <ClientUpdateChannelProvider>
                                 <DeferredSettingsModal onNavigate={path => void router.navigate(path)} />
                                 <NotificationsProvider value={notificationsValue}>
-                                    {!isAutonomousMode && (
-                                        <DeferredContent active={giveawaysOpen}>
-                                            <SubscriptionGiveawaysModal />
-                                        </DeferredContent>
-                                    )}
+                                    <DeferredGiveawaysModal />
                                     <PlayerProvider>
                                         <CssVarsProvider>
                                             <ModIntegrityRepairModal onReinstall={modInstallers.startUpdate} ready={localSettingsReady} />

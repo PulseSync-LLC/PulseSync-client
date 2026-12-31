@@ -20,7 +20,7 @@ export default function UsersShimmer({ count = 8 }: UsersShimmerProps) {
                             <div className={styles.avatar} />
                             <div className={styles.cardBody}>
                                 <div className={styles.badgesRow}>
-                                    <div className={styles.badge} />
+                                    <div className={styles.badgeSmall} />
                                     <div className={styles.badgeSmall} />
                                 </div>
                                 <Line wide />
