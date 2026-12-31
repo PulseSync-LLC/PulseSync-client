@@ -71,11 +71,27 @@ async function signMacBundle(paths: Paths): Promise<void> {
     if (!(await patcher.patch(undefined, false))) throw new Error(t('main.modNetwork.patchError'))
 }
 
-async function finishTransaction(paths: Paths, journal: InstallJournal): Promise<void> {
+async function finishTransaction(paths: Paths, journal: InstallJournal, source: 'install' | 'recovery'): Promise<void> {
     if (paths.modAsar !== journal.modAsar || !/^[a-f0-9]{16}$/u.test(journal.id)) throw new Error('Mod installation path changed during recovery')
     const { directory, live, next, previous } = workspace(paths, journal.id)
     if (journal.phase !== 'preparing' && journal.phase !== 'complete') {
-        if (!(await exists(directory))) throw new Error('Mod rollback directory is missing')
+        if (!(await exists(directory))) {
+            if (source === 'install') {
+                // Preserve the original failure and keep Music closed until the next recovery attempt.
+                logger.modManager.warn('Mod rollback workspace disappeared during installation', { phase: journal.phase })
+                return
+            }
+            // An unmounted volume can leave an empty mount point. Require an archive on the target volume.
+            if (!(await exists(live.asar)) && !(await exists(live.backup))) throw new Error(t('main.events.yandexNotFound'))
+            if (journal.previousExeChecksum && !(await exists(live.exe)))
+                throw new Error(t('main.modFiles.asarNotFound', { name: basename(live.exe) }))
+            // The volume may have come back during the checks. Only discard the journal if rollback is still impossible.
+            if (!(await exists(directory))) {
+                logger.modManager.warn('Discarding stale mod installation journal without a rollback workspace', { phase: journal.phase })
+                State.delete(JOURNAL_KEY)
+                return
+            }
+        }
         // A crash may occur on either side of any rename. Moving the new file back to staging makes rollback itself resumable.
         for (const { artifact, existed } of journal.replacements.toReversed()) {
             if (!Object.hasOwn(live, artifact)) throw new Error('Unknown mod rollback target')
@@ -127,7 +143,7 @@ export async function recoverInterruptedModInstall(): Promise<void> {
     const journal: InstallJournal | undefined = State.get(JOURNAL_KEY)
     if (!journal) return
     logger.modManager.warn('Recovering interrupted mod installation', { phase: journal.phase })
-    await finishTransaction(await resolveBasePaths(), journal)
+    await finishTransaction(await resolveBasePaths(), journal, 'recovery')
 }
 
 export async function installModArtifacts(
@@ -196,6 +212,6 @@ export async function installModArtifacts(
         recordPhase(journal, 'complete')
         return true
     } finally {
-        await finishTransaction(paths, journal)
+        await finishTransaction(paths, journal, 'install')
     }
 }
