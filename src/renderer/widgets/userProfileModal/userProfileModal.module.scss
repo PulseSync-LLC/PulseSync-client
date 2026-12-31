@@ -16,15 +16,13 @@
 
     flex-direction: column;
 
-    gap: 12px;
-
     align-items: flex-start;
-    justify-content: space-between;
+    justify-content: flex-end;
 
     width: 100%;
     min-height: clamp(250px, 28vh, 320px);
 
-    padding: 20px 40px;
+    padding: 64px 40px 20px;
 
     overflow: hidden;
 }
@@ -99,9 +97,12 @@
 
     flex-direction: column;
 
+    grid-area: 1 / 2;
+
     gap: 3px;
 
     align-items: flex-start;
+    align-self: end;
     justify-content: center;
 
     min-width: 0;
@@ -113,20 +114,21 @@
     position: relative;
     z-index: 2;
 
-    display: flex;
+    display: grid;
 
-    flex-direction: row;
+    grid-template-columns: auto minmax(0, 1fr);
 
-    gap: 15px;
+    gap: 3px 15px;
 
-    align-items: center;
-    justify-content: start;
+    place-items: center start;
 
     width: 100%;
     min-width: 0;
 
+    container: profile-identity / inline-size;
+
     .avatarWrapper {
-        flex: none;
+        grid-area: 1 / 1 / 3;
 
         object-fit: cover;
 
@@ -225,66 +227,107 @@
     align-items: center;
 }
 
-.userStatusInfo {
-    position: relative;
-    z-index: 2;
-
-    box-sizing: border-box;
+.presence,
+.track {
     display: flex;
 
-    gap: 8px;
+    grid-area: 2 / 2;
+
+    gap: 6px;
 
     align-items: center;
+    align-self: start;
 
-    max-width: calc(100% - 44px);
-    min-height: 32px;
+    max-width: 100%;
+    min-block-size: 24px;
 
-    padding: 6px 12px;
+    font-size: 0.875rem;
+    font-weight: 600;
 
-    font-size: 14px;
-    font-weight: 700;
-
-    line-height: 1.3;
+    line-height: 1.35;
 
     color: var(--text-primary);
 
-    background: color-mix(in srgb, var(--surface-primary) 84%, transparent);
-    border: 1px solid var(--line);
-    border-radius: 16px;
+    text-align: start;
+    overflow-wrap: anywhere;
+}
+
+.presence {
+    font-size: 0.8125rem;
 
     &::before {
         flex: none;
 
-        width: 8px;
-        height: 8px;
+        width: 7px;
+        height: 7px;
 
         content: '';
 
         background: var(--statusColorProfile);
         border-radius: 50%;
     }
+}
 
-    span {
-        min-width: 0;
+.equalizer,
+.openTrack {
+    flex: none;
+}
 
-        overflow-wrap: anywhere;
+.equalizer {
+    color: var(--statusColorProfile);
+}
+
+.track strong {
+    font-weight: 800;
+}
+
+@container profile-identity (width < 340px) {
+    .userImage:has(.track) {
+        .avatarWrapper {
+            grid-row: 1;
+        }
+
+        .userInfo {
+            align-self: center;
+        }
+    }
+
+    .track {
+        grid-column: 1 / -1;
+
+        margin-block-start: 5px;
     }
 }
 
-button.userStatusInfo {
+.artists,
+.openTrack {
+    color: color-mix(in srgb, var(--text-primary) 76%, transparent);
+}
+
+button.track {
     cursor: pointer;
 
-    transition: background-color 200ms ease, border-color 200ms ease;
+    border-radius: 4px;
 
-    svg {
-        flex: none;
+    strong {
+        text-decoration: underline transparent;
+        text-underline-offset: 3px;
 
-        color: var(--statusColorProfile);
+        transition: text-decoration-color 180ms ease;
+    }
+
+    .openTrack {
+        transition: color 180ms ease;
     }
 
     &:is(:hover, :focus-visible) {
-        background: var(--surface-primary);
-        border-color: var(--statusColorProfile);
+        strong {
+            text-decoration-color: currentcolor;
+        }
+
+        .openTrack {
+            color: var(--text-primary);
+        }
     }
 
     &:focus-visible {
@@ -293,14 +336,14 @@ button.userStatusInfo {
     }
 
     @media (prefers-reduced-motion: no-preference) {
-        svg {
+        .openTrack {
             translate: 0;
 
-            transition: translate 200ms ease-out;
+            transition: color 180ms ease, translate 180ms ease-out;
         }
 
-        &:is(:hover, :focus-visible) svg {
-            translate: 1px -1px;
+        &:is(:hover, :focus-visible) .openTrack {
+            translate: 2px -2px;
         }
     }
 }
@@ -325,7 +368,7 @@ button.userStatusInfo {
     .bannerBackground {
         min-height: 260px;
 
-        padding: 16px 16px 20px;
+        padding: 56px 16px 20px;
     }
 
     .userButtons {

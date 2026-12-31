@@ -78,7 +78,6 @@ const ProfileHeader: React.FC<ProfileHeaderProps> = ({ userProfile, children }) 
                 allowAnimate={allowAnimate}
             />
             <div className={styles.bannerGradient} />
-            <UserStatus userProfile={userProfile} />
             <div className={styles.profileMetaContainer}>
                 <div className={styles.userImage}>
                     <Avatar
@@ -166,6 +165,7 @@ const ProfileHeader: React.FC<ProfileHeaderProps> = ({ userProfile, children }) 
                         </div>
                         <div className={styles.userUsername}>@{userProfile.username}</div>
                     </div>
+                    <UserStatus userProfile={userProfile} />
                 </div>
                 <div className={styles.userButtons}>{children}</div>
             </div>
