@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 
+import { isEnabledExperimentGroup } from '@app/providers/experiments/constants'
 import { fetchExperiments } from '@entities/experiment/api/experiments'
 
 import type { ClientExperimentKey } from '@app/providers/experiments/constants'
@@ -164,7 +165,7 @@ export function ExperimentsProvider({ children, userId, userPerm, enabled = true
                 return fallback
             }
 
-            return experiment.group === 'on' || experiment.group.startsWith('on_')
+            return isEnabledExperimentGroup(experiment.group)
         },
         [getExperiment],
     )

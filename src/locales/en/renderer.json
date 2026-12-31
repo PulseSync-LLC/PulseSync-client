@@ -883,6 +883,7 @@
             "open": "Open subscription giveaways",
             "close": "Close giveaways",
             "title": "Subscription giveaways",
+            "loading": "Loading giveaways and prizes…",
             "active": "Active giveaways",
             "listTitle": "Giveaways",
             "refresh": "Refresh",

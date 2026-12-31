@@ -4,6 +4,7 @@ import { AnimatePresence } from 'framer-motion'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate } from 'react-router'
 
+import { useSubscriptionGiveawaysAccess } from '@app/providers/experiments/useSubscriptionGiveawaysAccess'
 import { useModalContext } from '@app/providers/modal'
 import { applyPlayStatusColor, getPlayStatus } from '@widgets/layout/model/playStatus'
 import { useProfileUpload } from '@widgets/layout/model/profileUploads'
@@ -55,6 +56,7 @@ const Header: React.FC<p> = ({ title, titleDetail }) => {
     const [isCompactAvatarHovered, setIsCompactAvatarHovered] = useState(false)
     const [isUserCardOpen, setIsUserCardOpen] = useState(false)
     const { user, app, setUser, isAutonomousMode } = useContext(userContext)
+    const giveawaysEnabled = useSubscriptionGiveawaysAccess()
     const isDevmark = app.info.devmark && app.settings.showDevFrame
     const playStatus = getPlayStatus(useContext(playerContext))
     const { t } = useTranslation()
@@ -386,8 +388,8 @@ const Header: React.FC<p> = ({ title, titleDetail }) => {
                             {!isAutonomousMode ? (
                                 <>
                                     <UpdateChannelOverrideButton />
-                                    <SubscriptionGiveawaysButton />
-                                    <NotificationsBell />
+                                    {giveawaysEnabled && <SubscriptionGiveawaysButton />}
+                                    <NotificationsBell giveawaysEnabled={giveawaysEnabled} />
                                     <div
                                         className={styles.user_container}
                                         onClick={toggleUserContainer}

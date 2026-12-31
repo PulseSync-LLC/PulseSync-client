@@ -78,12 +78,13 @@ function NotificationsShimmer() {
 }
 
 interface PanelProps {
+    giveawaysEnabled: boolean
     soundButton: ReactNode
     onOpen: (item: NotificationItem) => void
     roomAction: (item: NotificationItem, now: number) => ReactNode
 }
 
-export default function NotificationsPanel({ soundButton, onOpen, roomAction }: PanelProps) {
+export default function NotificationsPanel({ giveawaysEnabled, soundButton, onOpen, roomAction }: PanelProps) {
     const { t, i18n } = useTranslation()
     const { available: friendsEnabled } = useFriends()
     const {
@@ -211,7 +212,12 @@ export default function NotificationsPanel({ soundButton, onOpen, roomAction }: 
         const { title, subtitle, note, Icon, tone } = getNotificationRowPresentation(item, t)
         const category = tabFor(item)
         const social = category === 'friends' || category === 'rooms'
-        const canOpen = category !== 'rooms' && (category !== 'friends' || friendsEnabled)
+        const blockedGiveaway = !giveawaysEnabled && item.type.startsWith('subscription.giveaway.')
+        const canOpen = !blockedGiveaway && category !== 'rooms' && (category !== 'friends' || friendsEnabled)
+        const description =
+            blockedGiveaway && item.type === 'subscription.giveaway.won' && item.payload?.claimRequired === true
+                ? t('header.notifications.items.giveawayWonTitle')
+                : subtitle
         const created = new Date(item.createdAt)
         const validDate = Number.isFinite(created.getTime())
         const day = created.toDateString()
@@ -235,7 +241,7 @@ export default function NotificationsPanel({ soundButton, onOpen, roomAction }: 
                 )}
                 <span className={styles.summary}>
                     <span className={styles.name}>{title}</span>
-                    <span className={styles.description}>{subtitle}</span>
+                    <span className={styles.description}>{description}</span>
                     {note && <span className={styles.note}>{note}</span>}
                 </span>
             </>

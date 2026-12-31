@@ -23,6 +23,9 @@
     border-radius: 17px;
     box-shadow: none;
 
+    // A transform hint would anchor the fixed shimmer to each placeholder separately.
+    will-change: auto;
+
     :is(h1, h2, h3) {
         margin: 0;
 
@@ -605,33 +608,139 @@
     }
 }
 
-.skeletonText {
-    display: grid;
+.loadingStatus {
+    position: absolute;
 
-    gap: 10px;
+    width: 1px;
+    height: 1px;
 
-    &::before,
-    &::after {
-        height: 14px;
+    overflow: hidden;
 
-        content: '';
+    clip-path: inset(50%);
+}
 
-        background: var(--surface-elevated);
-        border-radius: 5px;
+.list[aria-busy='true'] .skeleton {
+    --skeleton-surface: var(--surface-tertiary);
+
+    &.prize {
+        --skeleton-surface: var(--surface-elevated);
     }
 
-    &::before {
+    .claimNotice {
+        --skeleton-surface: var(--border);
+
+        svg {
+            border-radius: 50%;
+        }
+    }
+
+    .skeletonFill,
+    .skeletonLine {
+        --skeleton-tone: color-mix(in oklab, var(--skeleton-surface), var(--text-primary) 12%);
+        --skeleton-highlight: color-mix(in oklab, var(--skeleton-surface), var(--text-primary) 23%);
+
+        max-width: 100%;
+
+        color: transparent;
+
+        background-color: var(--skeleton-tone);
+
+        opacity: 1;
+    }
+
+    .skeletonLine {
+        min-height: 1lh;
+
+        clip-path: inset(0.16em 0 round 5px);
+    }
+
+    &.state .skeletonFill {
+        width: 26px;
+        height: 26px;
+
+        border-radius: 50%;
+    }
+
+    .prizeCaption span:empty {
+        width: 6.5em;
+    }
+
+    .prizeSource {
+        border-color: transparent;
+    }
+
+    h3:empty {
         width: 64%;
-        height: 18px;
+    }
+
+    .entry:nth-of-type(even) h3:empty {
+        width: 80%;
+    }
+
+    .description p:empty {
+        width: 89%;
+    }
+
+    .skeletonText {
+        padding-inline: 0.25em;
+        margin-inline: -0.25em;
+
+        outline: 1px solid var(--skeleton-surface);
+        outline-offset: -1px;
+
+        border-radius: 0.55em;
+        box-shadow: inset 0 0 0 0.25em var(--skeleton-surface);
+        box-decoration-break: clone;
+    }
+
+    .metaRow span {
+        clip-path: inset(0.32em 0 round 4px);
+
+        &:empty {
+            width: 5em;
+        }
+
+        &:first-child:empty {
+            width: 12em;
+        }
+
+        &:not(:empty, :first-child) {
+            padding-inline-start: 20px;
+        }
+    }
+
+    @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+        .skeletonFill,
+        .skeletonLine {
+            background-image: linear-gradient(110deg, transparent 37%, var(--skeleton-highlight) 50%, transparent 63%);
+            background-repeat: no-repeat;
+            background-attachment: fixed;
+            background-size: 48rem 100%;
+
+            animation: giveawayShimmer 1.65s linear 0.2s infinite backwards;
+        }
+    }
+
+    @media (forced-colors: active) {
+        .skeletonFill,
+        .skeletonLine {
+            --skeleton-surface: Canvas;
+
+            forced-color-adjust: none;
+
+            background-color: GrayText;
+        }
     }
 }
 
-.skeletonButton {
-    width: 123px;
-    height: 36px;
+@keyframes giveawayShimmer {
+    from {
+        background-position: calc(50% - 28rem) center;
+    }
 
-    background: var(--surface-elevated);
-    border-radius: 9px;
+    to {
+        background-position: calc(50% + 28rem) center;
+    }
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -679,8 +788,7 @@
     }
 
     .prizeDetails,
-    .entryContent,
-    .skeletonText {
+    .entryContent {
         width: 100%;
     }
 

@@ -76,18 +76,21 @@ const requestContext = (token: string) => ({
 let cachedSnapshot: { authKey: string; fetchedAt: number; value: SubscriptionGiveawaysSnapshot } | null = null
 let snapshotRequest: { authKey: string; promise: Promise<SubscriptionGiveawaysSnapshot> } | null = null
 
-export async function loadSubscriptionGiveawaysSnapshot(options?: { force?: boolean }): Promise<SubscriptionGiveawaysSnapshot> {
+export async function loadSubscriptionGiveawaysSnapshot(options?: {
+    force?: boolean
+    onPreview?: (snapshot: SubscriptionGiveawaysSnapshot) => void
+}): Promise<SubscriptionGiveawaysSnapshot> {
     const authKey = (await getUserTokenAsync()) ?? ''
     if (!authKey) return { giveaways: [], enteredIds: new Set() }
+    const currentSnapshot = cachedSnapshot
+    const cached = currentSnapshot?.authKey === authKey && Date.now() - currentSnapshot.fetchedAt < CACHE_TTL_MS ? currentSnapshot.value : null
+    if (cached) options?.onPreview?.(cached)
     const currentRequest = snapshotRequest
     if (currentRequest && currentRequest.authKey === authKey) {
         return currentRequest.promise
     }
 
-    const currentSnapshot = cachedSnapshot
-    if (!options?.force && currentSnapshot && currentSnapshot.authKey === authKey && Date.now() - currentSnapshot.fetchedAt < CACHE_TTL_MS) {
-        return currentSnapshot.value
-    }
+    if (!options?.force && cached) return cached
 
     const fetchSnapshot = (query: typeof GetSubscriptionGiveaways) =>
         apolloClient.query<SubscriptionGiveawaysResponse>({

@@ -17,6 +17,7 @@ import {
     loadSubscriptionGiveawaysSnapshot,
     type SubscriptionGiveaway,
     type SubscriptionGiveawayPrize,
+    type SubscriptionGiveawaysSnapshot,
 } from '@entities/subscription/api/subscriptionGiveaways'
 import { hasActivePulseSyncSubscription } from '@entities/user/lib/userBadges'
 import UserContext from '@entities/user/model/context'
@@ -25,6 +26,7 @@ import CustomModalPS from '@shared/ui/PSUI/CustomModalPS'
 import toast from '@shared/ui/toast'
 
 import GiveawayPrizeCard from './GiveawayPrizeCard'
+import { GiveawayListSkeleton, GiveawayLoadingStatus, GiveawayPrizeSkeleton } from './GiveawaySkeleton'
 
 import * as styles from '@widgets/modalContainer/modals/SubscriptionGiveawaysModal.module.scss'
 
@@ -79,17 +81,6 @@ const GiveawayDescription = ({ text }: { text: string }) => (
     </div>
 )
 
-const SkeletonList = () => (
-    <div aria-hidden="true">
-        {[0, 1, 2].map(index => (
-            <div className={styles.entry} key={index}>
-                <div className={styles.skeletonText} />
-                <div className={styles.skeletonButton} />
-            </div>
-        ))}
-    </div>
-)
-
 const SubscriptionGiveawaysModal: React.FC = () => {
     const { t } = useTranslation()
     const { user } = useContext(UserContext)
@@ -99,20 +90,23 @@ const SubscriptionGiveawaysModal: React.FC = () => {
     const { notifications } = useNotifications()
     const isOpen = isModalOpen(Modals.SUBSCRIPTION_GIVEAWAYS)
     const titleId = useId()
-    const [isLoading, setLoading] = useState(false)
+    const [isLoading, setLoading] = useState(true)
+    const [preview, setPreview] = useState<SubscriptionGiveawaysSnapshot | null>(null)
     const [joiningId, setJoiningId] = useState<string | null>(null)
     const [focusedJoinId, setFocusedJoinId] = useState<string | null>(null)
     const [historyOpen, setHistoryOpen] = useState<boolean | null>(null)
     const [error, setError] = useState<string | null>(null)
-    const [giveaways, setGiveaways] = useState<SubscriptionGiveaway[]>([])
+    const [giveaways, setGiveaways] = useState<SubscriptionGiveaway[] | null>(null)
     const [enteredIds, setEnteredIds] = useState<Set<string>>(() => new Set())
     const [currentTime, setCurrentTime] = useState(() => Date.now())
-    const [prizes, setPrizes] = useState<SubscriptionGiveawayPrize[]>([])
+    const [prizeData, setPrizes] = useState<SubscriptionGiveawayPrize[] | null>(null)
+    const prizes = prizeData ?? []
     const [claimsThisVisit, setClaimsThisVisit] = useState<Set<string>>(() => new Set())
-    const [prizesLoading, setPrizesLoading] = useState(false)
+    const [prizesLoading, setPrizesLoading] = useState(true)
     const [prizeLoadFailed, setPrizeLoadFailed] = useState(false)
     const [prizeRevision, refreshPrizes] = useReducer(value => value + 1, 0)
-    const latestPrizeNotice = notifications.find(item => item.type === 'subscription.giveaway.won' && item.payload?.claimRequired === true)?.id
+    const prizeNotice = notifications.find(item => item.type === 'subscription.giveaway.won' && item.payload?.claimRequired === true)
+    const latestPrizeNotice = prizeNotice?.id
     const hasInfinite =
         user.badges?.some(badge => badge?.type === 'supporter2') ||
         (user.subscription?.type === 'infinite' && hasActivePulseSyncSubscription(user, currentTime))
@@ -125,24 +119,25 @@ const SubscriptionGiveawaysModal: React.FC = () => {
         setError(null)
 
         try {
-            const snapshot = await loadSubscriptionGiveawaysSnapshot({ force: true })
+            const snapshot = await loadSubscriptionGiveawaysSnapshot({ force: true, onPreview: setPreview })
             setGiveaways(snapshot.giveaways)
             setEnteredIds(current => new Set([...current, ...snapshot.enteredIds]))
         } catch (loadError) {
             console.error('Failed to load subscription giveaways:', loadError)
             setError(t('header.giveaways.loadError'))
         } finally {
+            setPreview(null)
             setLoading(false)
         }
     }, [t])
 
     useEffect(() => {
         if (!isOpen) {
-            setPrizes([])
+            setPrizes(null)
             setClaimsThisVisit(new Set())
             setHistoryOpen(null)
             setFocusedJoinId(null)
-            setPrizesLoading(false)
+            setPrizesLoading(true)
             setPrizeLoadFailed(false)
             return
         }
@@ -172,7 +167,7 @@ const SubscriptionGiveawaysModal: React.FC = () => {
         setClaimsThisVisit(current => new Set(current).add(uuid))
         try {
             const claim = await claimSubscriptionGiveawayPrize(uuid, expectedUpgradeDays)
-            setPrizes(current => current.map(item => (item.uuid === uuid ? { ...item, ...claim } : item)))
+            setPrizes(current => current?.map(item => (item.uuid === uuid ? { ...item, ...claim } : item)) ?? null)
         } finally {
             refreshPrizes()
         }
@@ -227,14 +222,17 @@ const SubscriptionGiveawaysModal: React.FC = () => {
         return t(prize ? 'header.giveaways.prizes.subscriptionPlan' : 'header.giveaways.planDisplay', { duration: durationLabel, type: typeLabel })
     }
 
+    const previewing = giveaways === null && isLoading
+    const visibleDraws = giveaways ?? preview?.giveaways
+    const visibleEntries = previewing && preview ? preview.enteredIds : enteredIds
     const giveawayItems = useMemo<GiveawayViewModel[]>(() => {
-        return giveaways
+        return (visibleDraws ?? [])
             .map(giveaway => {
                 const startsAtTime = getTime(giveaway.startsAt)
                 const endsAtTime = getTime(giveaway.endsAt)
                 const hasStarted = startsAtTime === null || startsAtTime <= currentTime
                 const hasEnded = endsAtTime !== null && endsAtTime <= currentTime
-                const hasEntered = enteredIds.has(giveaway.uuid)
+                const hasEntered = visibleEntries.has(giveaway.uuid)
                 const isActive = giveaway.status === 'open' && hasStarted && !hasEnded
                 const isEnterable = isActive && !hasEntered
 
@@ -256,7 +254,7 @@ const SubscriptionGiveawaysModal: React.FC = () => {
                 }
             })
             .sort((a, b) => a.endsAtTime - b.endsAtTime)
-    }, [currentTime, enteredIds, formatRemaining, giveaways, hasInfinite, t])
+    }, [currentTime, visibleEntries, formatRemaining, visibleDraws, hasInfinite, t])
 
     const hasDeferredGiveaways = giveawayItems.some(item => item.hasDeferredClaim)
     const noticeId = `${titleId}-claim-notice`
@@ -266,10 +264,26 @@ const SubscriptionGiveawaysModal: React.FC = () => {
     const historyExpanded = historyOpen ?? pastPrizes.length <= EXPANDED_HISTORY_LIMIT
     const canClaimPrize = featuredPrizes.some(prize => prize.prizeStatus === 'available' && !prize.claimAfterInfinite)
     const loading = isLoading || prizesLoading
+    const loadingInitialPrizes = prizesLoading && prizeData === null
+    const showPrizeSkeleton = loadingInitialPrizes && !!latestPrizeNotice
+    const prizeHint = prizeNotice?.payload
+    const previewPlan =
+        showPrizeSkeleton && typeof prizeHint?.planCode === 'string'
+            ? formatPlan(
+                  {
+                      planCode: prizeHint.planCode,
+                      planType:
+                          prizeHint.subscriptionType === 'basic' || prizeHint.subscriptionType === 'infinite' ? prizeHint.subscriptionType : null,
+                      durationMonths: typeof prizeHint.durationMonths === 'number' ? prizeHint.durationMonths : null,
+                  },
+                  true,
+              )
+            : null
+    const noticeText = t('header.giveaways.deferredClaimNotice', planNames)
     const claimNotice = (
         <p className={styles.claimNotice} id={noticeId}>
             <LuInfo size={16} aria-hidden="true" />
-            <span>{t('header.giveaways.deferredClaimNotice', planNames)}</span>
+            <span>{noticeText}</span>
         </p>
     )
 
@@ -304,9 +318,24 @@ const SubscriptionGiveawaysModal: React.FC = () => {
     )
 
     const renderGiveaways = () => {
+        if (previewing) {
+            if (!giveawayItems.length && (showPrizeSkeleton || prizes.length)) return null
+            // Eight compact rows already fill the scrollable area at its maximum height.
+            const rows = preview
+                ? giveawayItems.slice(0, 8).map(item => ({
+                      ...item.giveaway,
+                      plan: formatPlan(item.giveaway),
+                      remaining: item.remainingLabel,
+                      statusLabel: item.isEnterable ? null : item.actionLabel,
+                      hasEntered: item.hasEntered,
+                  }))
+                : null
+            return <GiveawayListSkeleton preview={rows} notice={hasDeferredGiveaways ? noticeText : undefined} />
+        }
         if (!giveawayItems.length) {
-            if (loading && !prizes.length) return <SkeletonList />
             if (error || prizeLoadFailed || prizes.length) return null
+            if (showPrizeSkeleton) return null
+            if (loadingInitialPrizes) return <GiveawayListSkeleton preview={[]} />
             return (
                 <div className={styles.state}>
                     <LuGift size={26} aria-hidden="true" />
@@ -387,6 +416,7 @@ const SubscriptionGiveawaysModal: React.FC = () => {
         <CustomModalPS className={styles.modal} isOpen={isOpen} onClose={close} labelledBy={titleId}>
             <header className={styles.header}>
                 <h1 id={titleId}>{t('header.giveaways.title')}</h1>
+                <GiveawayLoadingStatus loading={isOpen && loading} />
                 <div className={styles.headerActions}>
                     <button
                         type="button"
@@ -407,6 +437,12 @@ const SubscriptionGiveawaysModal: React.FC = () => {
                 </div>
             </header>
             <div className={cn(styles.list, { [styles.withClaimNotice]: hasDeferredGiveaways })} aria-busy={loading}>
+                {showPrizeSkeleton && (
+                    <GiveawayPrizeSkeleton
+                        plan={previewPlan}
+                        source={typeof prizeHint?.giveawayTitle === 'string' ? prizeHint.giveawayTitle : null}
+                    />
+                )}
                 {prizeLoadFailed && (
                     <div role="alert" className={styles.inlineError}>
                         {t('header.giveaways.prizes.loadError')}
