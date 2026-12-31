@@ -1,7 +1,3 @@
-import React, { useCallback, useMemo } from 'react'
-
-import cn from 'clsx'
-import { useTranslation } from 'react-i18next'
 import { MdOpenInNew } from 'react-icons/md'
 
 import { desktopApi } from '@shared/desktop/desktopApi'
@@ -9,73 +5,37 @@ import { getStatus, getStatusColor } from '@shared/lib/userStatus'
 
 import * as styles from '@widgets/userProfileModal/userProfileModal.module.scss'
 
-interface UserStatusProps {
-    userProfile: any
-}
+import type UserInterface from '@entities/user/model/user.interface'
+import type { CSSProperties } from 'react'
 
-const UserStatus: React.FC<UserStatusProps> = ({ userProfile }) => {
-    const { t } = useTranslation()
-    const statusColor = useMemo(() => getStatusColor(userProfile), [userProfile])
-    const statusColorDark = useMemo(() => getStatusColor(userProfile, true), [userProfile])
-    const statusUser = useMemo(() => getStatus(userProfile), [userProfile])
-    const canOpenTrack = useMemo(
-        () => Boolean(userProfile.currentTrack && userProfile.currentTrack.status === 'playing' && userProfile.currentTrack.trackSource !== 'UGC'),
-        [userProfile.currentTrack],
-    )
+export default function UserStatus({ userProfile }: { userProfile: UserInterface }) {
+    const { currentTrack, status } = userProfile
+    const { text, detail } = getStatus(userProfile)
+    const playing = status === 'online' && currentTrack?.status === 'playing'
+    const label = detail ? `${text}${playing ? ': ' : ' '}${detail}` : text
+    const style = { '--statusColorProfile': getStatusColor(userProfile, status !== 'online') } as CSSProperties
+    const albumId = currentTrack?.albums?.[0]?.id
 
-    const handleClick = useCallback(
-        (e: React.MouseEvent<HTMLDivElement>) => {
-            if (!canOpenTrack) return
-            e.stopPropagation()
-            const albumId = userProfile.currentTrack.albums[0].id
-            desktopApi.system.openExternal(`yandexmusic://album/${encodeURIComponent(albumId)}/track/${userProfile.currentTrack.realId}`)
-        },
-        [canOpenTrack, userProfile.currentTrack],
-    )
-
-    const statusText = useMemo(() => {
-        if (userProfile.currentTrack && userProfile.currentTrack.status === 'playing') {
-            if (typeof statusUser === 'string') {
-                return t('profile.status.listeningWithTrack', { track: statusUser })
-            }
-            if (statusUser && typeof statusUser === 'object' && 'text' in statusUser && 'detail' in statusUser) {
-                return (
-                    <>
-                        {statusUser.text}: {statusUser.detail}
-                    </>
-                )
-            }
-            return null
-        }
-        if (typeof statusUser === 'string') {
-            return statusUser
-        }
-        if (statusUser && typeof statusUser === 'object' && 'text' in statusUser && 'detail' in statusUser) {
-            return (
-                <>
-                    {statusUser.text} {statusUser.detail}
-                </>
-            )
-        }
-        return null
-    }, [statusUser, userProfile.currentTrack])
+    if (!playing || currentTrack.trackSource === 'UGC' || !albumId || !currentTrack.realId) {
+        return (
+            <div className={styles.userStatusInfo} style={style}>
+                <span>{label}</span>
+            </div>
+        )
+    }
 
     return (
-        <div
-            onClick={handleClick}
-            style={
-                {
-                    '--statusColorProfile': statusColor,
-                    '--statusColorDark': statusColorDark,
-                    cursor: canOpenTrack ? 'pointer' : 'default',
-                } as React.CSSProperties
-            }
-            className={cn(styles.userStatusInfo, userProfile.currentTrack && userProfile.currentTrack.status === 'playing' && styles.hoverEffect)}
+        <button
+            type="button"
+            className={styles.userStatusInfo}
+            style={style}
+            onClick={event => {
+                event.stopPropagation()
+                void desktopApi.system.openExternal(`yandexmusic://album/${encodeURIComponent(albumId)}/track/${currentTrack.realId}`)
+            }}
         >
-            {statusText}
-            {userProfile.currentTrack && userProfile.currentTrack.status === 'playing' && <MdOpenInNew size={20} />}
-        </div>
+            <span>{label}</span>
+            <MdOpenInNew size={16} aria-hidden="true" />
+        </button>
     )
 }
-
-export default UserStatus

@@ -46,7 +46,7 @@
 
 .closeButton {
     position: absolute;
-    top: 4px;
+    top: 22px;
     right: 20px;
     z-index: 30;
 
@@ -74,7 +74,7 @@
     border: 1px solid var(--border);
     border-radius: 50%;
 
-    transition: var(--transition);
+    transition: color 200ms ease, background-color 200ms ease, border-color 200ms ease;
 
     &:hover {
         color: var(--text-primary);
@@ -98,7 +98,13 @@
 
 @media (width <= 900px) {
     .closeButton {
-        right: 12px;
+        right: 16px;
+    }
+}
+
+@media (width <= 760px) {
+    .closeButton {
+        top: 18px;
     }
 }
 

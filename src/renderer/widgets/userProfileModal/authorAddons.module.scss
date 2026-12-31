@@ -14,6 +14,19 @@
     color: var(--text-secondary);
 }
 
+.heading {
+    display: flex;
+
+    flex-wrap: wrap;
+
+    gap: 6px 16px;
+
+    align-items: center;
+    justify-content: space-between;
+
+    width: 100%;
+}
+
 .title {
     display: flex;
 
@@ -44,7 +57,7 @@
 .grid {
     display: grid;
 
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(max(238px, 30%), 1fr));
 
     gap: 14px;
 
@@ -54,6 +67,12 @@
     margin: 0;
 
     list-style: none;
+
+    li {
+        min-width: 0;
+
+        container: addon-card / inline-size;
+    }
 }
 
 .skeleton {
@@ -96,10 +115,59 @@
 
     border-radius: 12px;
 
-    &:hover .card,
-    &:focus-visible .card {
-        background: var(--surface-tertiary);
-        border-color: var(--border-hover);
+    .card {
+        transition: background-color 200ms ease, border-color 200ms ease;
+    }
+
+    .arrow {
+        transition: color 200ms ease, background-color 200ms ease;
+    }
+
+    @media (hover: hover) and (prefers-reduced-motion: no-preference) {
+        .card {
+            translate: 0;
+
+            transition: background-color 200ms ease, border-color 200ms ease, translate 220ms ease-out;
+        }
+
+        .banner {
+            scale: 1;
+
+            transition: scale 360ms cubic-bezier(0.2, 0.65, 0.25, 1);
+        }
+
+        .arrow {
+            translate: 0;
+
+            transition: color 200ms ease, background-color 200ms ease, translate 220ms ease-out;
+        }
+    }
+
+    &:is(:hover, :focus-visible) {
+        .card {
+            background: var(--surface-tertiary);
+            border-color: var(--border-hover);
+        }
+
+        .arrow {
+            color: var(--accent-foreground);
+
+            background: var(--accent);
+        }
+
+        @media (hover: hover) and (prefers-reduced-motion: no-preference) {
+            .card {
+                translate: 0 -2px;
+            }
+
+            .banner {
+                scale: 1.035;
+            }
+
+            .arrow {
+                translate: 3px;
+            }
+        }
     }
 
     &:focus-visible {
@@ -108,18 +176,25 @@
     }
 }
 
-.banner {
-    display: block;
-
+.cover {
     grid-column: 1 / -1;
 
     width: 100%;
-    max-height: 200px;
+    max-height: 280px;
     aspect-ratio: 2.45;
 
-    object-fit: cover;
+    overflow: clip;
 
     background: var(--surface-tertiary);
+}
+
+.banner {
+    display: block;
+
+    width: 100%;
+    height: 100%;
+
+    object-fit: cover;
 }
 
 .identity {
@@ -178,16 +253,15 @@
     }
 }
 
+.total,
 .downloads {
     display: flex;
-
-    grid-column: 1 / -1;
 
     gap: 8px;
 
     align-items: center;
 
-    margin: 0 14px;
+    margin: 0;
 
     svg {
         flex: none;
@@ -196,12 +270,30 @@
     }
 }
 
+.total {
+    font-size: 14px;
+    font-weight: 700;
+}
+
+.downloads {
+    grid-column: 1 / -1;
+
+    margin-inline: 14px;
+}
+
 .arrow {
+    box-sizing: border-box;
+
     grid-area: 2 / 2;
 
+    width: 34px;
+    height: 34px;
+
+    padding: 7px;
     margin-inline-end: 12px;
 
-    font-size: 20px;
+    background: var(--hover);
+    border-radius: 50%;
 }
 
 .empty {
@@ -229,11 +321,46 @@
     }
 }
 
-@container author-addons (width < 740px) {
-    .grid {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
+@container addon-card (width >= 540px) {
+    .card {
+        grid-template-rows: auto 1fr;
+        grid-template-columns: minmax(0, 1fr) auto auto;
+
+        gap: 16px;
+
+        padding-block-end: 16px;
     }
 
+    .card .identity {
+        grid-column: 1;
+
+        margin-inline: 16px 0;
+    }
+
+    .downloads {
+        grid-area: 2 / 2;
+
+        margin: 0;
+    }
+
+    .grid > li > .card .downloads {
+        margin-inline-end: 16px;
+    }
+
+    .arrow {
+        grid-area: 2 / 3;
+
+        margin-inline-end: 16px;
+    }
+}
+
+@container author-addons (width >= 490px) {
+    .grid > li:only-child {
+        max-width: 452px;
+    }
+}
+
+@container author-addons (width < 742px) {
     .skeleton {
         min-block-size: calc(20cqi + 106px);
     }
@@ -256,34 +383,24 @@
 
     .card {
         grid-template-rows: auto auto;
-        grid-template-columns: clamp(68px, 24cqi, 112px) minmax(0, 1fr) auto;
 
         row-gap: 4px;
 
-        padding: 10px;
+        padding: 12px;
 
         font-size: 12px;
     }
 
-    .banner {
-        grid-area: 1 / 1 / -1;
-
-        height: 68px;
-        aspect-ratio: auto;
-
-        border-radius: 8px;
+    .cover {
+        display: none;
     }
 
     .card .identity {
-        grid-area: 1 / 2;
+        grid-row: 1;
 
         align-self: end;
 
         margin: 0;
-    }
-
-    .card .icon {
-        display: none;
     }
 
     .details h3 {
@@ -291,20 +408,24 @@
     }
 
     .downloads {
-        grid-area: 2 / 2;
+        grid-row: 2;
 
         gap: 5px;
 
         align-self: start;
 
-        margin: 0;
+        margin-inline: 56px 0;
 
         overflow-wrap: anywhere;
     }
 
     .arrow {
-        grid-area: 1 / 3 / -1;
+        grid-area: 1 / 2 / -1;
 
+        width: 24px;
+        height: 24px;
+
+        padding: 3px;
         margin: 0;
     }
 }

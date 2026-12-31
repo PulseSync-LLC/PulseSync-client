@@ -7,7 +7,6 @@ import ErrorMessage from '@widgets/userProfileModal/tabs/ProfileTab/ErrorMessage
 import FriendButton from '@widgets/userProfileModal/tabs/ProfileTab/FriendButton'
 import LoadingIndicator from '@widgets/userProfileModal/tabs/ProfileTab/LoadingIndicator'
 import ProfileHeader from '@widgets/userProfileModal/tabs/ProfileTab/ProfileHeader'
-import UserStatus from '@widgets/userProfileModal/tabs/ProfileTab/UserStatus'
 import userContext from '@entities/user/model/context'
 
 import type UserInterface from '@entities/user/model/user.interface'
@@ -35,7 +34,6 @@ const ProfileTab: React.FC<ProfileTabProps> = ({ userProfile, loading, error, pr
 
     return (
         <>
-            <UserStatus userProfile={userProfile} />
             <ProfileHeader userProfile={userProfile}>
                 <FriendButton userProfile={userProfile} user={user} profileName={profileName} />
             </ProfileHeader>

@@ -25,16 +25,18 @@ function AddonCard({ addon, canOpen }: { addon: AuthorAddon; canOpen: boolean })
     const { Modals, closeModal } = useModalContext()
     const card = (
         <article className={styles.card}>
-            <img
-                className={styles.banner}
-                src={addon.bannerUrl || fallbackBanner}
-                alt=""
-                loading="lazy"
-                decoding="async"
-                onError={event => {
-                    if (event.currentTarget.getAttribute('src') !== fallbackBanner) event.currentTarget.src = fallbackBanner
-                }}
-            />
+            <div className={styles.cover}>
+                <img
+                    className={styles.banner}
+                    src={addon.bannerUrl || fallbackBanner}
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                    onError={event => {
+                        if (event.currentTarget.getAttribute('src') !== fallbackBanner) event.currentTarget.src = fallbackBanner
+                    }}
+                />
+            </div>
             <header className={styles.identity}>
                 <Avatar
                     className={styles.icon}
@@ -83,6 +85,10 @@ export default function AuthorAddons({ userId }: { userId: string }) {
         fetchPolicy: 'no-cache',
     })
     const result = data?.getPublicStoreAddons
+    const totalDownloads =
+        result && result.totalCount > 1 && result.addons.length === result.totalCount
+            ? result.addons.reduce((total, addon) => total + addon.downloadCount, 0)
+            : null
     const busy = result ? moreStatus === 'loading' : loading
     const failed = error || moreStatus === 'error'
 
@@ -108,10 +114,18 @@ export default function AuthorAddons({ userId }: { userId: string }) {
 
     return (
         <section className={styles.section} aria-busy={busy}>
-            <h2 className={styles.title}>
-                {t('profile.addons.title')}
-                {result && <span className={styles.count}>{result.totalCount}</span>}
-            </h2>
+            <header className={styles.heading}>
+                <h2 className={styles.title}>
+                    {t('profile.addons.title')}
+                    {result && <span className={styles.count}>{result.totalCount}</span>}
+                </h2>
+                {totalDownloads !== null && (
+                    <p className={styles.total}>
+                        <LuDownload aria-hidden="true" />
+                        {t('profile.addons.downloads', { count: totalDownloads })}
+                    </p>
+                )}
+            </header>
             {!result && loading && (
                 <div className={styles.grid} aria-hidden="true">
                     {[0, 1, 2].map(index => (

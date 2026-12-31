@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 
 import { useTranslation } from 'react-i18next'
 
+import UserStatus from '@widgets/userProfileModal/tabs/ProfileTab/UserStatus'
 import { getUserBadgesWithSubscription } from '@entities/user/lib/userBadges'
 import { staticAsset } from '@shared/lib/staticAssets'
 import { Avatar, Banner } from '@shared/ui/PSUI/Image'
@@ -77,6 +78,7 @@ const ProfileHeader: React.FC<ProfileHeaderProps> = ({ userProfile, children }) 
                 allowAnimate={allowAnimate}
             />
             <div className={styles.bannerGradient} />
+            <UserStatus userProfile={userProfile} />
             <div className={styles.profileMetaContainer}>
                 <div className={styles.userImage}>
                     <Avatar
