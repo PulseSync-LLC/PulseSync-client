@@ -5,13 +5,14 @@ import apolloClient from '@shared/api/apolloClient'
 import { getUserTokenAsync } from '@shared/lib/auth/getUserToken'
 
 import EnterSubscriptionGiveaway from './enterSubscriptionGiveaway.mutation'
-import GetSubscriptionGiveaways from './getSubscriptionGiveaways.query'
+import GetSubscriptionGiveaways, { GetLegacySubscriptionGiveaways } from './getSubscriptionGiveaways.query'
 
 export type SubscriptionGiveaway = {
     uuid: string
     title: string
     description?: string | null
     planCode: string
+    planType?: 'basic' | 'infinite' | null
     durationMonths?: number | null
     winnersCount: number
     status: string
@@ -31,14 +32,10 @@ export type SubscriptionGiveawaysSnapshot = {
 
 export type SubscriptionGiveawayPrize = {
     uuid: string
-    prizeStatus:
-        | 'available'
-        | 'subscription_claimed'
-        | 'compensation_requested'
-        | 'compensation_approved'
-        | 'compensation_paid'
-        | 'compensation_rejected'
-    giveaway: Pick<SubscriptionGiveaway, 'title' | 'planCode' | 'durationMonths'>
+    prizeStatus: 'available' | 'subscription_claimed' | 'upgrade_claimed'
+    upgradeDays: number | null
+    claimAfterInfinite: boolean
+    giveaway: Pick<SubscriptionGiveaway, 'title' | 'planCode' | 'planType' | 'durationMonths'>
 }
 
 const GET_PRIZES = gql`
@@ -46,9 +43,12 @@ const GET_PRIZES = gql`
         getMySubscriptionGiveawayPrizes {
             uuid
             prizeStatus
+            upgradeDays
+            claimAfterInfinite
             giveaway {
                 title
                 planCode
+                planType
                 durationMonths
             }
         }
@@ -56,17 +56,11 @@ const GET_PRIZES = gql`
 `
 
 const CLAIM_PRIZE = gql`
-    mutation ClaimSubscriptionGiveawayPrize($entryId: String!) {
-        claimSubscriptionGiveawayPrize(entryId: $entryId) {
+    mutation ClaimSubscriptionGiveawayPrize($entryId: String!, $expectedUpgradeDays: Int) {
+        claimSubscriptionGiveawayPrize(entryId: $entryId, expectedUpgradeDays: $expectedUpgradeDays) {
             prizeStatus
-        }
-    }
-`
-
-const REQUEST_COMPENSATION = gql`
-    mutation RequestSubscriptionGiveawayCompensation($entryId: String!, $boostyUsername: String!) {
-        requestSubscriptionGiveawayCompensation(entryId: $entryId, boostyUsername: $boostyUsername) {
-            prizeStatus
+            upgradeDays
+            claimAfterInfinite
         }
     }
 `
@@ -95,11 +89,16 @@ export async function loadSubscriptionGiveawaysSnapshot(options?: { force?: bool
         return currentSnapshot.value
     }
 
-    const request = apolloClient
-        .query<SubscriptionGiveawaysResponse>({
-            query: GetSubscriptionGiveaways,
+    const fetchSnapshot = (query: typeof GetSubscriptionGiveaways) =>
+        apolloClient.query<SubscriptionGiveawaysResponse>({
+            query,
             fetchPolicy: 'no-cache',
             context: requestContext(authKey),
+        })
+    const request = fetchSnapshot(GetSubscriptionGiveaways)
+        .catch(error => {
+            if (!isMissingField(error, 'planType', 'subscription_giveaway')) throw error
+            return fetchSnapshot(GetLegacySubscriptionGiveaways)
         })
         .then(({ data }) => {
             if (!Array.isArray(data?.getSubscriptionGiveaways) || !Array.isArray(data?.getEnteredSubscriptionGiveawayIds)) {
@@ -148,7 +147,7 @@ export async function enterSubscriptionGiveaway(id: string): Promise<void> {
     invalidateSubscriptionGiveawaysSnapshot()
 }
 
-function isMissingPrizeQuery(error: unknown): boolean {
+function isMissingField(error: unknown, field: string, type: string): boolean {
     let errors: readonly { message?: unknown }[]
     if (CombinedGraphQLErrors.is(error)) {
         errors = error.errors
@@ -166,7 +165,7 @@ function isMissingPrizeQuery(error: unknown): boolean {
         Array.isArray(errors) &&
         errors.length === 1 &&
         typeof errors[0]?.message === 'string' &&
-        errors[0].message.startsWith('Cannot query field "getMySubscriptionGiveawayPrizes" on type "Query"')
+        errors[0].message.startsWith(`Cannot query field "${field}" on type "${type}"`)
     )
 }
 
@@ -186,25 +185,24 @@ export async function loadSubscriptionGiveawayPrizes(): Promise<SubscriptionGive
         }
         return prizes
     } catch (error) {
-        if (isMissingPrizeQuery(error)) return null
+        if (isMissingField(error, 'getMySubscriptionGiveawayPrizes', 'Query')) return null
         throw error
     }
 }
 
-export async function selectSubscriptionGiveawayPrize(entryId: string, boostyUsername?: string): Promise<SubscriptionGiveawayPrize['prizeStatus']> {
+export type GiveawayPrizeClaim = Pick<SubscriptionGiveawayPrize, 'prizeStatus' | 'upgradeDays' | 'claimAfterInfinite'>
+
+export async function claimSubscriptionGiveawayPrize(entryId: string, expectedUpgradeDays: number): Promise<GiveawayPrizeClaim> {
     const token = await getUserTokenAsync()
     if (!token) throw new Error('Subscription giveaway authentication required')
 
-    const { data } = await apolloClient.mutate<{
-        claimSubscriptionGiveawayPrize?: Pick<SubscriptionGiveawayPrize, 'prizeStatus'>
-        requestSubscriptionGiveawayCompensation?: Pick<SubscriptionGiveawayPrize, 'prizeStatus'>
-    }>({
-        mutation: boostyUsername === undefined ? CLAIM_PRIZE : REQUEST_COMPENSATION,
-        variables: boostyUsername === undefined ? { entryId } : { entryId, boostyUsername },
+    const { data } = await apolloClient.mutate<{ claimSubscriptionGiveawayPrize: GiveawayPrizeClaim }>({
+        mutation: CLAIM_PRIZE,
+        variables: { entryId, expectedUpgradeDays },
         fetchPolicy: 'no-cache',
         context: requestContext(token),
     })
-    const status = (data?.claimSubscriptionGiveawayPrize ?? data?.requestSubscriptionGiveawayCompensation)?.prizeStatus
-    if (!status) throw new Error('Failed to select giveaway prize')
-    return status
+    const claim = data?.claimSubscriptionGiveawayPrize
+    if (!claim?.prizeStatus) throw new Error('Failed to claim giveaway prize')
+    return claim
 }
