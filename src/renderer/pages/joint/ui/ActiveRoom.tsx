@@ -109,7 +109,7 @@ export default function ActiveRoom({ room, busy, roomFull, run, inviteCode, expi
     const owner = room.ownerUserId === userId
     const connected = state.connection === 'connected'
     const disabled = busy || !connected
-    const canInviteFriends = friendsEnabled && state.friendRoomsAvailable && room.status === 'open'
+    const canInviteFriends = friendsEnabled && state.friendRoomsAvailable && room.status === 'open' && (owner || state.memberFriendInvitesAvailable)
     const hostIndex = room.participants.findIndex(member => member.userId === room.hostUserId)
     const host = room.participants[hostIndex]
     const item = room.queue.items.find(entry => entry.itemId === room.playback?.actual.itemId)
@@ -166,7 +166,6 @@ export default function ActiveRoom({ room, busy, roomFull, run, inviteCode, expi
                     )
                 }
                 actions={
-                    owner &&
                     canInviteFriends && (
                         <RoomInviteMenu
                             disabled={disabled || roomFull}
