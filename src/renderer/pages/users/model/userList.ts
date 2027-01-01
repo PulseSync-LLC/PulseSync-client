@@ -1,4 +1,4 @@
-import type UserInterface from '@entities/user/model/user.interface'
+import type { PublicUser } from '@entities/user/model/user.interface'
 
 export const SORT_FIELDS = ['lastOnline', 'createdAt', 'username'] as const
 export const USER_CARD_MIN_WIDTH = 300
@@ -19,14 +19,14 @@ export type UserGridMetrics = {
 export type SortField = (typeof SORT_FIELDS)[number]
 export type SortState = { id: SortField; desc: boolean }[]
 
-export function normalizeUser(u: any): UserInterface {
+export function normalizeUser(u: PublicUser): PublicUser {
     return {
         ...u,
         badges: Array.isArray(u?.badges) ? u.badges : [],
     }
 }
 
-export function sortUsers(rawUsers: UserInterface[], sortingState: SortState): UserInterface[] {
+export function sortUsers(rawUsers: PublicUser[], sortingState: SortState): PublicUser[] {
     const id = sortingState[0].id
     const desc = sortingState[0].desc
     const arr = rawUsers.map(normalizeUser)

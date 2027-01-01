@@ -9,7 +9,7 @@ import { useTranslation } from 'react-i18next'
 import { MdCheck, MdPersonAddAlt, MdSearch, MdSend } from 'react-icons/md'
 
 import { useListeningNotifications } from '@app/providers/ListeningNotificationsProvider'
-import { friendshipListsRevision, MY_FRIENDSHIPS, readCachedFriends, refreshExpiredFriendshipLists } from '@features/friendships/api'
+import { friendshipListsRevision, MY_FRIENDSHIPS } from '@features/friendships/api'
 import { getAvatarMediaUrls } from '@shared/lib/mediaVariants'
 
 import * as styles from '../joint.module.scss'
@@ -49,11 +49,6 @@ export default function RoomInviteMenu({ disabled, participants, onInviteFriend 
 
     useEffect(() => {
         if (!open) return
-        const cached = readCachedFriends(client)
-        if (cached) {
-            setList({ state: 'ready', users: cached })
-            return
-        }
         if (failure.current?.revision === revision && Date.now() < failure.current.retryAfter) {
             setList({ state: 'error' })
             return
@@ -66,7 +61,8 @@ export default function RoomInviteMenu({ disabled, participants, onInviteFriend 
                     const { data } = await client.query({
                         query: MY_FRIENDSHIPS,
                         variables: { kind: 'FRIENDS', page },
-                        fetchPolicy: 'cache-first',
+                        fetchPolicy: 'no-cache',
+                        context: { queryDeduplication: false },
                     })
                     if (!data || revision !== friendshipListsRevision()) throw new Error('Friends list changed')
                     for (const { user } of data.myFriendships.items) users.set(user.id, user)
@@ -140,10 +136,7 @@ export default function RoomInviteMenu({ disabled, participants, onInviteFriend 
                 onBeforeToggle={event => {
                     if (event.newState === 'open') {
                         setSearch('')
-                        refreshExpiredFriendshipLists(client)
-                        const cached = readCachedFriends(client)
-                        if (cached) setList({ state: 'ready', users: cached })
-                        else if (failure.current?.revision === friendshipListsRevision() && Date.now() < failure.current.retryAfter)
+                        if (failure.current?.revision === friendshipListsRevision() && Date.now() < failure.current.retryAfter)
                             setList({ state: 'error' })
                         else setList({ state: 'loading' })
                     }

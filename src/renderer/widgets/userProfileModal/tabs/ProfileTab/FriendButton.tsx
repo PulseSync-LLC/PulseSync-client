@@ -1,20 +1,13 @@
 import { useState } from 'react'
 
-import { useApolloClient, useMutation, useQuery } from '@apollo/client/react'
+import { useMutation, useQuery } from '@apollo/client/react'
 import { Button } from '@pulsesync/uikit/actions'
 import { useTranslation } from 'react-i18next'
 import { MdPersonAdd, MdSettings } from 'react-icons/md'
 
 import { useFriends } from '@app/providers/FriendsProvider'
 import { useModalContext } from '@app/providers/modal'
-import {
-    FRIENDSHIP,
-    getFriendshipErrorKey,
-    invalidateFriendshipLists,
-    SEARCH_FRIEND_CANDIDATES,
-    SEND_FRIEND_REQUEST,
-    UPDATE_FRIENDSHIP,
-} from '@features/friendships/api'
+import { FRIENDSHIP, getFriendshipErrorKey, invalidateFriendshipLists, SEND_FRIEND_REQUEST, UPDATE_FRIENDSHIP } from '@features/friendships/api'
 import { useFriendshipUpdates } from '@features/friendships/useFriendshipUpdates'
 
 import * as styles from '@widgets/userProfileModal/userProfileModal.module.scss'
@@ -24,16 +17,28 @@ import type { Friendship, FriendshipAction } from '@features/friendships/api'
 
 function ProfileRelationship({ userId, initialFriendship }: { userId: string; initialFriendship?: Friendship | null }) {
     const { t } = useTranslation()
-    const client = useApolloClient()
     const variables = { userId }
-    const { data, loading, error: loadError, refetch } = useQuery(FRIENDSHIP, { variables, fetchPolicy: 'network-only' })
-    const [send] = useMutation(SEND_FRIEND_REQUEST, { refetchQueries: [SEARCH_FRIEND_CANDIDATES] })
-    const [update] = useMutation(UPDATE_FRIENDSHIP, { refetchQueries: [SEARCH_FRIEND_CANDIDATES] })
+    const fromDirectory = initialFriendship !== undefined
+    const {
+        data,
+        loading,
+        error: loadError,
+        refetch,
+    } = useQuery(FRIENDSHIP, {
+        variables,
+        skip: fromDirectory,
+        fetchPolicy: 'no-cache',
+        context: { queryDeduplication: false },
+    })
+    const [send] = useMutation(SEND_FRIEND_REQUEST)
+    const [update] = useMutation(UPDATE_FRIENDSHIP)
     const [busy, setBusy] = useState(false)
     const [actionError, setActionError] = useState<string>()
-    const friendship = data ? data.friendship : initialFriendship
-    const hasRelationship = Boolean(data) || initialFriendship !== undefined
-    useFriendshipUpdates(refetch, userId)
+    const friendship = fromDirectory ? initialFriendship : data?.friendship
+    const hasRelationship = fromDirectory || Boolean(data)
+    useFriendshipUpdates(type => {
+        if (type === 'friend.requested' && !fromDirectory) void refetch().catch(() => undefined)
+    }, userId)
 
     const apply = async (action: 'SEND' | FriendshipAction) => {
         setBusy(true)
@@ -44,8 +49,9 @@ function ProfileRelationship({ userId, initialFriendship }: { userId: string; in
             } else if (friendship) {
                 await update({ variables: { friendshipId: friendship.id, action } })
             }
-            invalidateFriendshipLists(client)
-            await refetch()
+            invalidateFriendshipLists(action)
+            // Membership changes remount the modal. The friends directory refreshes its own selection.
+            if (!fromDirectory && action !== 'ACCEPT' && action !== 'REMOVE') await refetch()
         } catch (error) {
             setActionError(getFriendshipErrorKey(error))
         } finally {

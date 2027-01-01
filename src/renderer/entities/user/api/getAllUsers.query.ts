@@ -3,6 +3,7 @@ import gql from 'graphql-tag'
 const UserListFields = gql`
     fragment UserListFields on SanitizedUserNew {
         id
+        profileClosed
         avatarHash
         avatarType
         nickname
@@ -10,14 +11,9 @@ const UserListFields = gql`
         createdAt
         bannerHash
         bannerType
-        perms
         status
         lastOnline
         currentTrack
-        ban {
-            uuid
-            createdAt
-        }
         badges {
             uuid
             name

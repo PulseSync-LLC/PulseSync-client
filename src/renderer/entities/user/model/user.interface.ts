@@ -22,3 +22,16 @@ export default interface UserInterface {
     hasSupporterBadge: boolean
     active: boolean
 }
+
+export type PublicUser = Pick<UserInterface, 'id' | 'username' | 'nickname' | 'avatarHash' | 'badges' | 'subscription'> & {
+    profileClosed: boolean
+    avatarType: string | null
+    bannerHash: string | null
+    bannerType: string | null
+    createdAt: number | null
+    status: string | null
+    lastOnline: string | null
+    currentTrack: Track | null
+}
+
+export type UserProfile = PublicUser & { canViewProfileAddons: boolean }

@@ -1,10 +1,11 @@
-import { useContext } from 'react'
+import { useContext, useEffect, useMemo, useState } from 'react'
 
-import { useQuery } from '@apollo/client/react'
+import { useApolloClient, useReactiveVar } from '@apollo/client/react'
 import { Avatar } from '@pulsesync/uikit/data-display'
 import { useTranslation } from 'react-i18next'
 import { PiCrownSimple } from 'react-icons/pi'
 
+import { profileAccessRevision } from '@features/friendships/api'
 import getUserIdentityQuery from '@entities/user/api/getUserIdentity.query'
 import UserContext from '@entities/user/model/context'
 import { getAvatarMediaUrls } from '@shared/lib/mediaVariants'
@@ -16,7 +17,7 @@ import ParticipantStatus from './ParticipantStatus'
 import * as styles from '../joint.module.scss'
 
 import type { ListeningParticipant } from '@common/listening/types'
-import type { GetUserIdentityData } from '@entities/user/api/getUserIdentity.query'
+import type { GetUserIdentityData, UserIdentity } from '@entities/user/api/getUserIdentity.query'
 import type { ComponentProps } from 'react'
 
 interface ProfileProps {
@@ -28,13 +29,32 @@ interface ProfileProps {
 function useParticipantProfile({ participant, index, self }: ProfileProps) {
     const { t } = useTranslation()
     const { user } = useContext(UserContext)
-    const ownProfile = participant.userId === user.id
-    const { data } = useQuery<GetUserIdentityData>(getUserIdentityQuery, {
-        variables: { id: participant.userId },
-        skip: ownProfile,
-        fetchPolicy: 'cache-first',
-    })
-    const profile = ownProfile ? user : data?.findUserById?.id === participant.userId ? data.findUserById : null
+    const client = useApolloClient()
+    const revision = useReactiveVar(profileAccessRevision)
+    const request = useMemo(() => ({ id: participant.userId, viewer: user.id, revision }), [participant.userId, user.id, revision])
+    const [result, setResult] = useState<{ request: typeof request; profile: UserIdentity }>()
+
+    useEffect(() => {
+        if (request.id === request.viewer || request.viewer === '-1') return
+        const controller = new AbortController()
+        const { signal } = controller
+        void client
+            .query<GetUserIdentityData>({
+                query: getUserIdentityQuery,
+                variables: { id: request.id },
+                fetchPolicy: 'no-cache',
+                context: { queryDeduplication: false, fetchOptions: { signal } },
+            })
+            .then(({ data }) => {
+                if (!signal.aborted && data?.findUserById?.id === request.id) setResult({ request, profile: data.findUserById })
+            })
+            .catch(() => {
+                if (!signal.aborted) setResult(undefined)
+            })
+        return () => controller.abort()
+    }, [client, request])
+
+    const profile = request.id === request.viewer ? user : result?.request === request ? result.profile : null
     const name =
         profile?.nickname?.trim() || profile?.username?.trim() || t(self ? 'pages.joint.you' : 'pages.joint.participant', { number: index + 1 })
     return { name, profile }

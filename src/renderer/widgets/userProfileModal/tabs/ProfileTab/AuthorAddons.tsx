@@ -83,6 +83,7 @@ export default function AuthorAddons({ userId }: { userId: string }) {
     const { data, loading, error, refetch, fetchMore } = useQuery(getAuthorAddonsQuery, {
         variables: { userId, page: 1 },
         fetchPolicy: 'no-cache',
+        context: { queryDeduplication: false },
     })
     const result = data?.getPublicStoreAddons
     const totalDownloads =

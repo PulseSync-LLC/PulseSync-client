@@ -13,24 +13,17 @@ export type FriendshipUser = {
     nickname: string | null
     avatarHash?: string | null
     avatarType?: string | null
+    status?: string | null
 }
 export type FriendshipEntry = Friendship & { user: FriendshipUser }
 export type FriendCandidate = FriendshipUser & { friendship: Friendship | null }
 
-const FRIENDSHIPS_CACHE_MS = 60000
-const cacheExpiresAt = new WeakMap<ApolloClient, number>()
 export const friendshipListsRevision = makeVar(0)
+export const profileAccessRevision = makeVar(0)
 
-export function invalidateFriendshipLists(client: ApolloClient): void {
-    cacheExpiresAt.set(client, Date.now() + FRIENDSHIPS_CACHE_MS)
-    client.cache.evict({ fieldName: 'myFriendships' })
+export function invalidateFriendshipLists(action: FriendshipAction | 'SEND'): void {
     friendshipListsRevision(friendshipListsRevision() + 1)
-}
-
-export function refreshExpiredFriendshipLists(client: ApolloClient): void {
-    const expiresAt = cacheExpiresAt.get(client)
-    if (expiresAt === undefined) cacheExpiresAt.set(client, Date.now() + FRIENDSHIPS_CACHE_MS)
-    else if (Date.now() >= expiresAt) invalidateFriendshipLists(client)
+    if (action === 'ACCEPT' || action === 'REMOVE') profileAccessRevision(profileAccessRevision() + 1)
 }
 
 export function getFriendshipErrorKey(error: unknown) {
@@ -61,9 +54,9 @@ export const FRIENDSHIP: TypedDocumentNode<{ friendship: Friendship | null }, { 
 
 export const MY_FRIENDSHIPS: TypedDocumentNode<
     { myFriendships: { items: FriendshipEntry[]; hasMore: boolean } },
-    { kind: FriendshipKind; page: number }
+    { kind: FriendshipKind; page: number; includeStatus?: boolean }
 > = gql`
-    query MyFriendships($kind: FriendshipKind!, $page: Int!) {
+    query MyFriendships($kind: FriendshipKind!, $page: Int!, $includeStatus: Boolean! = false) {
         myFriendships(kind: $kind, page: $page) {
             hasMore
             items {
@@ -75,21 +68,12 @@ export const MY_FRIENDSHIPS: TypedDocumentNode<
                     nickname
                     avatarHash
                     avatarType
+                    status @include(if: $includeStatus)
                 }
             }
         }
     }
 `
-
-export function readCachedFriends(client: ApolloClient): FriendshipUser[] | null {
-    const users = new Map<string, FriendshipUser>()
-    for (let page = 1; ; page++) {
-        const data = client.readQuery({ query: MY_FRIENDSHIPS, variables: { kind: 'FRIENDS', page } })
-        if (!data) return null
-        for (const { user } of data.myFriendships.items) users.set(user.id, user)
-        if (!data.myFriendships.hasMore) return [...users.values()]
-    }
-}
 
 export const SEND_FRIEND_REQUEST: TypedDocumentNode<{ sendFriendRequest: Friendship }, { userId: string }> = gql`
     mutation SendFriendRequest($userId: ID!) {
@@ -128,30 +112,13 @@ export async function getOnlineFriends(client: ApolloClient, signal: AbortSignal
         signal.throwIfAborted()
         const { data } = await client.query({
             query: MY_FRIENDSHIPS,
-            variables: { kind: 'FRIENDS', page },
-            fetchPolicy: 'cache-first',
+            variables: { kind: 'FRIENDS', page, includeStatus: true },
+            fetchPolicy: 'no-cache',
             context,
         })
         if (!data) throw new Error('Missing friends list')
-        const { items } = data.myFriendships
-        if (items.length) {
-            const keys = items.map((_, index) => `friend${index}`)
-            const query = gql`
-                query FriendPresence(${keys.map(key => `$${key}: String!`).join(', ')}) {
-                    ${keys.map(key => `${key}: findUserById(id: $${key}) { status }`).join('\n')}
-                }
-            `
-            signal.throwIfAborted()
-            const statuses = await client.query<Record<string, { status: string } | null>>({
-                query,
-                variables: Object.fromEntries(items.map((entry, index) => [keys[index], entry.user.id])),
-                fetchPolicy: 'no-cache',
-                context,
-            })
-            if (!statuses.data) throw new Error('Missing friend statuses')
-            items.forEach((entry, index) => {
-                if (statuses.data?.[keys[index]]?.status === 'online') onlineFriends.set(entry.id, entry)
-            })
+        for (const entry of data.myFriendships.items) {
+            if (entry.user.status === 'online') onlineFriends.set(entry.id, entry)
         }
         hasMore = data.myFriendships.hasMore
         page++

@@ -1,6 +1,6 @@
-import { useContext, useEffect, useState } from 'react'
+import { useContext, useEffect, useMemo, useState } from 'react'
 
-import { skipToken, useApolloClient, useMutation, useQuery } from '@apollo/client/react'
+import { useApolloClient, useMutation, useReactiveVar } from '@apollo/client/react'
 import { Button, IconButton } from '@pulsesync/uikit/actions'
 import { Avatar } from '@pulsesync/uikit/data-display'
 import { Skeleton } from '@pulsesync/uikit/feedback'
@@ -24,17 +24,16 @@ import { useSearchParams } from 'react-router'
 
 import PageLayout from '@widgets/layout/PageLayout'
 import {
-    FRIENDSHIP,
+    friendshipListsRevision,
     getFriendshipErrorKey,
     getOnlineFriends,
     invalidateFriendshipLists,
     MY_FRIENDSHIPS,
-    refreshExpiredFriendshipLists,
+    profileAccessRevision,
     SEARCH_FRIEND_CANDIDATES,
     SEND_FRIEND_REQUEST,
     UPDATE_FRIENDSHIP,
 } from '@features/friendships/api'
-import { useFriendshipUpdates } from '@features/friendships/useFriendshipUpdates'
 import UserContext from '@entities/user/model/context'
 import { getAvatarMediaUrls } from '@shared/lib/mediaVariants'
 import Scrollbar from '@shared/ui/PSUI/Scrollbar'
@@ -57,7 +56,12 @@ const requestSections = ['incoming', 'outgoing'] as const
 
 type Section = keyof typeof sections | 'online' | 'search'
 type Person = FriendCandidate
-type OnlineList = { state: 'loading' | 'error' } | { state: 'ready'; items: FriendshipEntry[] }
+type DirectoryRequest = { tab: Section; page: number; searchText: string; revision: number; retry: number }
+type DirectoryResult = { request: DirectoryRequest; people: Person[]; hasMore: boolean; error?: boolean }
+
+function friendCandidate({ user, id, kind }: FriendshipEntry): Person {
+    return { ...user, friendship: { id, kind } }
+}
 
 function nameOf(person: FriendshipUser) {
     return person.nickname || person.username
@@ -101,6 +105,11 @@ function PersonRow({ person, active, onSelect, children }: { person: Person; act
 }
 
 export default function FriendsPage() {
+    const { user } = useContext(UserContext)
+    return <FriendsDirectory key={user.id} />
+}
+
+function FriendsDirectory() {
     const { t } = useTranslation()
     const { user } = useContext(UserContext)
     const client = useApolloClient()
@@ -117,64 +126,64 @@ export default function FriendsPage() {
     const [selectedId, setSelectedId] = useState<string>()
     const [busy, setBusy] = useState(false)
     const [actionError, setActionError] = useState<string>()
-    const [onlineList, setOnlineList] = useState<OnlineList>({ state: 'loading' })
-    const [onlineRevision, setOnlineRevision] = useState(0)
-
-    const list = useQuery(
-        MY_FRIENDSHIPS,
-        tab === 'search' || viewingOnline ? skipToken : { variables: { kind: sections[tab].kind, page }, fetchPolicy: 'cache-first' },
-    )
-    const search = useQuery(
-        SEARCH_FRIEND_CANDIDATES,
-        tab === 'search' && searchText ? { variables: { search: searchText }, fetchPolicy: 'network-only' } : skipToken,
-    )
-    const [send] = useMutation(SEND_FRIEND_REQUEST, { refetchQueries: [FRIENDSHIP] })
-    const [update] = useMutation(UPDATE_FRIENDSHIP, { refetchQueries: [FRIENDSHIP] })
-    const currentQuery = tab === 'search' ? search : list
-    const loading = viewingOnline ? onlineList.state === 'loading' : currentQuery.loading
-    const loadError = viewingOnline ? onlineList.state === 'error' : Boolean(currentQuery.error)
-    const entries = viewingOnline ? (onlineList.state === 'ready' ? onlineList.items : []) : (list.data?.myFriendships.items ?? [])
-    const people: Person[] =
-        tab === 'search'
-            ? searchText
-                ? (search.data?.getUsersWithPagination.users.filter(person => person.id !== user.id) ?? [])
-                : []
-            : entries.map(({ user: person, id, kind }) => ({ ...person, friendship: { id, kind } }))
+    const [send] = useMutation(SEND_FRIEND_REQUEST)
+    const [update] = useMutation(UPDATE_FRIENDSHIP)
+    const [retry, setRetry] = useState(0)
+    const revision = useReactiveVar(viewingOnline || tab === 'friends' ? profileAccessRevision : friendshipListsRevision)
+    const request = useMemo<DirectoryRequest>(() => ({ tab, page, searchText, revision, retry }), [tab, page, searchText, revision, retry])
+    const [result, setResult] = useState<DirectoryResult>()
+    // Hide the previous selection immediately, including while a new membership check is pending or fails.
+    const current = result?.request === request ? result : undefined
+    const loading = !current && (tab !== 'search' || !!searchText)
+    const loadError = current?.error
+    const people = current?.people ?? []
     const selected = people.find(person => person.id === selectedId) ?? people[0]
     const showProfilePane = Boolean(selected) || loading
 
     useEffect(() => {
-        refreshExpiredFriendshipLists(client)
-    }, [client, tab, page])
-
-    useEffect(() => {
-        if (!viewingOnline) return
+        if (request.tab === 'search' && !request.searchText) return
         const controller = new AbortController()
-        void getOnlineFriends(client, controller.signal).then(
-            items => {
-                if (!controller.signal.aborted) setOnlineList({ state: 'ready', items })
+        const { signal } = controller
+        const context = { fetchOptions: { signal }, queryDeduplication: false }
+        const load = async (): Promise<DirectoryResult> => {
+            if (request.tab === 'online') {
+                const items = await getOnlineFriends(client, signal)
+                return { request, people: items.map(friendCandidate), hasMore: false }
+            }
+            if (request.tab === 'search') {
+                const { data } = await client.query({
+                    query: SEARCH_FRIEND_CANDIDATES,
+                    variables: { search: request.searchText },
+                    fetchPolicy: 'no-cache',
+                    context,
+                })
+                if (!data) throw new Error('Missing friend candidates')
+                return { request, people: data.getUsersWithPagination.users.filter(person => person.id !== user.id), hasMore: false }
+            }
+            const { data } = await client.query({
+                query: MY_FRIENDSHIPS,
+                variables: { kind: sections[request.tab].kind, page: request.page },
+                fetchPolicy: 'no-cache',
+                context,
+            })
+            if (!data) throw new Error('Missing friends list')
+            const { items, hasMore } = data.myFriendships
+            return { request, people: items.map(friendCandidate), hasMore }
+        }
+        void load().then(
+            next => {
+                if (signal.aborted) return
+                if (request.page > 1 && !next.people.length) setPage(request.page - 1)
+                else setResult(next)
             },
             () => {
-                if (!controller.signal.aborted) setOnlineList({ state: 'error' })
+                if (!signal.aborted) setResult({ request, people: [], hasMore: false, error: true })
             },
         )
-        return () => {
-            controller.abort()
-            setOnlineList({ state: 'loading' })
-        }
-    }, [client, viewingOnline, onlineRevision])
+        return () => controller.abort()
+    }, [client, request, user.id])
 
-    const refresh = async () => {
-        if (viewingOnline) {
-            setOnlineList({ state: 'loading' })
-            setOnlineRevision(revision => revision + 1)
-        } else if (tab !== 'search' || searchText) {
-            await currentQuery.refetch()
-        }
-    }
-    useFriendshipUpdates(async () => {
-        if (tab === 'search' || viewingOnline) await refresh()
-    })
+    const refresh = () => setRetry(value => value + 1)
 
     const switchSection = (next: Section) => {
         setSelectedId(undefined)
@@ -189,7 +198,7 @@ export default function FriendsPage() {
         if (query.length < 2) return
         setSearchText(query)
         switchSection('search')
-        if (tab === 'search' && query === searchText) void search.refetch().catch(() => undefined)
+        if (tab === 'search' && query === searchText) refresh()
     }
 
     const apply = async (person: Person, action: 'SEND' | FriendshipAction) => {
@@ -198,12 +207,7 @@ export default function FriendsPage() {
         try {
             if (action === 'SEND') await send({ variables: { userId: person.id } })
             else if (person.friendship) await update({ variables: { friendshipId: person.friendship.id, action } })
-            invalidateFriendshipLists(client)
-            if (tab === 'search' || viewingOnline) await refresh()
-            else {
-                const { data } = await list.refetch()
-                if (page > 1 && !data?.myFriendships.items.length) setPage(page - 1)
-            }
+            invalidateFriendshipLists(action)
         } catch (error) {
             setActionError(getFriendshipErrorKey(error))
         } finally {
@@ -368,12 +372,7 @@ export default function FriendsPage() {
                                     <Typography variant="bodySmall" tone="secondary" role="alert">
                                         {t('pages.friends.loadError')}
                                     </Typography>
-                                    <Button
-                                        size="compact"
-                                        variant="secondary"
-                                        uppercase={false}
-                                        onClick={() => void refresh().catch(() => undefined)}
-                                    >
+                                    <Button size="compact" variant="secondary" uppercase={false} onClick={refresh}>
                                         {t('pages.friends.retry')}
                                     </Button>
                                 </div>
@@ -412,14 +411,14 @@ export default function FriendsPage() {
                             )}
                         </div>
                     </Scrollbar>
-                    {tab !== 'search' && !viewingOnline && (page > 1 || list.data?.myFriendships.hasMore) && (
+                    {tab !== 'search' && !viewingOnline && (page > 1 || current?.hasMore) && (
                         <div className={styles.pagination}>
                             <TooltipButton as="span" side="top" tooltipText={t('pages.friends.previous')}>
                                 <IconButton
                                     size="compact"
                                     variant="ghost"
                                     aria-label={t('pages.friends.previous')}
-                                    disabled={page === 1 || busy || list.loading}
+                                    disabled={page === 1 || busy || loading}
                                     onClick={() => setPage(current => current - 1)}
                                 >
                                     <MdArrowBack />
@@ -430,7 +429,7 @@ export default function FriendsPage() {
                                     size="compact"
                                     variant="ghost"
                                     aria-label={t('pages.friends.next')}
-                                    disabled={!list.data?.myFriendships.hasMore || busy || list.loading}
+                                    disabled={!current?.hasMore || busy || loading}
                                     onClick={() => setPage(current => current + 1)}
                                 >
                                     <MdArrowForward />
@@ -439,7 +438,7 @@ export default function FriendsPage() {
                         </div>
                     )}
                 </aside>
-                {showProfilePane && <FriendProfile person={selected} viewer={user} />}
+                {showProfilePane && <FriendProfile key={`${selected?.id}:${selected?.friendship?.kind}`} person={selected} viewer={user} />}
             </div>
         </PageLayout>
     )

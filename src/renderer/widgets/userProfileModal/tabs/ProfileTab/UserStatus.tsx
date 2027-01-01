@@ -2,19 +2,20 @@ import { useTranslation } from 'react-i18next'
 import { LuArrowUpRight, LuAudioLines } from 'react-icons/lu'
 
 import { desktopApi } from '@shared/desktop/desktopApi'
-import { getStatus, getStatusColor } from '@shared/lib/userStatus'
+import { getPlayingTrack, getStatus, getStatusColor } from '@shared/lib/userStatus'
 
 import * as styles from '@widgets/userProfileModal/userProfileModal.module.scss'
 
-import type UserInterface from '@entities/user/model/user.interface'
+import type { UserProfile } from '@entities/user/model/user.interface'
 import type { CSSProperties } from 'react'
 
-export default function UserStatus({ userProfile }: { userProfile: UserInterface }) {
+export default function UserStatus({ userProfile }: { userProfile: UserProfile }) {
     const { t } = useTranslation()
-    const { currentTrack, status } = userProfile
-    const style = { '--statusColorProfile': getStatusColor(userProfile, status !== 'online') } as CSSProperties
+    const currentTrack = getPlayingTrack(userProfile)
+    const style = { '--statusColorProfile': getStatusColor(userProfile, !currentTrack && userProfile.status !== 'online') } as CSSProperties
 
-    if (status !== 'online' || currentTrack?.status !== 'playing') {
+    if (!currentTrack) {
+        if (!userProfile.status || userProfile.profileClosed) return null
         const { text, detail } = getStatus(userProfile)
         return (
             <div className={styles.presence} style={style}>

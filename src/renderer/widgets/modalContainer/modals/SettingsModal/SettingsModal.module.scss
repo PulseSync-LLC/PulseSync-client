@@ -100,7 +100,7 @@
 
     flex: 1 1 auto;
 
-    grid-template-columns: 210px minmax(0, 1fr);
+    grid-template-columns: 220px minmax(0, 1fr);
 
     width: 100%;
     min-height: 0;
@@ -117,6 +117,12 @@
     padding: 24px 26px 28px;
 
     overflow-y: auto;
+
+    &[data-section='privacy'] {
+        padding: 0;
+
+        overflow: hidden;
+    }
 }
 
 .searchEmpty {

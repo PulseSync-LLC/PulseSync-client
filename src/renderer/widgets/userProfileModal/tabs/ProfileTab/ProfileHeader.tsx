@@ -11,10 +11,10 @@ import TooltipButton from '@shared/ui/tooltip_button'
 import * as scrollbarStyles from '@shared/ui/PSUI/Scrollbar/Scrollbar.module.scss'
 import * as styles from '@widgets/userProfileModal/userProfileModal.module.scss'
 
-import type UserInterface from '@entities/user/model/user.interface'
+import type { UserProfile } from '@entities/user/model/user.interface'
 
 interface ProfileHeaderProps {
-    userProfile: UserInterface
+    userProfile: UserProfile
     children?: React.ReactNode
 }
 
@@ -23,6 +23,7 @@ const ProfileHeader: React.FC<ProfileHeaderProps> = ({ userProfile, children }) 
     const headerRef = useRef<HTMLDivElement>(null)
     const [allowAnimate, setAllowAnimate] = useState(true)
     const visibleBadges = useMemo(() => getUserBadgesWithSubscription(userProfile), [userProfile])
+    const registered = userProfile.createdAt == null ? null : new Date(userProfile.createdAt)
 
     useEffect(() => {
         const threshold = 380
@@ -85,65 +86,36 @@ const ProfileHeader: React.FC<ProfileHeaderProps> = ({ userProfile, children }) 
                         hash={userProfile.avatarHash}
                         ext={userProfile.avatarType}
                         sizes="84px"
-                        alt="Avatar"
+                        alt=""
                         width="84"
                         height="84"
                         allowAnimate={allowAnimate}
                     />
                     <div className={styles.userInfo}>
-                        <div className={styles.dateCreate}>
+                        {registered && !Number.isNaN(registered.getTime()) ? (
                             <div className={styles.dateCreate}>
-                                {new Date(userProfile.createdAt) <= new Date(2025, 0, 17) ? (
-                                    <TooltipButton
-                                        styleComponent={{
-                                            padding: 0,
-                                            background: 'transparent',
-                                        }}
-                                        tooltipText={
-                                            <div className={styles.dateCreateTooltip}>
-                                                {new Date(userProfile.createdAt).toLocaleString(i18n.language, {
-                                                    year: 'numeric',
-                                                    month: 'long',
-                                                    day: 'numeric',
-                                                    hour: '2-digit',
-                                                    minute: '2-digit',
-                                                    second: '2-digit',
-                                                })}
-                                            </div>
-                                        }
-                                        side="top"
-                                    >
-                                        {t('profile.sinceBeginning')}
-                                    </TooltipButton>
-                                ) : (
-                                    <TooltipButton
-                                        styleComponent={{
-                                            padding: 0,
-                                            background: 'transparent',
-                                        }}
-                                        tooltipText={
-                                            <div className={styles.dateCreateTooltip}>
-                                                {new Date(userProfile.createdAt).toLocaleString(i18n.language, {
-                                                    year: 'numeric',
-                                                    month: 'long',
-                                                    day: 'numeric',
-                                                    hour: '2-digit',
-                                                    minute: '2-digit',
-                                                    second: '2-digit',
-                                                })}
-                                            </div>
-                                        }
-                                        side="top"
-                                    >
-                                        {t('profile.registrationDate')}{' '}
-                                        {new Date(userProfile.createdAt).toLocaleDateString(i18n.language, {
-                                            month: 'long',
-                                            year: 'numeric',
-                                        })}
-                                    </TooltipButton>
-                                )}
+                                <TooltipButton
+                                    styleComponent={{ padding: 0, background: 'transparent' }}
+                                    tooltipText={
+                                        <div className={styles.dateCreateTooltip}>
+                                            {registered.toLocaleString(i18n.language, {
+                                                year: 'numeric',
+                                                month: 'long',
+                                                day: 'numeric',
+                                                hour: '2-digit',
+                                                minute: '2-digit',
+                                                second: '2-digit',
+                                            })}
+                                        </div>
+                                    }
+                                    side="top"
+                                >
+                                    {registered <= new Date(2025, 0, 17)
+                                        ? t('profile.sinceBeginning')
+                                        : `${t('profile.registrationDate')} ${registered.toLocaleDateString(i18n.language, { month: 'long', year: 'numeric' })}`}
+                                </TooltipButton>
                             </div>
-                        </div>
+                        ) : null}
                         <div className={styles.userName}>
                             {userProfile.nickname || t('profile.noNickname')}
                             {visibleBadges.length > 0 && (

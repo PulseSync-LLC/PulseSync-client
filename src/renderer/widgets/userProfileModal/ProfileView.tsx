@@ -12,7 +12,7 @@ import Scrollbar from '@shared/ui/PSUI/Scrollbar'
 
 import * as styles from '@widgets/userProfileModal/profileView.module.scss'
 
-import type UserInterface from '@entities/user/model/user.interface'
+import type { UserProfile } from '@entities/user/model/user.interface'
 
 type ProfileViewProps = {
     profileName: string
@@ -24,11 +24,12 @@ export default function ProfileView({ profileName }: ProfileViewProps) {
 
     // Keep an open profile bound to its owner if a rename arrives over the socket before the mutation returns.
     const [isSelf] = useState(() => isProfileSlugForUser(profileName, user))
-    const { data, loading, error } = useQuery<{ getMeProfile?: UserInterface | null; findUserByName?: UserInterface | null }>(
+    const { data, loading, error } = useQuery<{ getMeProfile?: UserProfile | null; findUserByName?: UserProfile | null }>(
         isSelf ? getMeProfileQuery : getUserProfileQuery,
         {
             variables: isSelf ? undefined : { name: profileName },
             fetchPolicy: 'no-cache',
+            context: { queryDeduplication: false },
             skip: !profileName,
         },
     )
@@ -59,7 +60,7 @@ export default function ProfileView({ profileName }: ProfileViewProps) {
 
     return (
         <Scrollbar className={styles.scrollArea} classNameInner={styles.scrollAreaInner}>
-            <div className={styles.content}>
+            <div className={styles.content} data-closed={userProfile?.profileClosed}>
                 <ProfileTab
                     userProfile={userProfile}
                     loading={loading && !userProfile}

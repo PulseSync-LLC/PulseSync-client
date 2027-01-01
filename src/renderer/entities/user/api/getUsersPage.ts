@@ -4,10 +4,10 @@ import apolloClient from '@shared/api/apolloClient'
 
 import GetAllUsersQuery, { GetUsersFirstPageQuery, GetUsersNextPageQuery } from './getAllUsers.query'
 
-import type UserInterface from '../model/user.interface'
+import type { PublicUser } from '../model/user.interface'
 
 type UsersPagePayload = {
-    users: UserInterface[]
+    users: PublicUser[]
     totalPages?: number
     hasMore?: boolean
     endCursor?: string | null
@@ -61,6 +61,7 @@ export async function getUsersPage(options: UsersPageOptions): Promise<{ payload
                 query: options.includeTotalPages ? GetUsersFirstPageQuery : GetUsersNextPageQuery,
                 variables: { ...variables, page: options.after ? 1 : options.page, after: options.after ?? null },
                 fetchPolicy: 'no-cache',
+                context: { queryDeduplication: false },
             })
             return { payload: result.data?.getUsersWithPagination ?? null, legacy: false }
         } catch (error) {
@@ -68,6 +69,11 @@ export async function getUsersPage(options: UsersPageOptions): Promise<{ payload
         }
     }
 
-    const result = await apolloClient.query<UsersPageData>({ query: GetAllUsersQuery, variables, fetchPolicy: 'no-cache' })
+    const result = await apolloClient.query<UsersPageData>({
+        query: GetAllUsersQuery,
+        variables,
+        fetchPolicy: 'no-cache',
+        context: { queryDeduplication: false },
+    })
     return { payload: result.data?.getUsersWithPagination ?? null, legacy: true }
 }

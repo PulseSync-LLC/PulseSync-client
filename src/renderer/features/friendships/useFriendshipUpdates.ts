@@ -2,16 +2,16 @@ import { useEffect, useRef } from 'react'
 
 import { useNotifications } from '@app/providers/notifications'
 
-export function useFriendshipUpdates(refetch: () => Promise<unknown>, userId?: string) {
+export function useFriendshipUpdates(onUpdate: (type: 'friend.requested' | 'friend.accepted') => void, userId?: string) {
     const { notifications } = useNotifications()
-    const notificationId = notifications.find(
+    const notification = notifications.find(
         item => (item.type === 'friend.requested' || item.type === 'friend.accepted') && (!userId || item.payload?.userId === userId),
-    )?.id
-    const lastSeen = useRef(notificationId)
+    )
+    const lastSeen = useRef(notification?.id)
 
     useEffect(() => {
-        if (!notificationId || notificationId === lastSeen.current) return
-        lastSeen.current = notificationId
-        void refetch().catch(() => undefined)
-    }, [notificationId, refetch])
+        if (!notification || notification.id === lastSeen.current) return
+        lastSeen.current = notification.id
+        if (notification.type === 'friend.accepted' || notification.type === 'friend.requested') onUpdate(notification.type)
+    }, [notification, onUpdate])
 }

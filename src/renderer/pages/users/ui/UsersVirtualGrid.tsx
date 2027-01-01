@@ -7,12 +7,12 @@ import UserCardV2 from '@entities/user/ui/userCardV2'
 
 import * as s from '@pages/users/users.module.scss'
 
-import type UserInterface from '@entities/user/model/user.interface'
+import type { PublicUser } from '@entities/user/model/user.interface'
 import type { Range } from '@tanstack/react-virtual'
 import type { RefObject } from 'react'
 
 interface UsersVirtualGridProps {
-    users: UserInterface[]
+    users: PublicUser[]
     columns: number
     scrollElementRef: RefObject<HTMLDivElement | null>
     scrollMargin: number

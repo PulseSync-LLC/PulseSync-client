@@ -21,4 +21,10 @@
     overflow: auto;
 
     background: var(--surface-primary);
+
+    &[data-closed='true'] {
+        display: grid;
+
+        grid-template-columns: minmax(0, 1fr);
+    }
 }

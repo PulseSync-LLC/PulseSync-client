@@ -11,11 +11,12 @@ import type { ReactNode } from 'react'
 interface AccountPanelProps {
     title: string
     busy: boolean
+    refreshDisabled?: boolean
     onRefresh: () => Promise<void>
     children: ReactNode
 }
 
-export default function AccountPanel({ title, busy, onRefresh, children }: AccountPanelProps) {
+export default function AccountPanel({ title, busy, refreshDisabled, onRefresh, children }: AccountPanelProps) {
     const { t } = useTranslation()
     const id = useId()
     return (
@@ -28,7 +29,8 @@ export default function AccountPanel({ title, busy, onRefresh, children }: Accou
                     size="sm"
                     uppercase={false}
                     icon={<MdRefresh aria-hidden />}
-                    aria-disabled={busy}
+                    disabled={refreshDisabled}
+                    aria-disabled={busy || undefined}
                     onClick={() => {
                         if (!busy) void onRefresh()
                     }}

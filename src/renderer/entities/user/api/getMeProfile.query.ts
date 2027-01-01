@@ -4,6 +4,8 @@ const GET_ME_PROFILE_QUERY = gql`
     query GetMeProfile {
         getMeProfile {
             id
+            profileClosed
+            canViewProfileAddons
             username
             nickname
             createdAt
@@ -25,6 +27,7 @@ const GET_ME_PROFILE_QUERY = gql`
                 expireAt
             }
             status
+            lastOnline
             currentTrack
         }
     }

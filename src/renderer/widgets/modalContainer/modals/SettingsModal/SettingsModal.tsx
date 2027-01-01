@@ -10,6 +10,7 @@ import SettingsNavigation from '@widgets/modalContainer/modals/SettingsModal/com
 import SettingsSection from '@widgets/modalContainer/modals/SettingsModal/components/SettingsSection'
 import { useConnectionRequests } from '@widgets/modalContainer/modals/SettingsModal/model/useConnectionRequests'
 import { useProfileNames } from '@widgets/modalContainer/modals/SettingsModal/model/useProfileNames'
+import { useProfilePrivacy } from '@widgets/modalContainer/modals/SettingsModal/model/useProfilePrivacy'
 import { useSettingsSchema } from '@widgets/modalContainer/modals/SettingsModal/model/useSettingsSchema'
 import { useSettingsActions } from '@features/settings/model/useSettingsActions'
 import userContext from '@entities/user/model/context'
@@ -33,6 +34,7 @@ interface SettingsModalProps {
 }
 
 const ProfileSettings = lazy(() => import('./components/ProfileSettings'))
+const PrivacySettings = lazy(() => import('./components/PrivacySettings'))
 const ConnectionSettings = lazy(() => import('./components/ConnectionSettings'))
 const SessionSettings = lazy(() => import('./components/SessionSettings'))
 
@@ -84,8 +86,12 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ onNavigate }) => {
     const requestedSection = getModalState(Modals.SETTINGS).activeSection
     const activeSection = requestedSection ?? selectedSection
     const profile = useProfileNames()
+    const hasAccount = !isAutonomousMode && user.id !== '-1'
+    const privacy = useProfilePrivacy(isOpen && hasAccount ? user.id : null)
     const connectionRequests = useConnectionRequests()
-    const { dirty, loading, reset } = profile
+    const { reset } = profile
+    const dirty = profile.dirty || privacy.dirty
+    const loading = profile.loading || privacy.status === 'saving'
     const hasDeveloperSection = user?.perms === 'developer' || isDev
     const canOverrideExperiments = user?.perms === 'developer' && !isAutonomousMode
     const actions = useSettingsActions(isOpen)
@@ -159,14 +165,14 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ onNavigate }) => {
         canOverrideExperiments,
         hasDeveloperSection,
         isLocalDev,
-        accountSettings:
-            !isAutonomousMode && user.id !== '-1'
-                ? {
-                      profile: <ProfileSettings names={profile} />,
-                      connections: <ConnectionSettings requests={connectionRequests} />,
-                      sessions: <SessionSettings onCurrentClosed={handleCurrentClosed} />,
-                  }
-                : null,
+        accountSettings: hasAccount
+            ? {
+                  profile: <ProfileSettings names={profile} />,
+                  privacy: <PrivacySettings privacy={privacy} />,
+                  connections: <ConnectionSettings requests={connectionRequests} />,
+                  sessions: <SessionSettings onCurrentClosed={handleCurrentClosed} />,
+              }
+            : null,
         onNavigate: requestClose,
         onUpdateDeveloperSetting: updateDeveloperSetting,
     })
@@ -227,7 +233,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ onNavigate }) => {
                     categories={visibleCategories}
                     onSelect={setSelectedSection}
                 />
-                <main key={displayedSection?.id} className={styles.content}>
+                <main key={displayedSection?.id} className={styles.content} data-section={displayedSection?.id}>
                     {displayedSection ? (
                         <SettingsSection section={displayedSection} />
                     ) : (

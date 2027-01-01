@@ -1,3 +1,59 @@
+.closedProfile {
+    box-sizing: border-box;
+    display: flex;
+
+    flex-direction: column;
+
+    gap: 18px;
+
+    align-items: center;
+    justify-content: center;
+
+    min-height: 100%;
+
+    padding: 64px 24px;
+
+    font-size: 15px;
+
+    color: var(--text-secondary);
+
+    text-align: center;
+    overflow-wrap: anywhere;
+
+    h2,
+    p {
+        margin: 0;
+
+        color: var(--text-primary);
+    }
+
+    h2 {
+        margin-bottom: 4px;
+
+        font-size: 26px;
+        font-weight: 800;
+    }
+
+    .profileRelationshipActions {
+        justify-content: center;
+    }
+}
+
+.closedIcon {
+    display: grid;
+
+    place-items: center;
+
+    width: 76px;
+    height: 76px;
+
+    color: var(--text-primary);
+
+    background: var(--surface-secondary);
+    border: 1px solid var(--border);
+    border-radius: 50%;
+}
+
 .profileMetaContainer {
     display: flex;
 
@@ -339,7 +395,9 @@ button.track {
         .openTrack {
             translate: 0;
 
-            transition: color 180ms ease, translate 180ms ease-out;
+            transition:
+                color 180ms ease,
+                translate 180ms ease-out;
         }
 
         &:is(:hover, :focus-visible) .openTrack {

@@ -1,5 +1,6 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
+import { useReactiveVar } from '@apollo/client/react'
 import cn from 'clsx'
 import debounce from 'lodash.debounce'
 import { useTranslation } from 'react-i18next'
@@ -9,6 +10,7 @@ import { useModalContext } from '@app/providers/modal'
 import { getUserGridMetrics, SORT_FIELDS, sortUsers, USER_CARD_HEIGHT, USER_CARD_MIN_WIDTH } from '@pages/users/model/userList'
 import UsersVirtualGrid from '@pages/users/ui/UsersVirtualGrid'
 import PageLayout from '@widgets/layout/PageLayout'
+import { profileAccessRevision } from '@features/friendships/api'
 import { getUsersPage } from '@entities/user/api/getUsersPage'
 import UserContext from '@entities/user/model/context'
 import { getBannerMediaUrls } from '@shared/lib/mediaVariants'
@@ -20,7 +22,7 @@ import toast from '@shared/ui/toast'
 
 import * as s from '@pages/users/users.module.scss'
 
-import type UserInterface from '@entities/user/model/user.interface'
+import type { PublicUser } from '@entities/user/model/user.interface'
 import type { SortState, UserGridMetrics } from '@pages/users/model/userList'
 
 type UsersTrayState = { search: string; sorting: SortState }
@@ -41,7 +43,13 @@ function isUsersTrayState(value: unknown): value is UsersTrayState {
 }
 
 export default function UsersPage() {
+    const { user } = useContext(UserContext)
+    return <UsersDirectory key={user.id} />
+}
+
+function UsersDirectory() {
     const INITIAL_SHIMMER_FADE_MS = 180
+    const accessRevision = useReactiveVar(profileAccessRevision)
     const { user } = useContext(UserContext)
     const [remembered] = useState(() => readTrayPageState('users', user.id, isUsersTrayState))
     const [restoringScroll, setRestoringScroll] = useState(Boolean(remembered?.scrollTop))
@@ -49,7 +57,7 @@ export default function UsersPage() {
     const [loading, setLoading] = useState(true)
     const [isFetchingMore, setIsFetchingMore] = useState(false)
     const [hasLoadMoreError, setHasLoadMoreError] = useState(false)
-    const [users, setUsers] = useState<UserInterface[]>([])
+    const [users, setUsers] = useState<PublicUser[]>([])
     const { id, username, nickname, avatarHash, avatarType, bannerHash, bannerType } = user
     const displayedUsers = useMemo(() => {
         const index = users.findIndex(item => item.id === id)
@@ -183,7 +191,7 @@ export default function UsersPage() {
                 legacyPaginationRef.current = legacy
 
                 if (payload) {
-                    const raw: UserInterface[] = Array.isArray(payload.users) ? payload.users : []
+                    const raw: PublicUser[] = Array.isArray(payload.users) ? payload.users : []
                     const nextUsers = sortUsers(raw, sorting_)
                     endCursorRef.current = payload.endCursor ?? null
                     setHasMore(typeof payload.hasMore === 'boolean' ? payload.hasMore : page_ < (payload.totalPages || 1))
@@ -191,8 +199,9 @@ export default function UsersPage() {
                     setUsers(prevUsers => {
                         if (mode !== 'append') return nextUsers
 
-                        const knownIds = new Set(prevUsers.map(user => user.id))
-                        return [...prevUsers, ...nextUsers.filter(user => !knownIds.has(user.id))]
+                        const byId = new Map(prevUsers.map(user => [user.id, user]))
+                        for (const user of nextUsers) byId.set(user.id, user)
+                        return [...byId.values()]
                     })
                     setMaxPages(previous => Math.max(page_, payload.totalPages ?? previous))
                     setPage(page_)
@@ -312,7 +321,7 @@ export default function UsersPage() {
             if (timeout !== null) window.clearTimeout(timeout)
             queryKeyRef.current += 1
         }
-    }, [clearInitialShimmerTimers, fetchUsers, perPage, search, sorting])
+    }, [accessRevision, clearInitialShimmerTimers, fetchUsers, perPage, search, sorting])
 
     useEffect(() => {
         return () => {
@@ -428,11 +437,11 @@ export default function UsersPage() {
         [pt],
     )
 
-    const [bannerUser, setBannerUser] = useState<UserInterface | null>(null)
+    const [bannerUser, setBannerUser] = useState<PublicUser | null>(null)
 
     useEffect(() => {
         let cancelled = false
-        const usersWithBanner = users.filter(u => u.bannerHash)
+        const usersWithBanner = users.filter(u => !u.profileClosed && u.bannerHash)
 
         const loadBanner = (urls: string[], onSuccess: (url: string) => void, onError: () => void) => {
             const tryLoad = (idx: number) => {
@@ -456,7 +465,7 @@ export default function UsersPage() {
             tryLoad(0)
         }
 
-        const checkBanner = (list: UserInterface[], idx = 0) => {
+        const checkBanner = (list: PublicUser[], idx = 0) => {
             if (idx >= list.length) {
                 if (!cancelled) setBannerUser(null)
                 return
@@ -514,7 +523,7 @@ export default function UsersPage() {
                     onMouseEnter={() => setIsHeaderHovered(true)}
                     onMouseLeave={() => setIsHeaderHovered(false)}
                 >
-                    {bannerUser && (
+                    {bannerUser && users.includes(bannerUser) && (
                         <>
                             <Banner
                                 className={s.headerBannerImage}

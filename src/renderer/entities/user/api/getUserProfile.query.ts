@@ -4,6 +4,8 @@ const GET_USER_PROFILE_QUERY = gql`
     query GetUserProfile($name: String!) {
         findUserByName(name: $name) {
             id
+            profileClosed
+            canViewProfileAddons
             username
             nickname
             createdAt
@@ -25,6 +27,7 @@ const GET_USER_PROFILE_QUERY = gql`
                 expireAt
             }
             status
+            lastOnline
             currentTrack
         }
     }

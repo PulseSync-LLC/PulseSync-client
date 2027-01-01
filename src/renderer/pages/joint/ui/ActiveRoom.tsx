@@ -168,6 +168,7 @@ export default function ActiveRoom({ room, busy, roomFull, run, inviteCode, expi
                 actions={
                     canInviteFriends && (
                         <RoomInviteMenu
+                            key={userId}
                             disabled={disabled || roomFull}
                             participants={room.participants}
                             onInviteFriend={id => run({ type: 'inviteFriendToRoom', roomId: room.roomId, userId: id })}

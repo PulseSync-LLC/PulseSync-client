@@ -2,21 +2,21 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 
 import cn from 'clsx'
 import { useTranslation } from 'react-i18next'
-import { MdNightsStay, MdPower, MdPowerOff } from 'react-icons/md'
+import { MdHeadphones, MdLockOutline, MdNightsStay, MdPower, MdPowerOff } from 'react-icons/md'
 
 import { getUserBadgesWithSubscription } from '@entities/user/lib/userBadges'
 import { getProfileSlug } from '@shared/lib/profileSlug'
 import { staticAsset } from '@shared/lib/staticAssets'
-import { getStatusColor } from '@shared/lib/userStatus'
+import { getPlayingTrack, getStatus, getStatusColor } from '@shared/lib/userStatus'
 import { Avatar, Banner } from '@shared/ui/PSUI/Image'
 import TooltipButton from '@shared/ui/tooltip_button'
 
 import * as styles from '@entities/user/ui/userCardV2/userCard.module.scss'
 
-import type UserInterface from '@entities/user/model/user.interface'
+import type { PublicUser } from '@entities/user/model/user.interface'
 
 interface UserCardProps {
-    user: Partial<UserInterface>
+    user: PublicUser
     onClick: (profileSlug: string) => void
     animationsEnabledRef: React.MutableRefObject<boolean>
     scrollDirectionRef: React.MutableRefObject<'up' | 'down'>
@@ -110,12 +110,16 @@ const UserCardV2: React.FC<UserCardProps> = ({ user, onClick, animationsEnabledR
     const observerOptions = useMemo<IntersectionObserverInit>(() => ({ threshold: 0.1 }), [])
     const visibilityState = useIntersectionObserver(containerRef, animationsEnabledRef, scrollDirectionRef, eagerVisible, observerOptions)
 
-    const statusColor = getStatusColor(user as UserInterface)
-    const statusColorDark = getStatusColor(user as UserInterface, true)
-    const typedUser = user as UserInterface
-    const profileSlug = getProfileSlug(typedUser)
-
-    const sortedBadges = useMemo(() => getUserBadgesWithSubscription(typedUser).sort((a, b) => (b.level ?? 0) - (a.level ?? 0)), [typedUser])
+    const profileSlug = getProfileSlug(user)
+    const privateStatus = user.profileClosed || !user.status
+    const listening = getPlayingTrack(user)
+    const inactive = !privateStatus && isInactive(Number(user.lastOnline))
+    const statusColor = inactive || (privateStatus && !listening) ? 'var(--text-secondary)' : getStatusColor(user)
+    const statusColorDark = getStatusColor(user, true)
+    const sortedBadges = useMemo(
+        () => (user.profileClosed ? [] : getUserBadgesWithSubscription(user).sort((a, b) => (b.level ?? 0) - (a.level ?? 0))),
+        [user],
+    )
 
     return (
         <div ref={containerRef} style={{ width: '100%', height: '150px' }} aria-hidden={!visibilityState.isIntersecting}>
@@ -139,8 +143,8 @@ const UserCardV2: React.FC<UserCardProps> = ({ user, onClick, animationsEnabledR
                     <div className={styles.topSection}>
                         <Banner
                             className={styles.bannerImage}
-                            hash={typedUser.bannerHash}
-                            ext={typedUser.bannerType}
+                            hash={user.bannerHash}
+                            ext={user.bannerType}
                             sizes="360px"
                             alt=""
                             allowAnimate={isHovered}
@@ -149,10 +153,10 @@ const UserCardV2: React.FC<UserCardProps> = ({ user, onClick, animationsEnabledR
                         <Avatar
                             loading="lazy"
                             className={styles.userAvatar}
-                            hash={typedUser.avatarHash}
-                            ext={typedUser.avatarType}
+                            hash={user.avatarHash}
+                            ext={user.avatarType}
                             sizes="60px"
-                            alt={user.username}
+                            alt=""
                             allowAnimate={isHovered}
                         />
                         <div className={styles.userInfo}>
@@ -167,28 +171,29 @@ const UserCardV2: React.FC<UserCardProps> = ({ user, onClick, animationsEnabledR
                                     ))}
                                 </div>
                             )}
-                            <div className={styles.nickname}>{user.nickname}</div>
+                            <div className={styles.nickname}>{user.nickname || user.username}</div>
                         </div>
                     </div>
                     <div className={styles.bottomSection}>
-                        <div
-                            className={styles.statusText}
-                            style={{
-                                color: isInactive(Number(user.lastOnline)) ? 'var(--text-muted)' : 'var(--statusColorProfile)',
-                            }}
-                        >
-                            {isInactive(Number(user.lastOnline))
-                                ? t('userStatus.inactive')
-                                : typedUser.status === 'online'
-                                  ? t('userStatus.online')
-                                  : t('userStatus.offline')}
+                        <div className={styles.statusText}>
+                            {privateStatus
+                                ? getStatus(user).text
+                                : inactive
+                                  ? t('userStatus.inactive')
+                                  : t(user.status === 'online' ? 'userStatus.online' : 'userStatus.offline')}
                         </div>
-                        {isInactive(Number(user.lastOnline)) ? (
-                            <MdNightsStay className={styles.statusIcon} style={{ color: 'var(--text-muted)' }} />
-                        ) : typedUser.status === 'online' ? (
-                            <MdPower className={styles.statusIcon} />
+                        {privateStatus ? (
+                            listening ? (
+                                <MdHeadphones className={styles.statusIcon} aria-hidden="true" />
+                            ) : (
+                                <MdLockOutline className={styles.statusIcon} aria-hidden="true" />
+                            )
+                        ) : inactive ? (
+                            <MdNightsStay className={styles.statusIcon} aria-hidden="true" />
+                        ) : user.status === 'online' ? (
+                            <MdPower className={styles.statusIcon} aria-hidden="true" />
                         ) : (
-                            <MdPowerOff className={styles.statusIcon} />
+                            <MdPowerOff className={styles.statusIcon} aria-hidden="true" />
                         )}
                     </div>
                 </div>

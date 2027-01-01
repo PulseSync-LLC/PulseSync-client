@@ -135,6 +135,33 @@
         "resetToDefault": "Reset to default"
     },
     "settingsModal": {
+        "privacy": {
+            "closed": "Private profile",
+            "description": "When your profile is private, even friends see only your display name and username. Friend requests still work. You always see your full profile.",
+            "visibility": "Who can see your profile details",
+            "paused": "Who can see your details when you reopen your profile",
+            "fields": {
+                "avatar": "Avatar",
+                "banner": "Banner",
+                "presence": "Online status and last seen",
+                "currentTrack": "Current track",
+                "badges": "Badges and subscription",
+                "details": "Registration date",
+                "addons": "Published add-ons"
+            },
+            "hints": {
+                "currentTrack": "Sharing your track can reveal that you’re online even if your status is hidden.",
+                "addons": "Only affects your profile. Add-ons stay in the catalog."
+            },
+            "audience": {
+                "EVERYONE": "Everyone",
+                "FRIENDS": "Friends",
+                "ONLY_ME": "Only me"
+            },
+            "loadError": "Could not load privacy settings. Select Refresh to try again.",
+            "saveError": "Could not save your settings. Please try again.",
+            "saved": "Settings saved"
+        },
         "connections": {
             "description": "Use your linked accounts to sign in to PulseSync.",
             "yandex": "Yandex",
@@ -241,6 +268,7 @@
             "startup": "Startup and tray",
             "account": "Account",
             "profile": "Profile",
+            "privacy": "Privacy",
             "connections": "Connections",
             "sessions": "Sessions",
             "subscriptionAndCloud": "Subscription and cloud",
@@ -1620,6 +1648,8 @@
         }
     },
     "profile": {
+        "closed": "Private profile",
+        "statusHidden": "Status hidden",
         "addons": {
             "title": "Published add-ons",
             "downloads_one": "{{count, number}} download",
@@ -1651,7 +1681,7 @@
             "nicknameInvalid": "Enter a display name between 1 and 64 characters long.",
             "saveFailed": "Could not save your profile. Please try again.",
             "saved": "Profile updated",
-            "discardPrompt": "Close settings without saving your profile name changes?",
+            "discardPrompt": "Close settings without saving your account changes?",
             "discard": "Discard changes",
             "crop": {
                 "avatar": "Crop avatar",

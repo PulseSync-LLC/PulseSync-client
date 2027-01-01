@@ -11,6 +11,7 @@ import {
     MdInsights,
     MdLaunch,
     MdLink,
+    MdLockOutline,
     MdMusicNote,
     MdScience,
     MdSettings,
@@ -19,6 +20,8 @@ import {
     MdVideocam,
     MdWidgets,
 } from 'react-icons/md'
+
+import { privacyFields } from '@entities/user/api/profilePrivacy'
 
 import type SettingsInterface from '@entities/settings/model/settings.interface'
 import type { useSettingsActions } from '@features/settings/model/useSettingsActions'
@@ -36,7 +39,7 @@ interface UseSettingsSchemaOptions {
     canOverrideExperiments: boolean
     hasDeveloperSection: boolean
     isLocalDev: boolean
-    accountSettings: { profile: ReactNode; connections: ReactNode; sessions: ReactNode } | null
+    accountSettings: { profile: ReactNode; privacy: ReactNode; connections: ReactNode; sessions: ReactNode } | null
     onNavigate: (path: string) => void
     onUpdateDeveloperSetting: (setting: DeveloperSetting, checked: boolean) => void
 }
@@ -265,6 +268,18 @@ export function useSettingsSchema({
                                   t('profile.settings.changeBanner'),
                               ].join(' '),
                               content: { kind: 'custom', node: accountSettings.profile },
+                          } satisfies SettingsSectionSchema,
+                          {
+                              id: 'privacy',
+                              icon: MdLockOutline,
+                              label: t('settingsModal.sections.privacy'),
+                              title: t('settingsModal.sections.privacy'),
+                              searchLabel: [
+                                  t('settingsModal.privacy.closed'),
+                                  t('settingsModal.privacy.visibility'),
+                                  ...privacyFields.map(field => t(`settingsModal.privacy.fields.${field}`)),
+                              ].join(' '),
+                              content: { kind: 'custom', node: accountSettings.privacy },
                           } satisfies SettingsSectionSchema,
                           {
                               id: 'connections',

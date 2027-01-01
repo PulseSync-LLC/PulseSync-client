@@ -14,6 +14,7 @@ import getUserProfileQuery from '@entities/user/api/getUserProfile.query'
 import { desktopApi } from '@shared/desktop/desktopApi'
 import { getAvatarMediaUrls } from '@shared/lib/mediaVariants'
 import { getProfileSlug } from '@shared/lib/profileSlug'
+import { getPlayingTrack } from '@shared/lib/userStatus'
 import { Banner } from '@shared/ui/PSUI/Image'
 import Scrollbar from '@shared/ui/PSUI/Scrollbar'
 import TooltipButton from '@shared/ui/tooltip_button'
@@ -23,6 +24,7 @@ import FriendRoomRequestButton from './FriendRoomRequestButton'
 import * as styles from './friends.module.scss'
 
 import type UserInterface from '@entities/user/model/user.interface'
+import type { UserProfile } from '@entities/user/model/user.interface'
 import type { FriendCandidate } from '@features/friendships/api'
 
 export default function FriendProfile({ person, viewer }: { person?: FriendCandidate; viewer: UserInterface }) {
@@ -30,19 +32,19 @@ export default function FriendProfile({ person, viewer }: { person?: FriendCandi
     const { Modals, openModal } = useModalContext()
     const scrollRef = useRef<HTMLDivElement>(null)
     const profileName = person ? getProfileSlug(person) : ''
-    const { data, loading, error, refetch } = useQuery<{ findUserByName: UserInterface | null }, { name: string }>(
+    const { data, loading, error, refetch } = useQuery<{ findUserByName: UserProfile | null }, { name: string }>(
         getUserProfileQuery,
-        person ? { variables: { name: profileName }, fetchPolicy: 'cache-and-network' } : skipToken,
+        person ? { variables: { name: profileName }, fetchPolicy: 'no-cache', context: { queryDeduplication: false } } : skipToken,
     )
     const candidate = data?.findUserByName
     const profile = person && candidate?.id === person.id ? candidate : null
     const pending = !person || (loading && !profile)
     const name = profile?.nickname || person?.nickname || profile?.username || person?.username || t('pages.friends.loading')
-    const avatar = getAvatarMediaUrls({ hash: profile?.avatarHash || person?.avatarHash, ext: profile?.avatarType || person?.avatarType })
-    const registered = profile?.createdAt == null ? null : new Date(profile.createdAt)
+    const avatar = getAvatarMediaUrls({ hash: profile?.avatarHash, ext: profile?.avatarType })
+    const registered = profile?.profileClosed || profile?.createdAt == null ? null : new Date(profile.createdAt)
     const isOnline = profile?.status === 'online'
-    const presenceLabel = profile ? t(isOnline ? 'userStatus.online' : 'userStatus.offline') : null
-    const track = isOnline && profile.currentTrack?.status === 'playing' ? profile.currentTrack : null
+    const presenceLabel = profile?.status && !profile.profileClosed ? t(isOnline ? 'userStatus.online' : 'userStatus.offline') : null
+    const track = profile ? getPlayingTrack(profile) : null
     const albumId = track?.albums?.[0]?.id
     const trackUrl =
         track?.realId && albumId && track.trackSource !== 'UGC'
@@ -156,7 +158,7 @@ export default function FriendProfile({ person, viewer }: { person?: FriendCandi
                             role={person.friendship?.kind === 'INCOMING' ? 'group' : undefined}
                             aria-label={person.friendship?.kind === 'INCOMING' ? t('pages.friends.actionsFor', { name }) : undefined}
                         >
-                            {person.friendship?.kind === 'FRIENDS' ? (
+                            {person.friendship?.kind === 'FRIENDS' && !profile?.profileClosed ? (
                                 <FriendRoomRequestButton key={person.id} userId={person.id} />
                             ) : (
                                 <FriendButton userProfile={person} user={viewer} initialFriendship={person.friendship} />
@@ -165,6 +167,11 @@ export default function FriendProfile({ person, viewer }: { person?: FriendCandi
                     )}
                 </header>
                 <div className={styles.profileDetails}>
+                    {profile?.profileClosed && (
+                        <Typography variant="body" tone="secondary">
+                            {t('profile.closed')}
+                        </Typography>
+                    )}
                     {track && (
                         <div className={styles.track}>
                             <span className={styles.trackIcon} aria-hidden="true">

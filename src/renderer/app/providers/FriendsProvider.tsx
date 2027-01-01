@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react'
 
-import { skipToken, useApolloClient, useQuery } from '@apollo/client/react'
+import { skipToken, useQuery } from '@apollo/client/react'
 
 import { CLIENT_EXPERIMENTS, useExperiments } from '@app/providers/experiments'
 import { FRIENDS_AVAILABLE, invalidateFriendshipLists } from '@features/friendships/api'
@@ -15,11 +15,10 @@ export const useFriends = () => useContext(FriendsContext)
 
 export default function FriendsProvider({ children }: PropsWithChildren) {
     const { user, isAutonomousMode } = useContext(UserContext)
-    const client = useApolloClient()
     const { isExperimentEnabled, loading: experimentsLoading } = useExperiments()
     const enabled = !experimentsLoading && !isAutonomousMode && user.id !== '-1' && isExperimentEnabled(CLIENT_EXPERIMENTS.ClientFriends, false)
     const { data, error, loading } = useQuery(FRIENDS_AVAILABLE, enabled ? { fetchPolicy: 'no-cache' } : skipToken)
-    useFriendshipUpdates(async () => invalidateFriendshipLists(client))
+    useFriendshipUpdates(type => invalidateFriendshipLists(type === 'friend.accepted' ? 'ACCEPT' : 'SEND'))
 
     return (
         <FriendsContext.Provider
