@@ -1,0 +1,116 @@
+.card {
+    padding: 16px;
+
+    container-type: inline-size;
+
+    color: var(--text-primary);
+
+    background: var(--surface-secondary);
+    border-radius: 16px;
+
+    h3 {
+        margin: 0 0 4px;
+
+        font-size: 16px;
+        font-weight: 700;
+    }
+
+    p {
+        margin: 0;
+
+        font-size: 14px;
+
+        line-height: 1.4;
+
+        color: var(--text-secondary);
+
+        overflow-wrap: anywhere;
+    }
+
+    form {
+        display: grid;
+
+        grid-template-columns: minmax(0, 1fr);
+
+        gap: 8px;
+
+        margin-top: 16px;
+    }
+
+    label {
+        font-size: 14px;
+        font-weight: 700;
+    }
+
+    input {
+        user-select: text;
+    }
+
+    .error {
+        color: color-mix(in srgb, var(--danger) 64%, var(--text-primary));
+    }
+}
+
+.header,
+.actions,
+.choices {
+    display: flex;
+
+    flex-wrap: wrap;
+
+    gap: 8px;
+
+    align-items: center;
+}
+
+.header {
+    justify-content: space-between;
+
+    > div {
+        flex: 1;
+
+        min-width: 0;
+    }
+
+    p {
+        user-select: text;
+    }
+}
+
+.choices button {
+    padding: 6px 10px;
+
+    font: inherit;
+    font-size: 13px;
+
+    color: var(--text-primary);
+
+    overflow-wrap: anywhere;
+
+    cursor: pointer;
+
+    background: var(--surface-tertiary);
+    border: 0;
+    border-radius: 8px;
+
+    &:hover:not(:disabled) {
+        background: var(--surface-primary);
+    }
+
+    &:focus-visible {
+        outline: 2px solid var(--focus-ring);
+        outline-offset: 2px;
+    }
+}
+
+.actions {
+    justify-content: flex-end;
+
+    margin-top: 6px;
+}
+
+@container (width < 400px) {
+    .actions > button {
+        width: 100%;
+    }
+}

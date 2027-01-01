@@ -1,4 +1,4 @@
-import { useContext, useMemo } from 'react'
+import { useContext, useMemo, useState } from 'react'
 
 import { useQuery } from '@apollo/client/react'
 import { useTranslation } from 'react-i18next'
@@ -22,7 +22,8 @@ export default function ProfileView({ profileName }: ProfileViewProps) {
     const { user, socketConnected } = useContext(userContext)
     const { t } = useTranslation()
 
-    const isSelf = isProfileSlugForUser(profileName, user)
+    // Keep an open profile bound to its owner if a rename arrives over the socket before the mutation returns.
+    const [isSelf] = useState(() => isProfileSlugForUser(profileName, user))
     const { data, loading, error } = useQuery<{ getMeProfile?: UserInterface | null; findUserByName?: UserInterface | null }>(
         isSelf ? getMeProfileQuery : getUserProfileQuery,
         {
@@ -33,7 +34,7 @@ export default function ProfileView({ profileName }: ProfileViewProps) {
     )
     const payload = (isSelf ? data?.getMeProfile : data?.findUserByName) ?? null
     const userProfile = useMemo(() => {
-        if (!payload || !isSelf || user.id === '-1' || payload.id !== user.id) return payload
+        if (!payload || user.id === '-1' || payload.id !== user.id) return payload
 
         const liveStatus = socketConnected ? 'online' : user.status || payload.status
         const liveLastOnline = user.lastOnline || payload.lastOnline
@@ -54,7 +55,7 @@ export default function ProfileView({ profileName }: ProfileViewProps) {
             hasSupporterBadge: user.hasSupporterBadge,
             active: user.active,
         }
-    }, [isSelf, payload, socketConnected, user])
+    }, [payload, socketConnected, user])
 
     return (
         <Scrollbar className={styles.scrollArea} classNameInner={styles.scrollAreaInner}>
@@ -63,7 +64,6 @@ export default function ProfileView({ profileName }: ProfileViewProps) {
                     userProfile={userProfile}
                     loading={loading && !userProfile}
                     error={error ? error.message || t('profile.errors.loadFailed') : null}
-                    profileName={profileName}
                 />
             </div>
         </Scrollbar>

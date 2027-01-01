@@ -1,0 +1,98 @@
+.editor {
+    display: grid;
+
+    grid-template-columns: minmax(0, 1fr);
+
+    gap: 12px;
+
+    color: var(--text-primary);
+
+    :is(input, button):focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 3px;
+    }
+}
+
+.stage {
+    position: relative;
+
+    height: clamp(180px, 42vh, 320px);
+
+    overflow: hidden;
+
+    background: var(--surface-primary);
+    border-radius: 12px;
+
+    &:has(:focus-visible) {
+        outline: 2px solid var(--accent);
+        outline-offset: 3px;
+    }
+}
+
+// Global stretch sizing otherwise limits the centered crop area to half the image width.
+.cropArea {
+    max-width: none;
+}
+
+.hint,
+.error {
+    margin: 0;
+
+    font-size: 14px;
+
+    line-height: 1.4;
+
+    color: var(--text-secondary);
+}
+
+.error {
+    color: color-mix(in srgb, var(--danger) 64%, var(--text-primary));
+}
+
+.zoom {
+    display: grid;
+
+    grid-template-columns: auto minmax(0, 1fr) 5ch;
+
+    gap: 12px;
+
+    align-items: center;
+
+    font-size: 14px;
+    font-weight: 700;
+
+    input {
+        width: 100%;
+        min-width: 0;
+        height: 32px;
+
+        margin: 0;
+
+        accent-color: var(--accent);
+
+        &:enabled {
+            cursor: pointer;
+        }
+    }
+
+    span {
+        font-variant-numeric: tabular-nums;
+
+        text-align: right;
+    }
+}
+
+.actions {
+    display: grid;
+
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+
+    gap: 12px;
+
+    > button {
+        box-sizing: border-box;
+
+        width: 100%;
+        min-width: 0;
+    }
+}

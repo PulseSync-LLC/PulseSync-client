@@ -1,6 +1,6 @@
 import { BrowserWindow } from 'electron'
 
-import { isSettingsDeepLinkSection } from '@common/settingsDeepLink'
+import { isConnectionResult, isSettingsDeepLinkSection } from '@common/settingsDeepLink'
 import RendererEvents from '@common/types/rendererEvents'
 
 import logger from '../../../shared/logger'
@@ -45,6 +45,7 @@ export default async function settingsCommand(context: DeeplinkCommandContext): 
             activeSection,
             modalName: 'SETTINGS',
         }
+        if (activeSection === 'connections' && isConnectionResult(context.args[1])) payload.connectionResult = context.args[1]
         targetWindow.webContents.send(RendererEvents.OPEN_MODAL, payload)
         logger.main.info(`Opened settings from deeplink: ${activeSection}`)
     }

@@ -50,6 +50,12 @@ export default function UsersPage() {
     const [isFetchingMore, setIsFetchingMore] = useState(false)
     const [hasLoadMoreError, setHasLoadMoreError] = useState(false)
     const [users, setUsers] = useState<UserInterface[]>([])
+    const { id, username, nickname, avatarHash, avatarType, bannerHash, bannerType } = user
+    const displayedUsers = useMemo(() => {
+        const index = users.findIndex(item => item.id === id)
+        if (index === -1) return users
+        return users.with(index, { ...users[index], username, nickname, avatarHash, avatarType, bannerHash, bannerType })
+    }, [users, id, username, nickname, avatarHash, avatarType, bannerHash, bannerType])
     const [page, setPage] = useState(1)
     const [maxPages, setMaxPages] = useState(1)
     const [hasMore, setHasMore] = useState(false)
@@ -569,7 +575,7 @@ export default function UsersPage() {
                         <>
                             <div className={s.initialContentShell}>
                                 <UsersVirtualGrid
-                                    users={users}
+                                    users={displayedUsers}
                                     columns={effectiveGridMetrics.columns}
                                     scrollElementRef={containerRef}
                                     scrollMargin={gridScrollMargin}

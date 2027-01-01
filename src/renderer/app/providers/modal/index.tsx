@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 
-import { isSettingsDeepLinkSection } from '@common/settingsDeepLink'
+import { isConnectionResult, isSettingsDeepLinkSection } from '@common/settingsDeepLink'
 import { Modals } from '@app/providers/modal/modals'
 import { desktopApi } from '@shared/desktop/desktopApi'
 
@@ -127,12 +127,19 @@ export const ModalProvider: React.FC<ModalProviderProps> = ({ children }) => {
                 return false
             }
 
-            const { activeSection, modalName } = payload as { activeSection?: unknown; modalName?: unknown }
+            const { activeSection, modalName, connectionResult } = payload as {
+                activeSection?: unknown
+                modalName?: unknown
+                connectionResult?: unknown
+            }
             if (modalName !== Modals.SETTINGS || !isSettingsDeepLinkSection(activeSection)) {
                 return false
             }
 
-            openModal(Modals.SETTINGS, { activeSection })
+            openModal(Modals.SETTINGS, {
+                activeSection,
+                connectionResult: activeSection === 'connections' && isConnectionResult(connectionResult) ? connectionResult : undefined,
+            })
             return true
         },
         [openModal, openModalByName],

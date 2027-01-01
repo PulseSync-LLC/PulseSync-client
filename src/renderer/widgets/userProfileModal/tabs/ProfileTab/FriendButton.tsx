@@ -5,8 +5,8 @@ import { Button } from '@pulsesync/uikit/actions'
 import { useTranslation } from 'react-i18next'
 import { MdPersonAdd, MdSettings } from 'react-icons/md'
 
-import config from '@common/appConfig'
 import { useFriends } from '@app/providers/FriendsProvider'
+import { useModalContext } from '@app/providers/modal'
 import {
     FRIENDSHIP,
     getFriendshipErrorKey,
@@ -16,8 +16,6 @@ import {
     UPDATE_FRIENDSHIP,
 } from '@features/friendships/api'
 import { useFriendshipUpdates } from '@features/friendships/useFriendshipUpdates'
-import { desktopApi } from '@shared/desktop/desktopApi'
-import { isProfileSlugForUser } from '@shared/lib/profileSlug'
 
 import * as styles from '@widgets/userProfileModal/userProfileModal.module.scss'
 
@@ -93,19 +91,22 @@ function ProfileRelationship({ userId, initialFriendship }: { userId: string; in
 export default function FriendButton({
     userProfile,
     user,
-    profileName,
     initialFriendship,
 }: {
     userProfile: Pick<UserInterface, 'id'>
     user: UserInterface
-    profileName: string
     initialFriendship?: Friendship | null
 }) {
     const { t } = useTranslation()
     const { available } = useFriends()
-    if (userProfile.id === user.id || isProfileSlugForUser(profileName, user)) {
+    const { Modals, openModal } = useModalContext()
+    if (userProfile.id === user.id && user.id !== '-1') {
         return (
-            <Button icon={<MdSettings />} uppercase={false} onClick={() => void desktopApi.system.openExternal(`${config.WEBSITE_URL}/settings`)}>
+            <Button
+                icon={<MdSettings aria-hidden="true" />}
+                uppercase={false}
+                onClick={() => openModal(Modals.SETTINGS, { activeSection: 'profile' })}
+            >
                 {t('profile.friendButton.editProfile')}
             </Button>
         )

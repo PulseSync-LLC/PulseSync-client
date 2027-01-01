@@ -137,8 +137,16 @@ export default function UserMenuCard({ avatarInputRef, avatarProgress, bannerInp
                         {t('header.friends')}
                     </button>
                 )}
-                <button className={styles.menu_button} disabled>
-                    {t('header.settings')}
+                <button
+                    type="button"
+                    className={styles.menu_button}
+                    disabled={user.id === '-1'}
+                    onClick={() => {
+                        openModal(Modals.SETTINGS, { activeSection: 'profile' })
+                        onClose()
+                    }}
+                >
+                    {t('profile.tabs.settings')}
                 </button>
                 <button
                     className={styles.menu_button}

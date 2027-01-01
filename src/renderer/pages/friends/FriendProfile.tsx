@@ -159,7 +159,7 @@ export default function FriendProfile({ person, viewer }: { person?: FriendCandi
                             {person.friendship?.kind === 'FRIENDS' ? (
                                 <FriendRoomRequestButton key={person.id} userId={person.id} />
                             ) : (
-                                <FriendButton userProfile={person} user={viewer} profileName={profileName} initialFriendship={person.friendship} />
+                                <FriendButton userProfile={person} user={viewer} initialFriendship={person.friendship} />
                             )}
                         </div>
                     )}

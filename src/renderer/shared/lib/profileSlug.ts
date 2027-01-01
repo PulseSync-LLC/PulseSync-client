@@ -23,8 +23,6 @@ export function isProfileSlugForUser(slug: string, user?: ProfileIdentity | null
         return false
     }
 
-    return [user?.nickname, user?.username]
-        .map(value => normalizeProfileValue(value).toLowerCase())
-        .filter(Boolean)
-        .includes(normalizedSlug)
+    // A display name can match someone else's username. Only the canonical slug identifies our own profile.
+    return getProfileSlug(user).toLowerCase() === normalizedSlug
 }

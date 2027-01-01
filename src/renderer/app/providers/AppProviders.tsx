@@ -20,6 +20,7 @@ import { LayoutInstallersContext, useLayoutInstallers } from '@widgets/layout/mo
 import DesktopAnnouncementModal from '@widgets/modalContainer/modals/DesktopAnnouncementModal'
 import ModIntegrityRepairModal from '@widgets/modalContainer/modals/ModIntegrityRepairModal'
 import Preloader from '@widgets/preloader'
+import { ProfileUploadsProvider } from '@features/settings/model/profileUploads'
 import { useCloudSettings } from '@features/settings/model/useCloudSettings'
 import UserContext from '@entities/user/model/context'
 import { desktopApi } from '@shared/desktop/desktopApi'
@@ -118,7 +119,7 @@ function BackgroundPreferencesBridge({ router }: Pick<AppProvidersProps, 'router
     return null
 }
 
-function DeferredSettingsModal({ onNavigate }: { onNavigate: (path: string) => void }) {
+function DeferredSettingsModal({ onNavigate }: { onNavigate: (path: string, options?: { replace: boolean }) => void }) {
     const { Modals, isModalOpen } = useModalContext()
     const isOpen = isModalOpen(Modals.SETTINGS)
     return (
@@ -279,34 +280,36 @@ export default function AppProviders({
                         <ListeningProvider>
                             <LegacyAddonRestrictionsController addons={addons} onChange={onLegacyAddonRestrictionsChange} user={user} />
                             <ClientUpdateChannelProvider>
-                                <DeferredSettingsModal onNavigate={path => void router.navigate(path)} />
-                                <NotificationsProvider value={notificationsValue}>
-                                    <DeferredGiveawaysModal />
-                                    <PlayerProvider>
-                                        <CssVarsProvider>
-                                            <ModIntegrityRepairModal onReinstall={modInstallers.startUpdate} ready={localSettingsReady} />
-                                            {localSettingsReady && !loading && !isAutonomousMode && user.id !== '-1' && (
-                                                <DesktopAnnouncementModal
-                                                    key={user.id}
-                                                    userId={user.id}
-                                                    version={app.info.version}
-                                                    onNavigate={(path, options) => void router.navigate(path, options)}
-                                                />
-                                            )}
-                                            <LayoutInstallersContext.Provider value={modInstallers}>
-                                                <FriendsProvider>
-                                                    <ListeningNotificationsProvider
+                                <ProfileUploadsProvider>
+                                    <DeferredSettingsModal onNavigate={(path, options) => void router.navigate(path, options)} />
+                                    <NotificationsProvider value={notificationsValue}>
+                                        <DeferredGiveawaysModal />
+                                        <PlayerProvider>
+                                            <CssVarsProvider>
+                                                <ModIntegrityRepairModal onReinstall={modInstallers.startUpdate} ready={localSettingsReady} />
+                                                {localSettingsReady && !loading && !isAutonomousMode && user.id !== '-1' && (
+                                                    <DesktopAnnouncementModal
                                                         key={user.id}
                                                         userId={user.id}
-                                                        onNavigate={() => void router.navigate('/joint')}
-                                                    >
-                                                        {localSettingsReady ? <RouterProvider router={router} /> : <Preloader />}
-                                                    </ListeningNotificationsProvider>
-                                                </FriendsProvider>
-                                            </LayoutInstallersContext.Provider>
-                                        </CssVarsProvider>
-                                    </PlayerProvider>
-                                </NotificationsProvider>
+                                                        version={app.info.version}
+                                                        onNavigate={(path, options) => void router.navigate(path, options)}
+                                                    />
+                                                )}
+                                                <LayoutInstallersContext.Provider value={modInstallers}>
+                                                    <FriendsProvider>
+                                                        <ListeningNotificationsProvider
+                                                            key={user.id}
+                                                            userId={user.id}
+                                                            onNavigate={() => void router.navigate('/joint')}
+                                                        >
+                                                            {localSettingsReady ? <RouterProvider router={router} /> : <Preloader />}
+                                                        </ListeningNotificationsProvider>
+                                                    </FriendsProvider>
+                                                </LayoutInstallersContext.Provider>
+                                            </CssVarsProvider>
+                                        </PlayerProvider>
+                                    </NotificationsProvider>
+                                </ProfileUploadsProvider>
                             </ClientUpdateChannelProvider>
                         </ListeningProvider>
                     </ExperimentsProvider>

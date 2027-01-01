@@ -30,7 +30,7 @@ export default function UserProfileModal() {
                     <MdClose aria-hidden="true" />
                 </button>
                 <DeferredContent active={isModalOpen(Modals.USER_PROFILE)}>
-                    {profileName ? <ProfileView profileName={profileName} /> : null}
+                    {profileName ? <ProfileView key={profileName} profileName={profileName} /> : null}
                 </DeferredContent>
             </div>
         </CustomModalPS>

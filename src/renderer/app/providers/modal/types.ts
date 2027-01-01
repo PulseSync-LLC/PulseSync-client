@@ -1,7 +1,8 @@
 import type { Modals } from '@app/providers/modal/modals'
-import type { SettingsDeepLinkSection } from '@common/settingsDeepLink'
+import type { ConnectionResult } from '@common/settingsDeepLink'
 import type Addon from '@entities/addon/model/addon.interface'
 import type { StoreAddon, StoreAddonVisibility } from '@entities/addon/model/storeAddon.interface'
+import type { SettingsSectionId } from '@widgets/modalContainer/modals/SettingsModal/model/types'
 import type { ReactNode } from 'react'
 
 export type ModalName = (typeof Modals)[keyof typeof Modals]
@@ -49,7 +50,8 @@ export type ModalAdditionalStateMap = {
         onConfirm?: (() => void) | null
     }
     [Modals.SETTINGS]: {
-        activeSection?: SettingsDeepLinkSection
+        activeSection?: SettingsSectionId
+        connectionResult?: ConnectionResult
     }
     [Modals.BASIC_CONFIRMATION]: {
         title: string

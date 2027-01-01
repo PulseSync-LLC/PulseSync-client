@@ -4494,6 +4494,7 @@ __metadata:
     react: "npm:^19.3.1"
     react-chartjs-2: "npm:^6.0.2"
     react-dom: "npm:^19.3.1"
+    react-easy-crop: "npm:6.3.0"
     react-hot-toast: "npm:^2.6.1"
     react-i18next: "npm:^18.0.5"
     react-icons: "npm:^5.7.0"
@@ -8621,6 +8622,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"normalize-wheel@npm:^1.0.1":
+  version: 1.0.1
+  resolution: "normalize-wheel@npm:1.0.1"
+  checksum: 10c0/5daf4c97e39f36658a5263a6499bbc148676ae2bd85f12c8d03c46ffe7bc3c68d44564c00413d88d0457ac0d94450559bb1c24c2ce7ae0c107031f82d093ac06
+  languageName: node
+  linkType: hard
+
 "object-assign@npm:^4, object-assign@npm:^4.1.1":
   version: 4.1.1
   resolution: "object-assign@npm:4.1.1"
@@ -9319,6 +9327,22 @@ __metadata:
   peerDependencies:
     react: ^19.3.1
   checksum: 10c0/382700916313b2ebc46acee80642f300bb8601eac6a9e7fefade5b8b30e66b05bf3aaa56a3c964589fcd578d27b486e847470c2697d879264e766661ff49fac7
+  languageName: node
+  linkType: hard
+
+"react-easy-crop@npm:6.3.0":
+  version: 6.3.0
+  resolution: "react-easy-crop@npm:6.3.0"
+  dependencies:
+    normalize-wheel: "npm:^1.0.1"
+  peerDependencies:
+    "@types/react": "*"
+    react: ">=16.4.0"
+    react-dom: ">=16.4.0"
+  peerDependenciesMeta:
+    "@types/react":
+      optional: true
+  checksum: 10c0/2a57749b86331203efcb65119eb32c67748ff79916603aa58677268a4ce3b880025ed158f586d8ba2ae1b063c4beae87cd3dad1340ba66983adc874486d362db
   languageName: node
   linkType: hard
 

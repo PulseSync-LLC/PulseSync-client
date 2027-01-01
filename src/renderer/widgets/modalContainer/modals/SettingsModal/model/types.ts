@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import type { IconType } from 'react-icons'
 
 export type DeveloperSetting = 'devSocket' | 'showDevFrame'
-export type SettingsSectionId = SettingsDeepLinkSection
+export type SettingsSectionId = SettingsDeepLinkSection | 'profile' | 'sessions'
 
 export interface SettingsToggleItem {
     checked: boolean
@@ -61,6 +61,7 @@ export interface SettingsSectionSchema {
     icon: IconType
     id: SettingsSectionId
     label: string
+    searchLabel?: string
     title: string
 }
 

@@ -159,10 +159,16 @@
                     cursor: pointer;
 
                     background: transparent;
+                    border: 0;
                     border-radius: 12px;
 
                     transition: var(--transition);
                     -webkit-app-region: no-drag;
+
+                    &:focus-visible {
+                        outline: 2px solid var(--focus-ring);
+                        outline-offset: 2px;
+                    }
 
                     &:hover {
                         background: transparent;
@@ -526,6 +532,11 @@
 
                             &:hover {
                                 background: var(--hover);
+                            }
+
+                            &:focus-visible {
+                                outline: 2px solid var(--focus-ring);
+                                outline-offset: -2px;
                             }
 
                             &:disabled {

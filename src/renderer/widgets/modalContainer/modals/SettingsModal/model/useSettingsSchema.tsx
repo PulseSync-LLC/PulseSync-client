@@ -3,7 +3,9 @@ import { lazy } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
     MdAccountCircle,
+    MdCloudQueue,
     MdCode,
+    MdDevices,
     MdExtension,
     MdInfoOutline,
     MdInsights,
@@ -12,6 +14,7 @@ import {
     MdMusicNote,
     MdScience,
     MdSettings,
+    MdShare,
     MdSystemUpdateAlt,
     MdVideocam,
     MdWidgets,
@@ -19,7 +22,8 @@ import {
 
 import type SettingsInterface from '@entities/settings/model/settings.interface'
 import type { useSettingsActions } from '@features/settings/model/useSettingsActions'
-import type { DeveloperSetting, SettingsCategorySchema } from '@widgets/modalContainer/modals/SettingsModal/model/types'
+import type { DeveloperSetting, SettingsCategorySchema, SettingsSectionSchema } from '@widgets/modalContainer/modals/SettingsModal/model/types'
+import type { ReactNode } from 'react'
 
 type SettingsActions = ReturnType<typeof useSettingsActions>
 
@@ -32,6 +36,7 @@ interface UseSettingsSchemaOptions {
     canOverrideExperiments: boolean
     hasDeveloperSection: boolean
     isLocalDev: boolean
+    accountSettings: { profile: ReactNode; connections: ReactNode; sessions: ReactNode } | null
     onNavigate: (path: string) => void
     onUpdateDeveloperSetting: (setting: DeveloperSetting, checked: boolean) => void
 }
@@ -42,6 +47,7 @@ export function useSettingsSchema({
     canOverrideExperiments,
     hasDeveloperSection,
     isLocalDev,
+    accountSettings,
     onNavigate,
     onUpdateDeveloperSetting,
 }: UseSettingsSchemaOptions): SettingsCategorySchema[] {
@@ -239,11 +245,59 @@ export function useSettingsSchema({
                         ],
                     },
                 },
+            ],
+        },
+        {
+            id: 'account',
+            label: t('settingsModal.sections.account'),
+            sections: [
+                ...(accountSettings
+                    ? [
+                          {
+                              id: 'profile',
+                              icon: MdAccountCircle,
+                              label: t('settingsModal.sections.profile'),
+                              title: t('settingsModal.sections.profile'),
+                              searchLabel: [
+                                  t('profile.settings.username'),
+                                  t('profile.settings.nickname'),
+                                  t('profile.settings.changeAvatar'),
+                                  t('profile.settings.changeBanner'),
+                              ].join(' '),
+                              content: { kind: 'custom', node: accountSettings.profile },
+                          } satisfies SettingsSectionSchema,
+                          {
+                              id: 'connections',
+                              icon: MdShare,
+                              label: t('settingsModal.sections.connections'),
+                              title: t('settingsModal.sections.connections'),
+                              searchLabel: [
+                                  t('settingsModal.email.title'),
+                                  t('settingsModal.connections.yandex'),
+                                  'Yandex Discord Google GitHub email',
+                              ].join(' '),
+                              content: { kind: 'custom', node: accountSettings.connections },
+                          } satisfies SettingsSectionSchema,
+                          {
+                              id: 'sessions',
+                              icon: MdDevices,
+                              label: t('settingsModal.sections.sessions'),
+                              title: t('settingsModal.sections.sessions'),
+                              searchLabel: [
+                                  t('settingsModal.sessions.description'),
+                                  t('settingsModal.sessions.closeAll'),
+                                  t('settingsModal.sessions.closeCurrent'),
+                                  'IP',
+                              ].join(' '),
+                              content: { kind: 'custom', node: accountSettings.sessions },
+                          } satisfies SettingsSectionSchema,
+                      ]
+                    : []),
                 {
                     id: 'account',
-                    icon: MdAccountCircle,
-                    label: t('settingsModal.sections.account'),
-                    title: t('settingsModal.sections.account'),
+                    icon: MdCloudQueue,
+                    label: t('settingsModal.sections.subscriptionAndCloud'),
+                    title: t('settingsModal.sections.subscriptionAndCloud'),
                     content: {
                         kind: 'groups',
                         groups: [

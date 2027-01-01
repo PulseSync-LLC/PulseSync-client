@@ -7,11 +7,11 @@ import { useLocation, useNavigate } from 'react-router'
 import { useSubscriptionGiveawaysAccess } from '@app/providers/experiments/useSubscriptionGiveawaysAccess'
 import { useModalContext } from '@app/providers/modal'
 import { applyPlayStatusColor, getPlayStatus } from '@widgets/layout/model/playStatus'
-import { useProfileUpload } from '@widgets/layout/model/profileUploads'
 import NotificationsBell from '@widgets/layout/NotificationsBell'
 import SubscriptionGiveawaysButton from '@widgets/layout/SubscriptionGiveawaysButton'
 import UserMenuCard from '@widgets/layout/ui/UserMenuCard'
 import UpdateChannelOverrideButton from '@widgets/layout/UpdateChannelOverrideButton'
+import { useProfileUploads } from '@features/settings/model/profileUploads'
 import GetModUpdates from '@entities/mod/api/getModChangelogEntries.query'
 import playerContext from '@entities/track/model/player.context'
 import userContext from '@entities/user/model/context'
@@ -64,6 +64,7 @@ const Header: React.FC<p> = ({ title, titleDetail }) => {
     const isAppChangelogModalOpen = isModalOpen(Modals.APP_CHANGELOG)
     const isModModalOpen = isModalOpen(Modals.MOD_CHANGELOG)
     const userCardRef = useRef<HTMLDivElement>(null)
+    const userMenuButtonRef = useRef<HTMLButtonElement>(null)
     const nav = useNavigate()
     const location = useLocation()
 
@@ -75,6 +76,10 @@ const Header: React.FC<p> = ({ title, titleDetail }) => {
 
     const toggleUserContainer = useCallback(() => {
         setIsUserCardOpen(current => !current)
+    }, [])
+    const closeUserCard = useCallback(() => {
+        userMenuButtonRef.current?.focus({ preventScroll: true })
+        setIsUserCardOpen(false)
     }, [])
     const openSettings = useCallback(() => openModal(Modals.SETTINGS), [Modals.SETTINGS, openModal])
     const openLogin = useCallback(() => {
@@ -100,7 +105,7 @@ const Header: React.FC<p> = ({ title, titleDetail }) => {
 
         const handleKeyDown = (event: KeyboardEvent) => {
             if (event.key === 'Escape') {
-                setIsUserCardOpen(false)
+                closeUserCard()
             }
         }
 
@@ -110,7 +115,7 @@ const Header: React.FC<p> = ({ title, titleDetail }) => {
             document.removeEventListener('pointerdown', handlePointerDown)
             document.removeEventListener('keydown', handleKeyDown)
         }
-    }, [isUserCardOpen])
+    }, [closeUserCard, isUserCardOpen])
 
     useEffect(() => {
         applyPlayStatusColor(playStatus)
@@ -151,8 +156,7 @@ const Header: React.FC<p> = ({ title, titleDetail }) => {
         })
     }, [])
 
-    const avatarUpload = useProfileUpload('avatar', setUser, t)
-    const bannerUpload = useProfileUpload('banner', setUser, t)
+    const { avatar: avatarUpload, banner: bannerUpload } = useProfileUploads()
 
     const [appUpdatesInfo, setAppUpdatesInfo] = useState<AppPatchNote[]>([])
     const [appRefreshToken, setAppRefreshToken] = useState(0)
@@ -390,27 +394,19 @@ const Header: React.FC<p> = ({ title, titleDetail }) => {
                                     <UpdateChannelOverrideButton />
                                     {giveawaysEnabled && <SubscriptionGiveawaysButton />}
                                     <NotificationsBell giveawaysEnabled={giveawaysEnabled} />
-                                    <div
+                                    <input ref={avatarInputRef} type="file" accept="image/*" hidden onChange={avatarUpload.onChange} />
+                                    <input ref={bannerInputRef} type="file" accept="image/*" hidden onChange={bannerUpload.onChange} />
+                                    <button
+                                        ref={userMenuButtonRef}
+                                        type="button"
+                                        aria-expanded={isUserCardOpen}
+                                        aria-label={t('header.accountMenu')}
                                         className={styles.user_container}
                                         onClick={toggleUserContainer}
                                         onMouseEnter={() => setIsCompactAvatarHovered(true)}
                                         onMouseLeave={() => setIsCompactAvatarHovered(false)}
                                     >
-                                        <input
-                                            ref={avatarInputRef}
-                                            type={'file'}
-                                            accept={'image/*'}
-                                            style={{ display: 'none' }}
-                                            onChange={avatarUpload.onChange}
-                                        />
-                                        <input
-                                            ref={bannerInputRef}
-                                            type={'file'}
-                                            accept={'image/*'}
-                                            style={{ display: 'none' }}
-                                            onChange={bannerUpload.onChange}
-                                        />
-                                        <div className={styles.user_avatar}>
+                                        <span className={styles.user_avatar}>
                                             <Avatar
                                                 className={styles.avatar}
                                                 hash={user.avatarHash}
@@ -419,11 +415,11 @@ const Header: React.FC<p> = ({ title, titleDetail }) => {
                                                 alt=""
                                                 allowAnimate={isCompactAvatarHovered}
                                             />
-                                            <div className={styles.status}>
-                                                <div className={styles.dot}></div>
-                                            </div>
-                                        </div>
-                                    </div>
+                                            <span className={styles.status}>
+                                                <span className={styles.dot} />
+                                            </span>
+                                        </span>
+                                    </button>
                                     <AnimatePresence>
                                         {isUserCardOpen && (
                                             <UserMenuCard
@@ -433,7 +429,7 @@ const Header: React.FC<p> = ({ title, titleDetail }) => {
                                                 bannerProgress={bannerUpload.progress}
                                                 isOpen={isUserCardOpen}
                                                 logout={logout}
-                                                onClose={() => setIsUserCardOpen(false)}
+                                                onClose={closeUserCard}
                                                 t={t}
                                                 user={user}
                                             />

@@ -15,10 +15,9 @@ interface ProfileTabProps {
     userProfile: UserInterface | null
     loading: boolean
     error: string | null
-    profileName: string
 }
 
-const ProfileTab: React.FC<ProfileTabProps> = ({ userProfile, loading, error, profileName }) => {
+const ProfileTab: React.FC<ProfileTabProps> = ({ userProfile, loading, error }) => {
     const { user } = useContext(userContext)
     const { t } = useTranslation()
 
@@ -35,7 +34,7 @@ const ProfileTab: React.FC<ProfileTabProps> = ({ userProfile, loading, error, pr
     return (
         <>
             <ProfileHeader userProfile={userProfile}>
-                <FriendButton userProfile={userProfile} user={user} profileName={profileName} />
+                <FriendButton userProfile={userProfile} user={user} />
             </ProfileHeader>
             <AuthorAddons key={userProfile.id} userId={userProfile.id} />
         </>
