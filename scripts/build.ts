@@ -26,6 +26,7 @@ import {
     reusePublishedBootstrapper,
 } from './desktop-release-manifest.js'
 import { assertGlitchTipSourceMapConfig, prepareDesktopCoreGlitchTipSourceMaps, uploadGlitchTipSourceMaps } from './glitchtip-sourcemaps.js'
+import { appCopyright, writeBuilderOverride } from './installer-config.js'
 import { emitLegacyUpdateBridge, isLegacyUpdateBridgeEnabled } from './legacy-update-bridge.js'
 import { resolveReleaseTag } from './release-tag.js'
 import { publishToS3, readPublishedDesktopManifest } from './s3-upload.js'
@@ -1160,18 +1161,17 @@ async function main(): Promise<void> {
                 { x: 410, y: 220, type: 'link', path: '/Applications' },
             ]
         }
-        const tmpName = `builder-override-${crypto.randomBytes(4).toString('hex')}.yml`
-        const tmpPath = path.join(os.tmpdir(), tmpName)
-        fs.writeFileSync(tmpPath, yaml.dump(configObj), 'utf-8')
+        const tmpPath = writeBuilderOverride(configObj)
 
         await runCommandStep('Build (electron-builder)', `electron-builder --pd "${setupRoot}" --config "${tmpPath}"`)
         removeUnpublishedReleaseArtifacts(releaseDir)
-        fs.unlinkSync(tmpPath)
         log(LogLevel.SUCCESS, 'Done')
         return
     }
 
     if (buildApplication) {
+        // Keep Forge and the installer in sync if packaging spans New Year's midnight.
+        process.env.PULSESYNC_APP_COPYRIGHT = appCopyright
         if (publishBranch) {
             setConfigDevFalse(publishBranch)
         }
@@ -1255,9 +1255,7 @@ async function main(): Promise<void> {
             ]
         }
 
-        const tmpName = `builder-override-${crypto.randomBytes(4).toString('hex')}.yml`
-        const tmpPath = path.join(os.tmpdir(), tmpName)
-        fs.writeFileSync(tmpPath, yaml.dump(configObj), 'utf-8')
+        const tmpPath = writeBuilderOverride(configObj)
 
         if (os.platform() === 'darwin') {
             await runCommandStep(
@@ -1280,8 +1278,6 @@ async function main(): Promise<void> {
             })
             if (metadataPath) log(LogLevel.SUCCESS, `Generated legacy update bridge: ${metadataPath}`)
         }
-
-        fs.unlinkSync(tmpPath)
 
         await verifyBootstrapperBuildLayout()
         await uploadGlitchTipSourceMaps(version, coreCommit)

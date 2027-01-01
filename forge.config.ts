@@ -8,6 +8,7 @@ import path from 'path'
 
 import { componentContainerName, readRuntimeComponentMetadata } from './scripts/component-layout.js'
 import { prepareGlitchTipSourceMaps } from './scripts/glitchtip-sourcemaps.js'
+import { appCopyright, copyrightHolder } from './scripts/installer-config.js'
 import { verifyDesktopCorePackage } from './scripts/verify-desktop-core-package.js'
 
 import type { ForgeConfig } from '@electron-forge/shared-types'
@@ -65,10 +66,10 @@ const forgeConfig: ForgeConfig = {
         icon: process.platform === 'linux' ? './icons/icon.png' : './icons/icon',
         name: 'PulseSync',
         executableName: process.platform === 'linux' ? 'pulsesync' : 'PulseSync',
-        appCopyright: `Copyright (C) ${new Date().getFullYear()} Матвиенко Артём Евгеньевич`,
+        appCopyright: process.env.PULSESYNC_APP_COPYRIGHT || appCopyright,
         asar: true,
         win32metadata: {
-            CompanyName: 'Матвиенко Артём Евгеньевич',
+            CompanyName: copyrightHolder,
         },
         appBundleId: 'pulsesync.app',
         extendInfo: 'Info.plist',

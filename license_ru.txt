@@ -1,4 +1,4 @@
-﻿Copyright (C) 2026 Матвиенко Артём Евгеньевич. <https://pulsesync.dev/>
+﻿Copyright (C) 2027 Матвиенко Артём Евгеньевич. <https://pulsesync.dev/>
 Everyone is permitted to copy and distribute verbatim copies
 of this license document, but changing it is not allowed.
 

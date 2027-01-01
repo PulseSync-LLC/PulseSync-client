@@ -16,7 +16,7 @@ const hostInputs = [
     /^src\/locales\/bundled\//u,
     /^(?:icons|static\/assets\/icon)\//u,
     /^(?:forge\.config\.ts|vite\.(?:main|preload|renderer|worker)\.config\.ts|electron-builder\.yml|Info\.plist|tsconfig[^/]*\.json)$/u,
-    /^scripts\/(?:build|component-layout|code-signing|glitchtip-sourcemaps)\.ts$/u,
+    /^scripts\/(?:build|component-layout|code-signing|glitchtip-sourcemaps|installer-config)\.ts$/u,
     /^scripts\/windows-sign\./u,
 ]
 const bootstrapperInputs = [
