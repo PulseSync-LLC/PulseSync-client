@@ -6,6 +6,7 @@ import path from 'path'
 
 import config from '@common/appConfig'
 import { isDevmark } from '@common/appConfig'
+import { BACKEND_RENDERER_ORIGIN, GITHUB_RENDERER_ORIGIN, RENDERER_ASSET_NAME, RENDERER_ENTRY_PATH } from '@common/rendererAssets'
 import MainEvents from '@common/types/mainEvents'
 import { MOD_INTEGRITY_REPAIR_MODAL } from '@common/types/modIntegrity'
 import RendererEvents from '@common/types/rendererEvents'
@@ -175,7 +176,14 @@ const assertRemotePreloadSurface = async (window: BrowserWindow): Promise<void> 
     logger.main.info('Remote preload surface verified')
 }
 
-const registerRemoteRendererResponseHeaders = (window: BrowserWindow, activeRemoteOrigin: string): void => {
+const registerRemoteRendererResponseHeaders = (window: BrowserWindow, source: MainRendererSource): void => {
+    const { origin: activeRemoteOrigin } = source
+    // GitHub Pages already serves public assets with CORS. PulseSync needs a grant for this build only.
+    const entry = new URL(source.url)
+    const fallbackAssets =
+        activeRemoteOrigin === GITHUB_RENDERER_ORIGIN && RENDERER_ENTRY_PATH.exec(entry.pathname)?.[1] === source.manifest.buildNumber
+            ? new URL(new URL('./assets/', entry).pathname, BACKEND_RENDERER_ORIGIN).href
+            : null
     const allowDevRemoteRenderer = shouldAllowDevRemoteRenderer(isAppDev, isDevmark)
     const csp = buildRemoteRendererContentSecurityPolicy(allowDevRemoteRenderer, `http://127.0.0.1:${config.MAIN_PORT}`)
     const apiOrigins = Array.from(
@@ -207,8 +215,21 @@ const registerRemoteRendererResponseHeaders = (window: BrowserWindow, activeRemo
     })
 
     window.webContents.session.webRequest.onHeadersReceived(
-        { urls: [getRemoteRendererUrlPattern(activeRemoteOrigin), ...apiUrlPatterns] },
+        { urls: [getRemoteRendererUrlPattern(activeRemoteOrigin), ...apiUrlPatterns, ...(fallbackAssets ? [`${fallbackAssets}*`] : [])] },
         (details, callback) => {
+            if (
+                fallbackAssets &&
+                details.method === 'GET' &&
+                details.initiatorOrigin === activeRemoteOrigin &&
+                details.url.startsWith(fallbackAssets) &&
+                RENDERER_ASSET_NAME.test(details.url.slice(fallbackAssets.length))
+            ) {
+                callback({
+                    responseHeaders: withOverriddenResponseHeaders(details.responseHeaders, { 'Access-Control-Allow-Origin': [activeRemoteOrigin] }),
+                })
+                return
+            }
+
             const detailsOrigin = getUrlOrigin(details.url)
             const isRemoteRendererResponse = detailsOrigin === activeRemoteOrigin
             const isApiResponse = Boolean(detailsOrigin && apiOrigins.includes(detailsOrigin))
@@ -278,7 +299,7 @@ const loadMainWindowRenderer = async (
             stage = 'localization'
             await refreshRemoteLocalization(source, Boolean(resolvedSource && restoreHash !== undefined))
             stage = 'response-headers'
-            registerRemoteRendererResponseHeaders(window, source.origin)
+            registerRemoteRendererResponseHeaders(window, source)
             stage = 'navigation'
             const expectedUrl = new URL(source.url)
             expectedUrl.hash = ''

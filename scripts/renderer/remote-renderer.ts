@@ -196,6 +196,8 @@ async function buildRemoteRenderer(options: RemoteRendererBuildOptions, artifact
     await viteBuild({
         configFile: path.resolve(projectRoot, 'vite.renderer.config.ts'),
         mode: 'production',
+        // A service worker can only control pages under its own directory by default.
+        worker: { rolldownOptions: { output: { entryFileNames: '[name]-[hash].js' } } },
     })
     normalizeRendererHtmlOutput(buildOutDir)
     copyLocalizationResources(buildOutDir)

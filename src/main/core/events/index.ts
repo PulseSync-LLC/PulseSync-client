@@ -116,25 +116,65 @@ function isRemoteRendererCacheMiss(details: Electron.OnErrorOccurredListenerDeta
 function getRemoteRendererResourceUrl(rawUrl: string): string | null {
     if (!isAllowedRemoteRendererUrl(rawUrl, false)) return null
     const url = new URL(rawUrl)
-    if (!/\/versions\/\d+\/assets\/.*\.(?:css|js)$/u.test(url.pathname)) return null
+    if (!/\/versions\/\d+\/(?:assets\/.*\.(?:css|js)|rendererAssetWorker-[\w-]+\.js)$/u.test(url.pathname)) return null
     return `${url.origin}${url.pathname}`
+}
+
+function getRemoteRendererResponse(details?: Electron.OnResponseStartedListenerDetails) {
+    const headers = Object.entries(details?.responseHeaders ?? {})
+    const header = (name: string) => headers.find(([key]) => key.toLowerCase() === name)?.[1].join(', ') ?? null
+    return {
+        statusCode: details?.statusCode ?? null,
+        contentType: header('content-type'),
+        contentEncoding: header('content-encoding'),
+        contentLength: header('content-length'),
+        rayId: header('cf-ray'),
+    }
 }
 
 async function registerAppReadyEvents(): Promise<void> {
     const filter = { urls: ['*://pulsesync.dev/*', '*://*.pulsesync.dev/*', 'https://pulsesync-llc.github.io/PulseSync-renderer/app/*'] }
-    session.defaultSession.webRequest.onErrorOccurred(filter, details => {
-        const resourceUrl = getRemoteRendererResourceUrl(details.url)
-        if (resourceUrl) {
-            addMainBreadcrumb('pulsesync.renderer.resource', 'Remote renderer resource request failed', {
-                url: resourceUrl,
-                requestId: details.id,
-                resourceType: details.resourceType,
-                error: details.error,
-                fromCache: details.fromCache,
-            })
+    const resourceFilter = { urls: filter.urls.map(url => `${url}versions/*`) }
+    const requests = new Map<number, { startedAt: number; response?: ReturnType<typeof getRemoteRendererResponse> }>()
+    const { webRequest } = session.defaultSession
+    webRequest.onBeforeRequest(resourceFilter, (details, callback) => {
+        if (getRemoteRendererResourceUrl(details.url)) requests.set(details.id, { startedAt: performance.now() })
+        callback({})
+    })
+    // onErrorOccurred omits response headers even when a transfer fails after the first byte.
+    webRequest.onResponseStarted(resourceFilter, details => {
+        const request = requests.get(details.id)
+        if (request) request.response = getRemoteRendererResponse(details)
+    })
+    const logResourceRequest = (
+        details: Electron.OnCompletedListenerDetails | Electron.OnErrorOccurredListenerDetails | Electron.OnBeforeRedirectListenerDetails,
+        error: string | null = null,
+    ) => {
+        const request = requests.get(details.id)
+        requests.delete(details.id)
+        const url = getRemoteRendererResourceUrl(details.url)
+        if (!url) return null
+
+        const resource = { url, requestId: details.id, resourceType: details.resourceType, fromCache: details.fromCache }
+        const response = request?.response ?? getRemoteRendererResponse('statusCode' in details ? details : undefined)
+        const durationMs = request ? Math.round(performance.now() - request.startedAt) : null
+        const record = { ...resource, ...response, method: details.method, durationMs, error }
+        const level = error || (response.statusCode ?? 0) >= 400 ? 'error' : 'info'
+        logger.http[level](`Remote renderer resource ${JSON.stringify(record)}`)
+        return error ? { ...resource, error } : { ...resource, ...response }
+    }
+    webRequest.onBeforeRedirect(resourceFilter, logResourceRequest)
+    webRequest.onErrorOccurred(filter, details => {
+        const resource = logResourceRequest(details, details.error)
+        if (resource) {
+            addMainBreadcrumb('pulsesync.renderer.resource', 'Remote renderer resource request failed', resource)
             if (details.resourceType === 'stylesheet' && details.error !== 'net::ERR_ABORTED') {
-                captureMainException(new Error(`Remote renderer stylesheet request failed (${details.error}): ${resourceUrl}`), 'renderer/stylesheet')
+                captureMainException(
+                    new Error(`Remote renderer stylesheet request failed (${details.error}): ${resource.url}`),
+                    'renderer/stylesheet',
+                )
             }
+            return
         }
         if (isRemoteRendererCacheMiss(details)) {
             logger.http.debug(`HTTP CACHE MISS: ${details.method} ${details.url} (from ${details.webContentsId})`)
@@ -143,26 +183,13 @@ async function registerAppReadyEvents(): Promise<void> {
 
         logger.http.error(`HTTP ERROR: ${details.error} — ${details.method} ${details.url} (from ${details.webContentsId})`)
     })
-    session.defaultSession.webRequest.onCompleted(filter, details => {
-        const resourceUrl = getRemoteRendererResourceUrl(details.url)
-        if (!resourceUrl || (details.resourceType !== 'stylesheet' && details.statusCode < 400)) return
-        const headers = Object.fromEntries(
-            Object.entries(details.responseHeaders ?? {}).map(([name, values]) => [name.toLowerCase(), values.join(', ')]),
-        )
-        addMainBreadcrumb('pulsesync.renderer.resource', 'Remote renderer resource response', {
-            url: resourceUrl,
-            requestId: details.id,
-            resourceType: details.resourceType,
-            statusCode: details.statusCode,
-            fromCache: details.fromCache,
-            contentType: headers['content-type'],
-            contentEncoding: headers['content-encoding'],
-            contentLength: headers['content-length'],
-            rayId: headers['cf-ray'],
-        })
+    webRequest.onCompleted(filter, details => {
+        const resource = logResourceRequest(details)
+        if (!resource || (details.resourceType !== 'stylesheet' && details.statusCode < 400)) return
+        addMainBreadcrumb('pulsesync.renderer.resource', 'Remote renderer resource response', resource)
         if (details.resourceType === 'stylesheet' && details.statusCode >= 400) {
             captureMainException(
-                new Error(`Remote renderer stylesheet request failed (HTTP ${details.statusCode}): ${resourceUrl}`),
+                new Error(`Remote renderer stylesheet request failed (HTTP ${details.statusCode}): ${resource.url}`),
                 'renderer/stylesheet',
             )
         }
