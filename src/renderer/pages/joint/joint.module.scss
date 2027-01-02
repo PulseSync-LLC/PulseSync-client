@@ -463,7 +463,6 @@
 .identity,
 .roomTools,
 .code,
-.lifetime,
 .serviceStatus,
 .participantStatus {
     display: flex;
@@ -835,6 +834,18 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
+    .code:has(> .codeValue) {
+        animation: room-enter 240ms ease-out;
+    }
+
+    .codeValue {
+        transition: opacity 220ms ease-out;
+
+        @starting-style {
+            opacity: 0;
+        }
+    }
+
     .nowPlaying,
     .playback,
     .trackTime,
@@ -948,10 +959,10 @@
 
     > span:has(button) {
         display: flex;
-    }
 
-    button:not(:disabled) {
-        color: var(--text-primary);
+        button:not(:disabled) {
+            color: var(--text-primary);
+        }
     }
 }
 
@@ -964,15 +975,104 @@
     user-select: all;
 }
 
-.lifetime {
+.code .lifetime {
     gap: 8px;
 
-    padding-inline-start: 18px;
-    margin-inline-start: 4px;
-
     font-size: 15px;
+    font-variant-numeric: tabular-nums;
 
-    border-inline-start: 1px solid var(--border);
+    > span {
+        display: inline-flex;
+
+        gap: 8px;
+
+        align-items: center;
+    }
+}
+
+.inviteModal {
+    width: min(480px, calc(100vw - 32px));
+
+    padding: 20px;
+
+    will-change: auto;
+
+    @media (width <= 360px) {
+        padding-inline: 12px;
+    }
+
+    > :has(> .inviteConfirm) {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.65fr);
+
+        gap: 10px;
+
+        @media (width <= 430px) {
+            grid-template-columns: 1fr;
+        }
+    }
+
+    .inviteConfirm {
+        padding-inline: 12px;
+    }
+}
+
+.inviteDuration {
+    display: grid;
+
+    gap: 10px;
+
+    font-variant-numeric: tabular-nums;
+}
+
+.invitePresets {
+    display: grid;
+
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+
+    gap: clamp(6px, 2vw, 10px);
+
+    button {
+        min-width: 0;
+        height: 32px;
+        min-height: 0;
+
+        padding-inline: 4px;
+
+        font-size: 14px;
+
+        color: var(--text-secondary);
+
+        background: var(--hover);
+
+        &[aria-pressed='true'] {
+            color: var(--text-primary);
+
+            background: var(--border-hover);
+            box-shadow: inset 0 0 0 1px var(--text-muted);
+        }
+
+        @media (width <= 390px) {
+            padding-inline: 2px;
+
+            font-size: 12px;
+        }
+    }
+}
+
+.inviteHint {
+    margin: 0;
+
+    font-size: 14px;
+
+    line-height: 20px;
+
+    color: var(--text-secondary);
+}
+
+.code button:focus-visible,
+.inviteDuration :is([role='slider'], input, button):focus-visible {
+    outline: 2px solid var(--text-primary);
+    outline-offset: 3px;
 }
 
 .room .diagnosticsToggle {

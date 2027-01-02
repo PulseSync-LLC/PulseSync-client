@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
+import { LISTENING_INVITE_TTL_SECONDS } from '@common/listening/types'
 import { listeningUuid, record } from '@common/listening/validation'
 
 import type { ListeningConnection } from './connection'
@@ -89,15 +90,16 @@ export async function performRoomOperation(
         if (!room) throw new Error('NOT_IN_ROOM')
         if (operation.type === 'invite') {
             if (room.ownerUserId !== connection.userId) throw new Error('FORBIDDEN')
+            const ttlSeconds = operation.ttlSeconds ?? LISTENING_INVITE_TTL_SECONDS.default
             const invite = record(
-                await connection.request(
-                    'room:invite:create',
-                    { roomId: room.roomId, commandId, expectedRevision: room.revision, ttlSeconds: 600 },
-                    true,
-                ),
+                await connection.request('room:invite:create', { roomId: room.roomId, commandId, expectedRevision: room.revision, ttlSeconds }, true),
             )
             if (typeof invite.code !== 'string' || !/^[2-9A-HJ-NP-Z]{12}$/u.test(invite.code)) throw new Error('CAPABILITY_UNAVAILABLE')
-            return { ok: true, invitation: invite.code.match(/.{4}/gu)!.join('-') }
+            if (typeof invite.expiresAt !== 'number' || !Number.isSafeInteger(invite.expiresAt)) throw new Error('PROTOCOL_INVALID')
+            const now = Date.now()
+            const remainingMs = Math.floor(Math.min(ttlSeconds * 1000, invite.expiresAt - (connection.clock?.nowMs ?? now)))
+            if (remainingMs <= 0) throw new Error('INVITE_EXPIRED')
+            return { ok: true, invitation: invite.code.match(/.{4}/gu)!.join('-'), invitationExpiresAt: now + remainingMs }
         }
         if (operation.type === 'leave' || operation.type === 'close') {
             if (operation.type === 'leave' && operation.successorUserId && !connection.ownerSuccession) throw new Error('CAPABILITY_UNAVAILABLE')

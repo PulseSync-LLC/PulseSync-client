@@ -1,9 +1,9 @@
-import { type ReactNode, useEffect, useState } from 'react'
+import { type ReactNode, useState } from 'react'
 
 import { Button, IconButton } from '@pulsesync/uikit/actions'
 import { AnimatePresence } from 'framer-motion'
 import { useTranslation } from 'react-i18next'
-import { MdAccessTime, MdClose, MdContentCopy, MdGroupAdd, MdLink, MdLogout } from 'react-icons/md'
+import { MdClose, MdContentCopy, MdGroupAdd, MdLink, MdLogout } from 'react-icons/md'
 
 import { hostIsLoading } from '@common/listening/playback'
 import { listeningUgcStreamId } from '@common/listening/validation'
@@ -13,6 +13,7 @@ import CustomModalPS from '@shared/ui/PSUI/CustomModalPS'
 import TooltipButton from '@shared/ui/tooltip_button'
 
 import { useRoomSubscription } from '../useRoomSubscription'
+import InviteLifetime from './InviteLifetime'
 import ListeningLayout from './ListeningLayout'
 import ParticipantProfile, { ParticipantName } from './ParticipantProfile'
 import RoomInviteMenu from './RoomInviteMenu'
@@ -29,29 +30,9 @@ interface Props {
     busy: boolean
     roomFull: boolean
     run: (operation: ListeningOperation) => Promise<boolean>
-    inviteCode?: string
-    expiresAt: number | null
-    copyCode: () => Promise<void>
+    invite: { code: string; expiresAt: number; ttlSeconds: number } | null
+    copyCode: (ttlSeconds?: number) => Promise<void>
     children: ReactNode
-}
-
-function InviteLifetime({ expiresAt }: { expiresAt: number }) {
-    const { t } = useTranslation()
-    const [minutes, setMinutes] = useState(() => Math.ceil((expiresAt - performance.now()) / 60000))
-    useEffect(() => {
-        if (minutes <= 1) return
-        const tick = window.setTimeout(
-            () => setMinutes(Math.ceil((expiresAt - performance.now()) / 60000)),
-            Math.ceil(expiresAt - performance.now() - (minutes - 1) * 60000) + 1,
-        )
-        return () => window.clearTimeout(tick)
-    }, [expiresAt, minutes])
-    return (
-        <span className={styles.lifetime}>
-            <MdAccessTime aria-hidden="true" size={18} />
-            {t('pages.joint.ui.timeLeft', { count: minutes })}
-        </span>
-    )
 }
 
 function RoomLimitUpgrade({ room, roomFull }: Pick<Props, 'room' | 'roomFull'>) {
@@ -99,7 +80,7 @@ function RoomLimitUpgrade({ room, roomFull }: Pick<Props, 'room' | 'roomFull'>) 
     )
 }
 
-export default function ActiveRoom({ room, busy, roomFull, run, inviteCode, expiresAt, copyCode, children }: Props) {
+export default function ActiveRoom({ room, busy, roomFull, run, invite, copyCode, children }: Props) {
     const { t } = useTranslation()
     const state = useListening()
     const { available: friendsEnabled } = useFriends()
@@ -177,39 +158,45 @@ export default function ActiveRoom({ room, busy, roomFull, run, inviteCode, expi
                 }
                 tools={
                     owner &&
-                    !roomFull &&
-                    (inviteCode && expiresAt ? (
+                    !roomFull && (
                         <div className={styles.code}>
-                            <MdLink aria-hidden="true" size={22} />
-                            <strong>{t('pages.joint.ui.roomCode')}</strong>
-                            <span className={styles.codeValue}>{inviteCode}</span>
-                            <TooltipButton as="span" side="top" tooltipText={inviteLabel}>
-                                <IconButton
+                            {invite ? (
+                                <>
+                                    <MdLink aria-hidden="true" size={22} />
+                                    <strong>{t('pages.joint.ui.roomCode')}</strong>
+                                    <span key={invite.code} className={styles.codeValue}>
+                                        {invite.code}
+                                    </span>
+                                    <TooltipButton as="span" side="top" tooltipText={inviteLabel}>
+                                        <IconButton
+                                            type="button"
+                                            size="sm"
+                                            variant="ghost"
+                                            aria-label={inviteLabel}
+                                            disabled={disabled}
+                                            onClick={() => void copyCode()}
+                                        >
+                                            <MdContentCopy size={18} aria-hidden="true" />
+                                        </IconButton>
+                                    </TooltipButton>
+                                </>
+                            ) : (
+                                <Button
                                     type="button"
+                                    className={canInviteFriends ? styles.copyCode : styles.createCode}
                                     size="sm"
-                                    variant="ghost"
-                                    aria-label={inviteLabel}
+                                    variant={canInviteFriends ? 'ghost' : 'primary'}
+                                    uppercase={false}
                                     disabled={disabled}
+                                    icon={<MdLink aria-hidden="true" />}
                                     onClick={() => void copyCode()}
                                 >
-                                    <MdContentCopy size={18} aria-hidden="true" />
-                                </IconButton>
-                            </TooltipButton>
-                            <InviteLifetime key={expiresAt} expiresAt={expiresAt} />
+                                    {inviteLabel}
+                                </Button>
+                            )}
+                            <InviteLifetime disabled={disabled} expiresAt={invite?.expiresAt} ttlSeconds={invite?.ttlSeconds} onCopy={copyCode} />
                         </div>
-                    ) : (
-                        <Button
-                            className={canInviteFriends ? styles.copyCode : styles.createCode}
-                            size="sm"
-                            variant={canInviteFriends ? 'ghost' : 'primary'}
-                            uppercase={false}
-                            disabled={disabled}
-                            icon={<MdLink />}
-                            onClick={() => void copyCode()}
-                        >
-                            {inviteLabel}
-                        </Button>
-                    ))
+                    )
                 }
                 footerAction={
                     <div className={styles.exitActions}>

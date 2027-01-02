@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next'
 import { MdAdd, MdLink, MdLogin, MdOpenInNew, MdRefresh, MdWarningAmber } from 'react-icons/md'
 
 import { useListeningNotifications } from '@app/providers/ListeningNotificationsProvider'
-import { useListening } from '@app/providers/ListeningProvider'
+import { useListening, useListeningInvite } from '@app/providers/ListeningProvider'
 import PageLayout from '@widgets/layout/PageLayout'
 import UserContext from '@entities/user/model/context'
 import { desktopApi } from '@shared/desktop/desktopApi'
@@ -22,33 +22,27 @@ import * as styles from './joint.module.scss'
 
 import type { ListeningOperation } from '@common/listening/types'
 
-const INVITE_LIFETIME_MS = 600000
 const ACCESS_REFRESH_INTERVAL_MS = 30000
 
 export default function JointPage() {
     const { t } = useTranslation()
     const { user, socketConnected } = useContext(UserContext)
     const state = useListening()
+    const invite = useListeningInvite()
     const roomNotifications = useListeningNotifications()
     const { subscriptionPageEnabled, actionLabel, openSubscription } = useRoomSubscription()
     const [invitation, setInvitation] = useState('')
     const [rejectedInvitation, setRejectedInvitation] = useState<string | null>(null)
     const [operationBusy, setBusy] = useState(false)
-    const busy = operationBusy || roomNotifications.pending
+    const busy = operationBusy || roomNotifications.pending || invite.pending
     const [error, setError] = useState('')
     const [subscriptionModalOpen, setSubscriptionModalOpen] = useState(false)
     const accessRefresh = useRef(Promise.resolve())
-    const [inviteCode, setInviteCode] = useState<{
-        roomId: string
-        code: string
-        createdAt: number
-    } | null>(null)
     const room = state.room
     const refreshRoomAccess = state.available && !state.loading && !room
     const hasSupporter2Badge = user.badges?.some(badge => badge.type === 'supporter2') ?? false
     const roomFull = room?.participantLimit !== undefined && room.participants.length >= room.participantLimit
     const connected = state.connection === 'connected'
-    const owner = room?.ownerUserId === state.userId
     useEffect(() => {
         if (!refreshRoomAccess) return
         let current = true
@@ -74,18 +68,6 @@ export default function JointPage() {
     useEffect(() => {
         if (state.modReady) setError(current => (current === 'MOD_UNAVAILABLE' ? '' : current))
     }, [state.modReady])
-    useEffect(() => {
-        if (!inviteCode) return
-        if (!owner || inviteCode.roomId !== room?.roomId) {
-            setInviteCode(null)
-            return
-        }
-        const timer = window.setTimeout(
-            () => setInviteCode(current => (current === inviteCode ? null : current)),
-            Math.max(0, INVITE_LIFETIME_MS - (performance.now() - inviteCode.createdAt)),
-        )
-        return () => window.clearTimeout(timer)
-    }, [inviteCode, owner, room?.roomId])
     const retry = async () => {
         setBusy(true)
         setError('')
@@ -125,17 +107,9 @@ export default function JointPage() {
             return false
         }
         try {
-            const result = await desktopApi.listening.run(operation)
+            const result = operation.type === 'invite' ? await invite.getCode(operation.ttlSeconds) : await desktopApi.listening.run(operation)
             if (!result.ok) return failed(result.error ?? 'UNAVAILABLE')
-            if (result.invitation) {
-                if (room)
-                    setInviteCode({
-                        roomId: room.roomId,
-                        code: result.invitation,
-                        createdAt: performance.now(),
-                    })
-                await copyInvitation(result.invitation)
-            }
+            if (operation.type === 'invite' && result.invitation) await copyInvitation(result.invitation)
             if (friendInvite) toast.custom('success', t('pages.joint.ui.inviteSent'))
             return true
         } catch {
@@ -149,16 +123,8 @@ export default function JointPage() {
     const invalidInvitation = rejectedInvitation === invitation
     const showIssue = issue && issue !== 'SUBSCRIPTION_REQUIRED' && issue !== 'INVITE_INVALID' && !(issue === 'MOD_UNAVAILABLE' && showMusicWarning)
     const participationEnded = issue === 'ROOM_ENDED' || issue === 'ROOM_REMOVED'
-    const activeInvite =
-        owner && !roomFull && inviteCode && room && inviteCode.roomId === room.roomId && performance.now() - inviteCode.createdAt < INVITE_LIFETIME_MS
-            ? inviteCode
-            : null
-    const copyCode = async () => {
-        if (activeInvite && performance.now() - activeInvite.createdAt < INVITE_LIFETIME_MS) {
-            await copyInvitation(activeInvite.code)
-        } else {
-            await run({ type: 'invite' })
-        }
+    const copyCode = async (ttlSeconds?: number) => {
+        await run({ type: 'invite', ttlSeconds })
     }
     const connecting = state.loading || state.connection === 'connecting'
     const lostRoomConnection = Boolean(room && !connected)
@@ -210,8 +176,7 @@ export default function JointPage() {
                     busy={busy}
                     roomFull={roomFull}
                     run={run}
-                    inviteCode={activeInvite?.code}
-                    expiresAt={activeInvite && activeInvite.createdAt + INVITE_LIFETIME_MS}
+                    invite={invite.active}
                     copyCode={copyCode}
                 >
                     {notices}

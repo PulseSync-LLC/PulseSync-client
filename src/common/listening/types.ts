@@ -70,8 +70,10 @@ export type ListeningAction =
     | { type: 'selectItem'; itemId: string }
     | { type: 'next' | 'previous' }
     | { type: 'setRate'; playbackRate: number }
+export const LISTENING_INVITE_TTL_SECONDS = { min: 60, default: 600, max: 3600 } as const
 export type ListeningOperation =
-    | { type: 'create' | 'close' | 'invite' | 'accept' | 'decline' }
+    | { type: 'create' | 'close' | 'accept' | 'decline' }
+    | { type: 'invite'; ttlSeconds?: number }
     | { type: 'leave'; successorUserId?: string }
     | { type: 'join'; invitation: string }
     | { type: 'offer'; userId: string }
@@ -82,7 +84,13 @@ export type ListeningOperation =
     | { type: 'requestFriendRoom'; userId: string; roomId?: string }
     | { type: 'control'; action: ListeningAction }
 
-export type ListeningOperationResult = { ok: boolean; error?: string; invitation?: string; friendRoomId?: string | null }
+export type ListeningOperationResult = {
+    ok: boolean
+    error?: string
+    invitation?: string
+    invitationExpiresAt?: number
+    friendRoomId?: string | null
+}
 export interface ListeningRequestFailures {
     unsentRequests: number
     ackTimeouts: number

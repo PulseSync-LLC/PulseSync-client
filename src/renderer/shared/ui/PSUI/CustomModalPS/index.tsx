@@ -13,6 +13,7 @@ import * as styles from '@shared/ui/PSUI/CustomModalPS/CustomModalPS.module.scss
 import type { ReactNode } from 'react'
 
 export interface ModalButton {
+    key?: string
     text: string
     onClick: () => void
     variant?: 'primary' | 'secondary' | 'danger'
@@ -117,12 +118,12 @@ const CustomModalPS: React.FC<CustomModalPSProps> = ({
 
         return (
             <div className={wrapperClass}>
-                {buttons.map(({ text: btnText, onClick, variant = 'primary', disabled, className }, index) => {
+                {buttons.map(({ key, text: btnText, onClick, variant = 'primary', disabled, className }, index) => {
                     const variantClass = styles[`btn_${variant}` as keyof typeof styles] ?? styles.btn_primary
 
                     return (
                         <ButtonV2
-                            key={`${btnText}-${index}`}
+                            key={key ?? `${btnText}-${index}`}
                             onClick={onClick}
                             disabled={disabled}
                             className={cn(styles.btnBase, variantClass, className)}
