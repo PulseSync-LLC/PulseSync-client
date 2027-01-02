@@ -2,7 +2,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 
 import { useApolloClient } from '@apollo/client/react'
 
-import { getProfilePrivacy, isProfilePrivacy, privacyFields, updateProfilePrivacy } from '@entities/user/api/profilePrivacy'
+import { getProfilePrivacy, isProfilePrivacy, privacyFields, privacyFlags, updateProfilePrivacy } from '@entities/user/api/profilePrivacy'
 import { getUserTokenAsync } from '@shared/lib/auth/getUserToken'
 
 import type { ProfilePrivacy } from '@entities/user/api/profilePrivacy'
@@ -30,7 +30,9 @@ export function useProfilePrivacy(ownerId: string | null) {
 
     const input: Partial<ProfilePrivacy> = {}
     if (draft && saved) {
-        if (draft.closed !== saved.closed) input.closed = draft.closed
+        for (const field of privacyFlags) {
+            if (draft[field] !== saved[field]) input[field] = draft[field]
+        }
         for (const field of privacyFields) {
             if (draft[field] !== saved[field]) input[field] = draft[field]
         }
@@ -69,7 +71,7 @@ export function useProfilePrivacy(ownerId: string | null) {
                 signal.throwIfAborted()
                 if (!isProfilePrivacy(result)) throw new Error('Invalid privacy settings')
                 if (changes) {
-                    const fields = ['closed', ...privacyFields] as const
+                    const fields = [...privacyFlags, ...privacyFields]
                     if (fields.some(field => changes[field] !== undefined && result[field] !== changes[field])) {
                         throw new Error('Privacy changes were not applied')
                     }

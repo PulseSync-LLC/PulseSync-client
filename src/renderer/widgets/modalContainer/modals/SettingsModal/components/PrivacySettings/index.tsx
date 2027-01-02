@@ -1,9 +1,10 @@
 import { useEffect, useId } from 'react'
 
 import { Button } from '@pulsesync/uikit/actions'
+import { Checkbox, DropdownSelect } from '@pulsesync/uikit/inputs'
 import { useTranslation } from 'react-i18next'
 
-import { privacyFields, profileAudiences } from '@entities/user/api/profilePrivacy'
+import { interactionFields, privacyFields, profileAudiences } from '@entities/user/api/profilePrivacy'
 
 import AccountPanel from '../AccountPanel'
 
@@ -11,6 +12,23 @@ import * as panel from '../accountPanel.module.scss'
 import * as styles from './privacy.module.scss'
 
 import type { useProfilePrivacy } from '../../model/useProfilePrivacy'
+import type { DropdownSelectProps } from '@pulsesync/uikit/inputs'
+
+type PrivacyRowProps<T extends string> = DropdownSelectProps<T> & { id: string; label: string; hint?: string }
+
+function PrivacyRow<T extends string>({ id, label, hint, ...select }: PrivacyRowProps<T>) {
+    return (
+        <div className={styles.row}>
+            <div className={styles.copy}>
+                <label id={`${id}-label`} htmlFor={id}>
+                    {label}
+                </label>
+                {hint && <span id={`${id}-hint`}>{hint}</span>}
+            </div>
+            <DropdownSelect {...select} id={id} aria-labelledby={`${id}-label`} aria-describedby={hint ? `${id}-hint` : undefined} />
+        </div>
+    )
+}
 
 export default function PrivacySettings({ privacy }: { privacy: ReturnType<typeof useProfilePrivacy> }) {
     const { t } = useTranslation()
@@ -18,7 +36,9 @@ export default function PrivacySettings({ privacy }: { privacy: ReturnType<typeo
     const { draft, dirty, status, edit, refresh, reset, save } = privacy
     const loading = status === 'idle' || status === 'loading'
     const saving = status === 'saving'
-    const showForm = draft && !loading && status !== 'loadError'
+    const busy = loading || saving
+    const audiences = profileAudiences.map(value => ({ value, label: t(`settingsModal.privacy.audience.${value}`) }))
+    const showForm = draft && status !== 'loadError'
 
     useEffect(() => {
         if (status === 'idle') void refresh()
@@ -26,6 +46,7 @@ export default function PrivacySettings({ privacy }: { privacy: ReturnType<typeo
 
     return (
         <form
+            aria-busy={busy}
             className={styles.form}
             onSubmit={event => {
                 event.preventDefault()
@@ -33,8 +54,8 @@ export default function PrivacySettings({ privacy }: { privacy: ReturnType<typeo
             }}
         >
             <div className={styles.scrollable}>
-                <AccountPanel title={t('settingsModal.sections.privacy')} busy={loading || saving} refreshDisabled={dirty} onRefresh={refresh}>
-                    {loading && <p className={panel.notice}>{t('common.loading')}</p>}
+                <AccountPanel title={t('settingsModal.sections.privacy')} busy={busy} refreshDisabled={dirty} onRefresh={refresh}>
+                    {loading && !draft && <p className={panel.notice}>{t('common.loading')}</p>}
                     {status === 'loadError' && (
                         <p role="alert" className={panel.error}>
                             {t('settingsModal.privacy.loadError')}
@@ -47,46 +68,48 @@ export default function PrivacySettings({ privacy }: { privacy: ReturnType<typeo
                                     <label htmlFor={`${id}-closed`}>{t('settingsModal.privacy.closed')}</label>
                                     <span id={`${id}-description`}>{t('settingsModal.privacy.description')}</span>
                                 </div>
-                                <input
+                                <Checkbox
                                     id={`${id}-closed`}
                                     name="closed"
-                                    type="checkbox"
-                                    role="switch"
-                                    className={styles.toggle}
                                     aria-describedby={`${id}-description`}
                                     checked={draft.closed}
-                                    disabled={saving}
+                                    disabled={busy}
                                     onChange={event => edit({ closed: event.currentTarget.checked })}
                                 />
                             </div>
-                            <fieldset className={styles.fields} disabled={draft.closed || saving}>
-                                <legend>{t(draft.closed ? 'settingsModal.privacy.paused' : 'settingsModal.privacy.visibility')}</legend>
-                                {privacyFields.map(field => {
-                                    const fieldId = `${id}-${field}`
-                                    const hint = field === 'currentTrack' || field === 'addons' ? t(`settingsModal.privacy.hints.${field}`) : null
+                            <fieldset className={styles.fields} disabled={draft.closed || busy}>
+                                <legend>{t('settingsModal.privacy.visibility')}</legend>
+                                {privacyFields.map(field => (
+                                    <PrivacyRow
+                                        key={field}
+                                        id={`${id}-${field}`}
+                                        label={t(`settingsModal.privacy.fields.${field}`)}
+                                        hint={field === 'currentTrack' || field === 'addons' ? t(`settingsModal.privacy.hints.${field}`) : undefined}
+                                        value={draft[field]}
+                                        options={audiences}
+                                        disabled={draft.closed || busy}
+                                        onChange={value => edit({ [field]: value })}
+                                    />
+                                ))}
+                            </fieldset>
+
+                            <fieldset className={styles.fields} disabled={busy}>
+                                <legend>{t('settingsModal.privacy.interactions')}</legend>
+                                {interactionFields.map(field => {
+                                    const allowed = field === 'allowFriendRequests' ? 'EVERYONE' : 'FRIENDS'
                                     return (
-                                        <div key={field} className={styles.row}>
-                                            <div className={styles.copy}>
-                                                <label htmlFor={fieldId}>{t(`settingsModal.privacy.fields.${field}`)}</label>
-                                                {hint && <span id={`${fieldId}-hint`}>{hint}</span>}
-                                            </div>
-                                            <select
-                                                id={fieldId}
-                                                name={field}
-                                                value={draft[field]}
-                                                aria-describedby={hint ? `${fieldId}-hint` : undefined}
-                                                onChange={event => {
-                                                    const audience = profileAudiences.find(value => value === event.currentTarget.value)
-                                                    if (audience) edit({ [field]: audience })
-                                                }}
-                                            >
-                                                {profileAudiences.map(value => (
-                                                    <option key={value} value={value}>
-                                                        {t(`settingsModal.privacy.audience.${value}`)}
-                                                    </option>
-                                                ))}
-                                            </select>
-                                        </div>
+                                        <PrivacyRow
+                                            key={field}
+                                            id={`${id}-${field}`}
+                                            label={t(`settingsModal.privacy.fields.${field}`)}
+                                            value={draft[field] ? allowed : 'NOBODY'}
+                                            options={[
+                                                { value: allowed, label: t(`settingsModal.privacy.audience.${allowed}`) },
+                                                { value: 'NOBODY', label: t('settingsModal.privacy.audience.NOBODY') },
+                                            ]}
+                                            disabled={busy}
+                                            onChange={value => edit({ [field]: value === allowed })}
+                                        />
                                     )
                                 })}
                             </fieldset>
@@ -98,16 +121,15 @@ export default function PrivacySettings({ privacy }: { privacy: ReturnType<typeo
                 <div className={styles.actions}>
                     <span role="status" className={status === 'saveError' ? panel.error : panel.notice}>
                         {status === 'ready' && dirty && t('changes.unsavedWarning')}
+                        {saving && t('changes.saving')}
                         {status === 'saveError' && t('settingsModal.privacy.saveError')}
                         {status === 'saved' && t('settingsModal.privacy.saved')}
                     </span>
-                    {dirty && (
-                        <Button type="button" variant="ghost" size="sm" uppercase={false} disabled={saving} onClick={reset}>
-                            {t('common.cancel')}
-                        </Button>
-                    )}
-                    <Button type="submit" size="sm" uppercase={false} disabled={!dirty || saving}>
-                        {t(saving ? 'changes.saving' : 'changes.saveChanges')}
+                    <Button type="button" variant="ghost" size="sm" uppercase={false} disabled={!dirty || busy} onClick={reset}>
+                        {t('common.cancel')}
+                    </Button>
+                    <Button type="submit" size="sm" uppercase={false} disabled={!dirty || busy}>
+                        {t('changes.saveChanges')}
                     </Button>
                 </div>
             )}

@@ -174,7 +174,58 @@
 
     gap: 4px 14px;
 
+    align-items: center;
+
     font-size: 13px;
+}
+
+.sessionIp {
+    position: relative;
+
+    display: inline-flex;
+
+    gap: 4px;
+
+    align-items: center;
+
+    max-width: 100%;
+    min-height: 24px;
+
+    cursor: pointer;
+
+    &:has(:focus-visible) {
+        outline: 2px solid var(--text-primary);
+        outline-offset: 2px;
+    }
+
+    input {
+        position: absolute;
+
+        width: 1px;
+        height: 1px;
+
+        margin: 0;
+
+        clip-path: inset(50%);
+    }
+
+    bdi {
+        min-width: 0;
+
+        font-family: monospace;
+
+        overflow-wrap: anywhere;
+
+        &[aria-hidden='true'] {
+            user-select: none;
+
+            filter: blur(3px);
+        }
+
+        @media (prefers-reduced-motion: no-preference) {
+            transition: filter 0.15s ease;
+        }
+    }
 }
 
 .panel .closeAll {

@@ -137,10 +137,13 @@
     "settingsModal": {
         "privacy": {
             "closed": "Private profile",
-            "description": "When your profile is private, even friends see only your display name and username. Friend requests still work. You always see your full profile.",
+            "description": "Even friends will see only your display name and username. Your visibility settings will apply again when you reopen your profile.",
             "visibility": "Who can see your profile details",
-            "paused": "Who can see your details when you reopen your profile",
+            "interactions": "Requests and invitations",
             "fields": {
+                "allowFriendRequests": "Who can send me friend requests",
+                "allowListeningInvites": "Who can invite me to listen together",
+                "allowRoomJoinRequests": "Who can ask to join my room",
                 "avatar": "Avatar",
                 "banner": "Banner",
                 "presence": "Online status and last seen",
@@ -156,7 +159,8 @@
             "audience": {
                 "EVERYONE": "Everyone",
                 "FRIENDS": "Friends",
-                "ONLY_ME": "Only me"
+                "ONLY_ME": "Only me",
+                "NOBODY": "Nobody"
             },
             "loadError": "Could not load privacy settings. Select Refresh to try again.",
             "saveError": "Could not save your settings. Please try again.",
@@ -216,7 +220,7 @@
             "unknownDevice": "Unknown device",
             "desktop": "PulseSync desktop app",
             "web": "PulseSync website",
-            "ip": "IP address {{ip}}",
+            "ip": "IP address",
             "expires": "Expires {{date}}",
             "empty": "No active sessions.",
             "loadError": "Couldn’t load your sessions. Try refreshing the list.",

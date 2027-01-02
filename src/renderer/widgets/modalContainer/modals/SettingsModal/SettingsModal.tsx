@@ -170,7 +170,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ onNavigate }) => {
                   profile: <ProfileSettings names={profile} />,
                   privacy: <PrivacySettings privacy={privacy} />,
                   connections: <ConnectionSettings requests={connectionRequests} />,
-                  sessions: <SessionSettings onCurrentClosed={handleCurrentClosed} />,
+                  sessions: <SessionSettings key={user.id} onCurrentClosed={handleCurrentClosed} />,
               }
             : null,
         onNavigate: requestClose,

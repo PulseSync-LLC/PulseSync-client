@@ -21,7 +21,7 @@ import {
     MdWidgets,
 } from 'react-icons/md'
 
-import { privacyFields } from '@entities/user/api/profilePrivacy'
+import { interactionFields, privacyFields } from '@entities/user/api/profilePrivacy'
 
 import type SettingsInterface from '@entities/settings/model/settings.interface'
 import type { useSettingsActions } from '@features/settings/model/useSettingsActions'
@@ -277,7 +277,8 @@ export function useSettingsSchema({
                               searchLabel: [
                                   t('settingsModal.privacy.closed'),
                                   t('settingsModal.privacy.visibility'),
-                                  ...privacyFields.map(field => t(`settingsModal.privacy.fields.${field}`)),
+                                  t('settingsModal.privacy.interactions'),
+                                  ...[...privacyFields, ...interactionFields].map(field => t(`settingsModal.privacy.fields.${field}`)),
                               ].join(' '),
                               content: { kind: 'custom', node: accountSettings.privacy },
                           } satisfies SettingsSectionSchema,

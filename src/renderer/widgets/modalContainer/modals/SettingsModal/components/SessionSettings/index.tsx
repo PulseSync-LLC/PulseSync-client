@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 
 import { Button } from '@pulsesync/uikit/actions'
+import { useIsPresent } from 'framer-motion'
 import { useTranslation } from 'react-i18next'
 import { MdLogout } from 'react-icons/md'
 
@@ -18,7 +19,9 @@ type Status = 'loading' | 'ready' | 'loadError' | 'loginRequired' | 'closing' | 
 export default function SessionSettings({ onCurrentClosed }: { onCurrentClosed: () => Promise<void> }) {
     const { t, i18n } = useTranslation()
     const id = useId()
+    const isPresent = useIsPresent()
     const [sessions, setSessions] = useState<Session[]>([])
+    const [revealedSession, setRevealedSession] = useState<Session | null>(null)
     const [status, setStatus] = useState<Status>('loading')
     const [target, setTarget] = useState<CloseTarget | null>(null)
     const request = useRef(0)
@@ -29,6 +32,7 @@ export default function SessionSettings({ onCurrentClosed }: { onCurrentClosed: 
 
     const refresh = useCallback(async (afterClose = false) => {
         const revision = ++request.current
+        setRevealedSession(null)
         setStatus('loading')
         const result = await listSessions()
         if (revision !== request.current) return
@@ -49,8 +53,9 @@ export default function SessionSettings({ onCurrentClosed }: { onCurrentClosed: 
     }, [refresh])
 
     useLayoutEffect(() => {
-        if (status === 'closing') feedback.current?.focus()
-    }, [status])
+        if (!isPresent || target) setRevealedSession(null)
+        else if (status === 'closing') feedback.current?.focus()
+    }, [isPresent, status, target])
 
     async function confirmClose() {
         if (busy || !target) return
@@ -80,13 +85,13 @@ export default function SessionSettings({ onCurrentClosed }: { onCurrentClosed: 
         }
     }
 
-    function device(session: Session, expandable = false) {
+    function device(session: Session, labelId?: string) {
         const ua = session.ua?.trim()
         const label = ua && summarizeUserAgent(ua)
-        if (expandable && label) {
+        if (labelId && label) {
             return (
                 <details className={styles.agent}>
-                    <summary>{label}</summary>
+                    <summary id={labelId}>{label}</summary>
                     <p dir="auto">{ua}</p>
                 </details>
             )
@@ -97,11 +102,39 @@ export default function SessionSettings({ onCurrentClosed }: { onCurrentClosed: 
             else if (session.channel === 'web') name = t('settingsModal.sessions.web')
             else name = t('settingsModal.sessions.unknownDevice')
         }
-        return <strong dir="auto">{name}</strong>
+        return (
+            <strong dir="auto" id={labelId}>
+                {name}
+            </strong>
+        )
     }
 
-    function address(session: Session) {
-        return t('settingsModal.sessions.ip', { ip: session.ip || t('common.notAvailable') })
+    function address(session: Session, index: number) {
+        const label = t('settingsModal.sessions.ip')
+        const ip = session.ip?.trim()
+        if (!ip)
+            return (
+                <span>
+                    {label} {t('common.notAvailable')}
+                </span>
+            )
+
+        const revealed = revealedSession === session
+        return (
+            <label className={styles.sessionIp}>
+                {label}
+                <input
+                    type="checkbox"
+                    aria-describedby={`${id}-agent-${index} ${id}-expires-${index}`}
+                    checked={revealed}
+                    disabled={busy || !isPresent}
+                    onChange={event => setRevealedSession(event.currentTarget.checked ? session : null)}
+                />
+                <bdi dir="ltr" aria-hidden={!revealed}>
+                    {revealed ? ip : '•'.repeat(ip.length)}
+                </bdi>
+            </label>
+        )
     }
 
     function expiration(session: Session) {
@@ -119,7 +152,7 @@ export default function SessionSettings({ onCurrentClosed }: { onCurrentClosed: 
     return (
         <AccountPanel title={t('settingsModal.sections.sessions')} busy={busy} onRefresh={refresh}>
             <p className={styles.description}>{t('settingsModal.sessions.description')}</p>
-            {status !== 'ready' && (
+            {status !== 'ready' && (status !== 'loading' || !sessions.length) && (
                 <p ref={feedback} className={error ? styles.error : styles.notice} role={error ? 'alert' : 'status'} tabIndex={-1}>
                     {busy ? t('common.loading') : t(`settingsModal.sessions.${status}`)}
                 </p>
@@ -136,10 +169,10 @@ export default function SessionSettings({ onCurrentClosed }: { onCurrentClosed: 
                             <li className={styles.row} key={session.uuid}>
                                 <div id={`${id}-device-${index}`} className={styles.details}>
                                     {session.current && <span className={styles.current}>{t('settingsModal.sessions.current')}</span>}
-                                    {device(session, true)}
+                                    {device(session, `${id}-agent-${index}`)}
                                     <div className={styles.metadata}>
-                                        <span>{address(session)}</span>
-                                        <span>{expiration(session)}</span>
+                                        {address(session, index)}
+                                        <span id={`${id}-expires-${index}`}>{expiration(session)}</span>
                                     </div>
                                 </div>
                                 <Button
@@ -178,15 +211,7 @@ export default function SessionSettings({ onCurrentClosed }: { onCurrentClosed: 
                         ? t('settingsModal.sessions.confirmAll')
                         : t(target?.current ? 'settingsModal.sessions.confirmCurrent' : 'settingsModal.sessions.confirmOther')
                 }
-                subText={
-                    target && target !== 'all' ? (
-                        <bdi className={styles.deviceInfo}>
-                            {device(target)}
-                            <br />
-                            {address(target)}
-                        </bdi>
-                    ) : undefined
-                }
+                subText={target && target !== 'all' ? <bdi className={styles.deviceInfo}>{device(target)}</bdi> : undefined}
                 buttons={[
                     { text: t('common.cancel'), variant: 'secondary', initialFocus: true, onClick: () => setTarget(null) },
                     { text: target ? action(target) : '', variant: 'danger', disabled: busy, onClick: () => void confirmClose() },
